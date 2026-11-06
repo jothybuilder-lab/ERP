@@ -1,0 +1,663 @@
+import { Request, Response } from 'express';
+import { prisma } from '../lib/prisma';
+import { AuditService } from '../services/audit.service';
+import { z } from 'zod';
+
+const EXPENSE_CATEGORIES = [
+  'TRANSPORT',
+  'FUEL',
+  'FOOD',
+  'MISCELLANEOUS',
+  'MATERIAL',
+  'LABOUR',
+  'EQUIPMENT',
+  'UTILITIES',
+  'OTHER',
+] as const;
+
+const createExpenseSchema = z.object({
+  projectId: z.string().min(1),
+  workPackageId: z.string().optional(),
+  submissionFrequency: z.enum(['DAILY', 'WEEKLY']).optional().default('DAILY'),
+  frequency: z.enum(['DAILY', 'WEEKLY']).optional(),
+  reportingPeriodStartDate: z.string().optional(),
+  reportingPeriodEndDate: z.string().optional(),
+  category: z.enum(EXPENSE_CATEGORIES),
+  expenseDate: z.string(),
+  amount: z.number().positive('Expense amount must be greater than zero.'),
+  paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).default('CASH'),
+  paidToVendor: z.string().min(2, 'Vendor or recipient name is required.'),
+  description: z.string().min(3, 'Detailed description is required.'),
+  invoiceNumber: z.string().optional(),
+  billNumber: z.string().optional(),
+});
+
+const updateExpenseSchema = z.object({
+  amount: z.number().positive().optional(),
+  category: z.enum(EXPENSE_CATEGORIES).optional(),
+  description: z.string().min(3).optional(),
+  paidToVendor: z.string().min(2).optional(),
+  paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).optional(),
+  invoiceNumber: z.string().optional(),
+  reason: z.string().optional(), // Required for Admin post-approval edits
+});
+
+export class ExpenseController {
+  /**
+   * Get all expenses
+   * Supports filtering by: projectId, status, frequency (DAILY / WEEKLY), paymentStatus
+   * Returns queue indicators: countDailyPending, countWeeklyPending, countApproved, countUnpaid
+   */
+  static async getExpenses(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { projectId, status, frequency, paymentStatus } = req.query;
+
+      let whereClause: any = {};
+
+      if (projectId && typeof projectId === 'string') {
+        whereClause.projectId = projectId;
+      }
+
+      if (status && typeof status === 'string') {
+        whereClause.status = status;
+      }
+
+      if (frequency && typeof frequency === 'string') {
+        whereClause.submissionFrequency = frequency.toUpperCase();
+      }
+
+      if (paymentStatus && typeof paymentStatus === 'string') {
+        whereClause.paymentStatus = paymentStatus.toUpperCase();
+      }
+
+      // Site Engineer restricted to assigned projects
+      if (user.role === 'SITE_ENGINEER') {
+        whereClause.project = {
+          assignments: {
+            some: {
+              userId: user.id,
+            },
+          },
+        };
+      }
+
+      const [expenses, dailyPending, weeklyPending, totalApproved, totalUnpaid] = await Promise.all([
+        prisma.expense.findMany({
+          where: whereClause,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            workPackage: { select: { id: true, packageCode: true, packageName: true } },
+            submittedBy: { select: { id: true, fullName: true, role: true } },
+            reviewedBy: { select: { id: true, fullName: true } },
+            history: {
+              orderBy: { createdAt: 'desc' },
+              take: 5,
+            },
+          },
+          orderBy: { expenseDate: 'desc' },
+        }),
+        // Queue counter: Daily pending
+        prisma.expense.count({
+          where: {
+            status: 'PENDING',
+            submissionFrequency: 'DAILY',
+            ...(whereClause.projectId && { projectId: whereClause.projectId }),
+            ...(user.role === 'SITE_ENGINEER' && {
+              project: { assignments: { some: { userId: user.id } } },
+            }),
+          },
+        }),
+        // Queue counter: Weekly pending
+        prisma.expense.count({
+          where: {
+            status: 'PENDING',
+            submissionFrequency: 'WEEKLY',
+            ...(whereClause.projectId && { projectId: whereClause.projectId }),
+            ...(user.role === 'SITE_ENGINEER' && {
+              project: { assignments: { some: { userId: user.id } } },
+            }),
+          },
+        }),
+        // Approved count
+        prisma.expense.count({
+          where: {
+            status: 'APPROVED',
+            ...(whereClause.projectId && { projectId: whereClause.projectId }),
+            ...(user.role === 'SITE_ENGINEER' && {
+              project: { assignments: { some: { userId: user.id } } },
+            }),
+          },
+        }),
+        // Unpaid count
+        prisma.expense.count({
+          where: {
+            status: 'APPROVED',
+            paymentStatus: 'UNPAID',
+            ...(whereClause.projectId && { projectId: whereClause.projectId }),
+            ...(user.role === 'SITE_ENGINEER' && {
+              project: { assignments: { some: { userId: user.id } } },
+            }),
+          },
+        }),
+      ]);
+
+      res.status(200).json({
+        success: true,
+        count: expenses.length,
+        indicators: {
+          countDailyPending: dailyPending,
+          countWeeklyPending: weeklyPending,
+          countTotalPending: dailyPending + weeklyPending,
+          countApproved: totalApproved,
+          countApprovedUnpaid: totalUnpaid,
+        },
+        data: expenses,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to retrieve expenses.',
+      });
+    }
+  }
+
+  /**
+   * Submit Expense (Admin or Site Engineer)
+   * Prevents duplicates on same project, date/period, category, amount, and vendor/invoice.
+   */
+  static async submitExpense(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const validation = createExpenseSchema.safeParse(req.body);
+
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Invalid expense payload.',
+          details: validation.error.format(),
+        });
+        return;
+      }
+
+      const data = validation.data;
+
+      // Site Engineer allocation check
+      if (user.role === 'SITE_ENGINEER') {
+        const assignment = await prisma.projectAssignment.findUnique({
+          where: {
+            projectId_userId: {
+              projectId: data.projectId,
+              userId: user.id,
+            },
+          },
+        });
+
+        if (!assignment) {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'You can only submit expenses for projects allocated to you.',
+          });
+          return;
+        }
+      }
+
+      const targetExpenseDate = new Date(data.expenseDate);
+      const effectiveFrequency = data.frequency || data.submissionFrequency || 'DAILY';
+      const effectiveInvoice = data.invoiceNumber || data.billNumber || null;
+
+      // Duplicate Prevention Check
+      const potentialDuplicate = await prisma.expense.findFirst({
+        where: {
+          projectId: data.projectId,
+          amount: data.amount,
+          category: data.category,
+          expenseDate: targetExpenseDate,
+          status: { not: 'REJECTED' }, // Existing pending or approved entry
+          OR: [
+            { paidToVendor: { equals: data.paidToVendor } },
+            ...(effectiveInvoice ? [{ invoiceNumber: { equals: effectiveInvoice } }] : []),
+          ],
+        },
+      });
+
+      if (potentialDuplicate) {
+        res.status(409).json({
+          success: false,
+          error: 'Conflict',
+          message: `Duplicate expense detected: An entry of ₹${data.amount} on ${data.expenseDate} for "${data.paidToVendor}" already exists for this project (Status: ${potentialDuplicate.status}).`,
+        });
+        return;
+      }
+
+      const expense = await prisma.expense.create({
+        data: {
+          projectId: data.projectId,
+          workPackageId: data.workPackageId,
+          submittedById: user.id,
+          submissionFrequency: effectiveFrequency,
+          reportingPeriodStartDate: data.reportingPeriodStartDate
+            ? new Date(data.reportingPeriodStartDate)
+            : null,
+          reportingPeriodEndDate: data.reportingPeriodEndDate
+            ? new Date(data.reportingPeriodEndDate)
+            : null,
+          category: data.category,
+          expenseDate: targetExpenseDate,
+          amount: data.amount,
+          paymentMode: data.paymentMode,
+          paidToVendor: data.paidToVendor,
+          description: data.description,
+          invoiceNumber: effectiveInvoice,
+          submissionStatus: 'SUBMITTED',
+          status: 'PENDING',
+          paymentStatus: 'UNPAID', // Separate from approval
+          history: {
+            create: {
+              action: 'SUBMITTED',
+              changedById: user.id,
+              changedByName: user.fullName,
+              changedByRole: user.role,
+              remarks: `Submitted ${data.submissionFrequency} expense entry.`,
+              newValues: JSON.stringify({
+                amount: data.amount,
+                category: data.category,
+                vendor: data.paidToVendor,
+              }),
+            },
+          },
+        },
+        include: {
+          history: true,
+        },
+      });
+
+      await AuditService.record({
+        action: 'EXPENSE_SUBMIT',
+        entityType: 'EXPENSE',
+        entityId: expense.id,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `${data.submissionFrequency} expense of ₹${data.amount} for "${data.paidToVendor}" (${data.category}) submitted by ${user.fullName}.`,
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Expense submitted successfully and queued for Admin review.',
+        data: expense,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to submit expense.',
+      });
+    }
+  }
+
+  /**
+   * Edit Expense
+   * - Site Engineer: Can edit only before approval (`status === 'PENDING'`). Cannot edit after approval.
+   * - Admin: Can edit anytime (pre or post approval) with audit tracking and reason.
+   */
+  static async updateExpense(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { expenseId } = req.params;
+
+      const existing = await prisma.expense.findUnique({
+        where: { id: expenseId },
+      });
+
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Expense not found.' });
+        return;
+      }
+
+      // Security rule: Engineer cannot edit approved expenses
+      if (existing.status === 'APPROVED' && user.role !== 'ADMIN') {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden',
+          message: 'Approved expenses are locked and cannot be edited by Site Engineers.',
+        });
+        return;
+      }
+
+      // Site Engineer can only edit their own submissions
+      if (user.role === 'SITE_ENGINEER' && existing.submittedById !== user.id) {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden',
+          message: 'You can only edit expenses submitted by yourself.',
+        });
+        return;
+      }
+
+      const validation = updateExpenseSchema.safeParse(req.body);
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          details: validation.error.format(),
+        });
+        return;
+      }
+
+      const data = validation.data;
+      const isPostApprovalAdminEdit = existing.status === 'APPROVED' && user.role === 'ADMIN';
+
+      const previousValues = {
+        amount: existing.amount,
+        category: existing.category,
+        description: existing.description,
+        paidToVendor: existing.paidToVendor,
+      };
+
+      const updated = await prisma.expense.update({
+        where: { id: expenseId },
+        data: {
+          ...(data.amount && { amount: data.amount }),
+          ...(data.category && { category: data.category }),
+          ...(data.description && { description: data.description }),
+          ...(data.paidToVendor && { paidToVendor: data.paidToVendor }),
+          ...(data.paymentMode && { paymentMode: data.paymentMode }),
+          ...(data.invoiceNumber !== undefined && { invoiceNumber: data.invoiceNumber }),
+          history: {
+            create: {
+              action: isPostApprovalAdminEdit ? 'EDITED_POST_APPROVAL' : 'EDITED_PRE_APPROVAL',
+              changedById: user.id,
+              changedByName: user.fullName,
+              changedByRole: user.role,
+              previousValues: JSON.stringify(previousValues),
+              newValues: JSON.stringify(data),
+              remarks: data.reason || (isPostApprovalAdminEdit ? 'Admin post-approval revision' : 'Pre-approval revision'),
+            },
+          },
+        },
+        include: {
+          history: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+
+      await AuditService.record({
+        action: isPostApprovalAdminEdit ? 'EXPENSE_POST_APPROVAL_EDIT' : 'EXPENSE_EDIT',
+        entityType: 'EXPENSE',
+        entityId: expenseId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Expense ${expenseId} edited by ${user.role} ${user.fullName}. ${data.reason ? `Reason: ${data.reason}` : ''}`,
+        previousValues,
+        newValues: data,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Expense updated successfully.',
+        data: updated,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to update expense.',
+      });
+    }
+  }
+
+  /**
+   * Approve Expense (Strictly Admin)
+   * Engineer CANNOT approve their own submissions.
+   * Separate from payment confirmation: does NOT automatically mark as paid.
+   */
+  static async approveExpense(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { expenseId } = req.params;
+
+      const expense = await prisma.expense.findUnique({
+        where: { id: expenseId },
+      });
+
+      if (!expense) {
+        res.status(404).json({ success: false, error: 'Expense not found.' });
+        return;
+      }
+
+      // Check: Site Engineer cannot approve their own submissions
+      if (user.role !== 'ADMIN') {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden',
+          message: 'Only Administrators can approve expense submissions.',
+        });
+        return;
+      }
+
+      const updated = await prisma.expense.update({
+        where: { id: expenseId },
+        data: {
+          status: 'APPROVED',
+          paymentStatus: 'UNPAID', // Stays UNPAID until separate payment verification
+          reviewedById: user.id,
+          reviewedAt: new Date(),
+          rejectionReason: null,
+          history: {
+            create: {
+              action: 'APPROVED',
+              changedById: user.id,
+              changedByName: user.fullName,
+              changedByRole: user.role,
+              remarks: 'Approved by Administrator. Budget burn activated; awaiting payment disbursement.',
+            },
+          },
+        },
+        include: {
+          history: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+
+      await AuditService.record({
+        action: 'EXPENSE_APPROVE',
+        entityType: 'EXPENSE',
+        entityId: expenseId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Expense of ₹${expense.amount} for "${expense.description}" approved by Admin ${user.fullName}.`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Expense approved successfully. It will now count towards project budget burn.',
+        data: updated,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to approve expense.',
+      });
+    }
+  }
+
+  /**
+   * Reject Expense (Strictly Admin)
+   */
+  static async rejectExpense(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { expenseId } = req.params;
+      const { rejectionReason } = req.body;
+
+      const expense = await prisma.expense.findUnique({
+        where: { id: expenseId },
+      });
+
+      if (!expense) {
+        res.status(404).json({ success: false, error: 'Expense not found.' });
+        return;
+      }
+
+      if (user.role !== 'ADMIN') {
+        res.status(403).json({
+          success: false,
+          error: 'Forbidden',
+          message: 'Only Administrators can reject expense submissions.',
+        });
+        return;
+      }
+
+      const reason = rejectionReason || 'Rejected by Administrator without specific note.';
+
+      const updated = await prisma.expense.update({
+        where: { id: expenseId },
+        data: {
+          status: 'REJECTED',
+          reviewedById: user.id,
+          reviewedAt: new Date(),
+          rejectionReason: reason,
+          history: {
+            create: {
+              action: 'REJECTED',
+              changedById: user.id,
+              changedByName: user.fullName,
+              changedByRole: user.role,
+              remarks: `Rejected by Admin: "${reason}"`,
+            },
+          },
+        },
+        include: {
+          history: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+
+      await AuditService.record({
+        action: 'EXPENSE_REJECT',
+        entityType: 'EXPENSE',
+        entityId: expenseId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Expense of ₹${expense.amount} rejected by Admin ${user.fullName}. Reason: ${reason}`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Expense rejected.',
+        data: updated,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to reject expense.',
+      });
+    }
+  }
+
+  /**
+   * Payment Verification / Confirmation (Strictly Admin)
+   * Separate action from approval. Sets paymentStatus = 'PAID' and paymentVerified = true.
+   */
+  static async verifyPayment(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { expenseId } = req.params;
+
+      const expense = await prisma.expense.findUnique({
+        where: { id: expenseId },
+      });
+
+      if (!expense) {
+        res.status(404).json({ success: false, error: 'Expense not found.' });
+        return;
+      }
+
+      // Check: must be approved before payment can be confirmed
+      if (expense.status !== 'APPROVED') {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Expense must be approved by Admin before payment confirmation can be posted.',
+        });
+        return;
+      }
+
+      const updated = await prisma.expense.update({
+        where: { id: expenseId },
+        data: {
+          paymentStatus: 'PAID',
+          paymentVerified: true,
+          paymentVerifiedById: user.id,
+          paymentVerifiedAt: new Date(),
+          history: {
+            create: {
+              action: 'PAYMENT_VERIFIED',
+              changedById: user.id,
+              changedByName: user.fullName,
+              changedByRole: user.role,
+              remarks: 'Payment verified and confirmed as disbursed to vendor.',
+            },
+          },
+        },
+        include: {
+          history: { orderBy: { createdAt: 'desc' } },
+        },
+      });
+
+      await AuditService.record({
+        action: 'PAYMENT_VERIFIED',
+        entityType: 'EXPENSE',
+        entityId: expenseId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Payment of ₹${expense.amount} confirmed as disbursed by Admin ${user.fullName}.`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Payment confirmed and verified in project ledger.',
+        data: updated,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to verify payment.',
+      });
+    }
+  }
+
+  /**
+   * Get Full Lifecycle History of an Expense
+   */
+  static async getExpenseHistory(req: Request, res: Response): Promise<void> {
+    try {
+      const { expenseId } = req.params;
+
+      const history = await prisma.expenseHistory.findMany({
+        where: { expenseId },
+        orderBy: { createdAt: 'desc' },
+      });
+
+      res.status(200).json({
+        success: true,
+        count: history.length,
+        data: history,
+      });
+    } catch (error) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to retrieve expense history.',
+      });
+    }
+  }
+}

@@ -1,0 +1,2418 @@
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import { apiFetch } from '../../utils/apiClient';
+import { formatIndianCurrency } from '../../utils/currencyFormatter';
+import { amountToEnglishWords } from '../../utils/numberToWords';
+import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
+import { Button } from '../../components/common/Button';
+import { StatusBadge } from '../../components/common/Badge';
+import { Modal } from '../../components/common/Modal';
+import { Input } from '../../components/common/Input';
+import { Select } from '../../components/common/Select';
+import { Textarea } from '../../components/common/Textarea';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
+import {
+  Building2,
+  Calendar,
+  Phone,
+  MapPin,
+  TrendingUp,
+  Receipt,
+  Package,
+  Users,
+  CreditCard,
+  FileSpreadsheet,
+  FileText,
+  FileBarChart,
+  Layers,
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Plus,
+  ArrowLeft,
+  Coins,
+  ShieldCheck,
+  Edit,
+  Trash2,
+  Printer,
+  Download,
+  Filter,
+} from 'lucide-react';
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from 'recharts';
+
+export type WorkspaceTab =
+  | 'financial'
+  | 'expenses'
+  | 'materials'
+  | 'labour'
+  | 'payments'
+  | 'quotations'
+  | 'updates'
+  | 'reports'
+  | 'work-packages';
+
+export const ProjectWorkspacePage: React.FC = () => {
+  const { projectId } = useParams<{ projectId: string }>();
+  const navigate = useNavigate();
+
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('financial');
+  const [project, setProject] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Tab Data States
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [materials, setMaterials] = useState<any[]>([]);
+  const [labourRecords, setLabourRecords] = useState<any[]>([]);
+  const [payments, setPayments] = useState<any[]>([]);
+  const [quotations, setQuotations] = useState<any[]>([]);
+  const [updates, setUpdates] = useState<any[]>([]);
+  const [workPackages, setWorkPackages] = useState<any[]>([]);
+  const [selectedMaterialCategory, setSelectedMaterialCategory] = useState<string | null>(null);
+
+  // Modals
+  const [isIncreaseBudgetOpen, setIsIncreaseBudgetOpen] = useState(false);
+  const [confirmIncreaseOpen, setConfirmIncreaseOpen] = useState(false);
+  const [newBudgetVal, setNewBudgetVal] = useState('');
+  const [increaseReason, setIncreaseReason] = useState('');
+
+  // Expense modal
+  const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
+  const [expFrequency, setExpFrequency] = useState<'DAILY' | 'WEEKLY'>('DAILY');
+  const [expCategory, setExpCategory] = useState('MATERIAL');
+  const [expAmount, setExpAmount] = useState('');
+  const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
+  const [expVendor, setExpVendor] = useState('');
+  const [expDesc, setExpDesc] = useState('');
+  const [expInvoice, setExpInvoice] = useState('');
+  const [expPayMode, setExpPayMode] = useState('CASH');
+
+  // Edit Expense modal (Admin)
+  const [editingExpense, setEditingExpense] = useState<any | null>(null);
+  const [editExpAmount, setEditExpAmount] = useState('');
+  const [editExpDesc, setEditExpDesc] = useState('');
+  const [editExpReason, setEditExpReason] = useState('');
+
+  // Material modal
+  const [isAddMaterialOpen, setIsAddMaterialOpen] = useState(false);
+  const [matCategory, setMatCategory] = useState('Cement');
+  const [matName, setMatName] = useState('');
+  const [matSupplier, setMatSupplier] = useState('');
+  const [matSupplierContact, setMatSupplierContact] = useState('');
+  const [matQty, setMatQty] = useState('');
+  const [matUnit, setMatUnit] = useState('Bags');
+  const [matUnitPrice, setMatUnitPrice] = useState('');
+  const [matInvoice, setMatInvoice] = useState('');
+  const [matPurchaseDate, setMatPurchaseDate] = useState(new Date().toISOString().split('T')[0]);
+  const [matDeliveryDate, setMatDeliveryDate] = useState(new Date().toISOString().split('T')[0]);
+
+  // Labour modal
+  const [isAddLabourOpen, setIsAddLabourOpen] = useState(false);
+  const [labMethod, setLabMethod] = useState<'AUTOMATIC' | 'MANUAL'>('AUTOMATIC');
+  const [labTrade, setLabTrade] = useState('Mason');
+  const [labWorkers, setLabWorkers] = useState('1');
+  const [labDays, setLabDays] = useState('1');
+  const [labWageRate, setLabWageRate] = useState('');
+  const [labManualWage, setLabManualWage] = useState('');
+  const [labDate, setLabDate] = useState(new Date().toISOString().split('T')[0]);
+  const [labNotes, setLabNotes] = useState('');
+
+  // Client Payment modal
+  const [isAddPaymentOpen, setIsAddPaymentOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState('');
+  const [payDate, setPayDate] = useState(new Date().toISOString().split('T')[0]);
+  const [payMilestone, setPayMilestone] = useState('');
+  const [payMode, setPayMode] = useState('BANK_TRANSFER');
+  const [payRef, setPayRef] = useState('');
+  const [payReceipt, setPayReceipt] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+
+  // Progress Update modal
+  const [isAddUpdateOpen, setIsAddUpdateOpen] = useState(false);
+  const [updCompleted, setUpdCompleted] = useState('');
+  const [updInProgress, setUpdInProgress] = useState('');
+  const [updChallenges, setUpdChallenges] = useState('');
+  const [updNotes, setUpdNotes] = useState('');
+
+  // Work Package modal
+  const [isAddWpOpen, setIsAddWpOpen] = useState(false);
+  const [wpCode, setWpCode] = useState('');
+  const [wpName, setWpName] = useState('');
+  const [wpBudget, setWpBudget] = useState('');
+  const [wpDesc, setWpDesc] = useState('');
+
+  // Toast
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 3500);
+  };
+
+  // Load project data
+  const loadProjectData = async () => {
+    if (!projectId) return;
+    setLoading(true);
+    try {
+      const res = await apiFetch<any>(`/api/projects/${projectId}`);
+      if (res.success && res.data) {
+        setProject(res.data);
+      } else {
+        setError(res.message || 'Failed to load project details.');
+      }
+    } catch (err: any) {
+      setError(err.message || 'Network error loading project.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Load tab-specific records
+  const loadTabData = async () => {
+    if (!projectId) return;
+    try {
+      if (activeTab === 'expenses') {
+        const res = await apiFetch<any>(`/api/expenses?projectId=${projectId}`);
+        if (res.success && res.data) setExpenses(res.data.expenses || res.data || []);
+      } else if (activeTab === 'materials') {
+        const res = await apiFetch<any>(`/api/materials?projectId=${projectId}`);
+        if (res.success && res.data) setMaterials(res.data.materials || res.data || []);
+      } else if (activeTab === 'labour') {
+        const res = await apiFetch<any>(`/api/labour?projectId=${projectId}`);
+        if (res.success && res.data) setLabourRecords(res.data);
+      } else if (activeTab === 'payments') {
+        const res = await apiFetch<any>(`/api/payments?projectId=${projectId}`);
+        if (res.success && res.data) setPayments(res.data);
+      } else if (activeTab === 'quotations') {
+        const res = await apiFetch<any>(`/api/quotations?projectId=${projectId}`);
+        if (res.success && res.data) setQuotations(res.data);
+      } else if (activeTab === 'updates') {
+        const res = await apiFetch<any>(`/api/project-updates/${projectId}`);
+        if (res.success && res.data) setUpdates(res.data);
+      } else if (activeTab === 'work-packages') {
+        // Project work packages are loaded with project
+        setWorkPackages(project?.workPackages || []);
+      }
+    } catch {
+      // Handled silently
+    }
+  };
+
+  useEffect(() => {
+    loadProjectData();
+  }, [projectId]);
+
+  useEffect(() => {
+    if (project) {
+      loadTabData();
+    }
+  }, [activeTab, project]);
+
+  if (loading && !project) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-3">
+        <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm font-semibold text-slate-600">Loading Dedicated Project Workspace...</p>
+      </div>
+    );
+  }
+
+  if (error || !project) {
+    return (
+      <div className="max-w-2xl mx-auto my-12 p-6 bg-white border border-rose-200 rounded-2xl shadow-sm text-center space-y-4">
+        <AlertCircle className="w-12 h-12 text-rose-500 mx-auto" />
+        <h2 className="text-lg font-bold text-slate-900">Project Workspace Unavailable</h2>
+        <p className="text-sm text-slate-600">{error || 'Could not find project records.'}</p>
+        <Button variant="primary" onClick={() => navigate('/projects')}>
+          Back to Projects
+        </Button>
+      </div>
+    );
+  }
+
+  // Financial Calculations
+  const fin = project.financialSummary || {};
+  const quotationAmount = Number(fin.finalAcceptedQuotationAmount || project.finalAcceptedQuotationAmount || 0);
+  const allocatedBudget = Number(fin.approvedAllocatedBudget || project.approvedAllocatedBudget || project.allocatedBudget || 0);
+  const approvedExpenditure = Number(fin.totalApprovedExpenditure || project.totalApprovedExpenses || 0);
+  const remainingBudget = Math.max(0, allocatedBudget - approvedExpenditure);
+  const currentEstimatedProfit = quotationAmount - approvedExpenditure;
+  const budgetUtilization = allocatedBudget > 0 ? Number(((approvedExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;
+  const profitMargin = quotationAmount > 0 ? Number(((currentEstimatedProfit / quotationAmount) * 100).toFixed(1)) : 0;
+  const clientPayments = Number(fin.totalClientPaymentsReceived || project.totalClientPaymentsReceived || 0);
+  const outstandingClientReceivable = Math.max(0, quotationAmount - clientPayments);
+  const fundingGap = Math.max(0, approvedExpenditure - clientPayments);
+  const isOverBudget = approvedExpenditure > allocatedBudget;
+  const isBudgetWarning = budgetUtilization >= 85 && !isOverBudget;
+  const hasFundingGap = approvedExpenditure > clientPayments;
+
+  // Handle Budget Increase
+  const handleIncreaseBudget = async () => {
+    const val = parseFloat(newBudgetVal);
+    if (isNaN(val) || val <= allocatedBudget) {
+      alert('New budget must be greater than current allocated budget.');
+      return;
+    }
+    if (!increaseReason.trim()) {
+      alert('Please specify reason for budget increase.');
+      return;
+    }
+
+    try {
+      const res = await apiFetch<any>(`/api/projects/${projectId}/budget/increase`, {
+        method: 'POST',
+        body: JSON.stringify({
+          newBudget: val,
+          reason: increaseReason.trim(),
+        }),
+      });
+
+      if (res.success) {
+        showToast('Project allocated budget increased successfully.');
+        setIsIncreaseBudgetOpen(false);
+        setConfirmIncreaseOpen(false);
+        setNewBudgetVal('');
+        setIncreaseReason('');
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to update budget.');
+    }
+  };
+
+  // Submit Expense
+  const handleCreateExpense = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>('/api/expenses', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          submissionFrequency: expFrequency,
+          category: expCategory,
+          amount: parseFloat(expAmount),
+          expenseDate: expDate,
+          paidToVendor: expVendor,
+          description: expDesc,
+          invoiceNumber: expInvoice || null,
+          paymentMode: expPayMode,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Expense submitted successfully.');
+        setIsAddExpenseOpen(false);
+        setExpAmount('');
+        setExpVendor('');
+        setExpDesc('');
+        setExpInvoice('');
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to submit expense.');
+    }
+  };
+
+  // Submit Material
+  const handleCreateMaterial = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>('/api/materials', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          materialCategory: matCategory,
+          materialName: matName,
+          supplierName: matSupplier,
+          supplierContact: matSupplierContact || null,
+          quantity: parseFloat(matQty),
+          unit: matUnit,
+          unitPrice: parseFloat(matUnitPrice),
+          purchaseDate: matPurchaseDate,
+          deliveryDate: matDeliveryDate,
+          invoiceNumber: matInvoice || null,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Delivered material recorded successfully.');
+        setIsAddMaterialOpen(false);
+        setMatName('');
+        setMatSupplier('');
+        setMatSupplierContact('');
+        setMatQty('');
+        setMatUnitPrice('');
+        setMatInvoice('');
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to record material.');
+    }
+  };
+
+  // Submit Labour
+  const handleCreateLabour = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>('/api/labour', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          tradeType: labTrade,
+          calculationMethod: labMethod,
+          workerCount: parseInt(labWorkers, 10),
+          numberOfDays: parseFloat(labDays),
+          wageRate: parseFloat(labWageRate || '0'),
+          totalWage: labMethod === 'MANUAL' ? parseFloat(labManualWage) : undefined,
+          workDate: labDate,
+          notes: labNotes || null,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Labour attendance recorded successfully.');
+        setIsAddLabourOpen(false);
+        setLabManualWage('');
+        setLabWageRate('');
+        setLabNotes('');
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to log labour attendance.');
+    }
+  };
+
+  // Submit Payment
+  const handleCreatePayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>('/api/payments', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          amountReceived: parseFloat(payAmount),
+          paymentDate: payDate,
+          milestoneName: payMilestone,
+          paymentMode: payMode,
+          referenceNumber: payRef || null,
+          receiptNumber: payReceipt || `REC-${Date.now().toString().slice(-6)}`,
+          notes: payNotes || null,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Client payment recorded successfully.');
+        setIsAddPaymentOpen(false);
+        setPayAmount('');
+        setPayMilestone('');
+        setPayRef('');
+        setPayNotes('');
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to record payment.');
+    }
+  };
+
+  // Submit Daily Update
+  const handleCreateUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>('/api/project-updates', {
+        method: 'POST',
+        body: JSON.stringify({
+          projectId,
+          workCompleted: updCompleted,
+          workInProgress: updInProgress,
+          challenges: updChallenges || null,
+          notes: updNotes || null,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Daily progress log saved.');
+        setIsAddUpdateOpen(false);
+        setUpdCompleted('');
+        setUpdInProgress('');
+        setUpdChallenges('');
+        setUpdNotes('');
+        loadTabData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to log progress update.');
+    }
+  };
+
+  // Create Work Package
+  const handleCreateWorkPackage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiFetch<any>(`/api/projects/${projectId}/work-packages`, {
+        method: 'POST',
+        body: JSON.stringify({
+          packageCode: wpCode || `WP-${Date.now().toString().slice(-4)}`,
+          packageName: wpName,
+          allocatedBudget: parseFloat(wpBudget || '0'),
+          description: wpDesc || null,
+        }),
+      });
+
+      if (res.success) {
+        showToast('Additional work package created.');
+        setIsAddWpOpen(false);
+        setWpCode('');
+        setWpName('');
+        setWpBudget('');
+        setWpDesc('');
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to create work package.');
+    }
+  };
+
+  // Approve / Reject Expense
+  const handleExpenseStatus = async (expenseId: string, status: 'APPROVED' | 'REJECTED') => {
+    let reason = '';
+    if (status === 'REJECTED') {
+      const input = prompt('Please enter rejection remark for Site Engineer:');
+      if (input === null) return;
+      reason = input.trim();
+    }
+
+    try {
+      const res = await apiFetch<any>(`/api/expenses/${expenseId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, rejectionReason: reason }),
+      });
+      if (res.success) {
+        showToast(`Expense ${status.toLowerCase()} successfully.`);
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Action failed.');
+    }
+  };
+
+  // Verify / Reject Material
+  const handleMaterialStatus = async (materialId: string, verificationStatus: 'VERIFIED' | 'REJECTED') => {
+    let reason = '';
+    if (verificationStatus === 'REJECTED') {
+      const input = prompt('Please enter rejection reason:');
+      if (input === null) return;
+      reason = input.trim();
+    }
+
+    try {
+      const res = await apiFetch<any>(`/api/materials/${materialId}/verify`, {
+        method: 'PATCH',
+        body: JSON.stringify({ verificationStatus, rejectionReason: reason }),
+      });
+      if (res.success) {
+        showToast(`Material record ${verificationStatus.toLowerCase()} successfully.`);
+        loadTabData();
+        loadProjectData();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Action failed.');
+    }
+  };
+
+  return (
+    <div className="space-y-6 pb-16">
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed top-5 right-5 z-50 bg-slate-900 text-white px-5 py-3 rounded-xl shadow-xl flex items-center gap-3 border border-slate-700 animate-fade-in text-sm font-semibold">
+          <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          <span>{toastMsg}</span>
+        </div>
+      )}
+
+      {/* Header & Breadcrumb */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+        <div>
+          <button
+            onClick={() => navigate('/projects')}
+            className="inline-flex items-center gap-2 text-xs font-bold text-indigo-600 hover:text-indigo-800 mb-2 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Project Directory
+          </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-black text-slate-900 tracking-tight">
+              {project.projectName}
+            </h1>
+            <span className="px-2.5 py-1 bg-slate-100 text-slate-800 text-xs font-bold font-mono rounded-md border border-slate-200">
+              {project.projectCode}
+            </span>
+            <span
+              className={`px-3 py-1 text-xs font-bold rounded-full ${
+                project.status === 'Completed'
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : project.status === 'Ongoing'
+                  ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                  : 'bg-amber-100 text-amber-800 border border-amber-300'
+              }`}
+            >
+              {project.status}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-y-1 gap-x-5 mt-2 text-xs text-slate-500 font-medium">
+            <span className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-slate-400" />
+              {project.siteAddress}, {project.city}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Users className="w-3.5 h-3.5 text-slate-400" />
+              Client: {project.client?.name || 'Valued Client'} ({project.client?.phone || 'No phone'})
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+              {new Date(project.plannedStartDate).toLocaleDateString('en-IN')} â€”{' '}
+              {new Date(project.plannedEndDate).toLocaleDateString('en-IN')}
+            </span>
+          </div>
+        </div>
+
+        {/* Header Actions */}
+        <div className="flex items-center gap-2.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setIsIncreaseBudgetOpen(true)}
+            className="border-indigo-200 hover:bg-indigo-50 text-indigo-900 font-bold"
+          >
+            <Coins className="w-4 h-4 mr-1.5 text-indigo-600" /> Modify Budget
+          </Button>
+        </div>
+      </div>
+
+      {/* Critical Budget / Funding Gap Alerts */}
+      {isOverBudget && (
+        <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl flex items-start gap-3.5 text-rose-950">
+          <AlertCircle className="w-6 h-6 text-rose-600 flex-shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs">
+            <h4 className="font-extrabold text-sm text-rose-900">
+              CRITICAL DANGER ALERT: Allocated Project Budget Exceeded!
+            </h4>
+            <p>
+              Total verified expenditure on this project ({formatIndianCurrency(approvedExpenditure)}) has exceeded
+              its approved internal spending limit ({formatIndianCurrency(allocatedBudget)}) by{' '}
+              <strong>{formatIndianCurrency(approvedExpenditure - allocatedBudget)}</strong>. Immediate administrative review is required.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {hasFundingGap && fundingGap > 0 && (
+        <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-3.5 text-amber-950">
+          <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
+          <div className="space-y-1 text-xs">
+            <h4 className="font-bold text-amber-900">Client Cash-Flow Funding Gap Warning</h4>
+            <p>
+              Approved contractor expenditure ({formatIndianCurrency(approvedExpenditure)}) exceeds client payments
+              received ({formatIndianCurrency(clientPayments)}) by{' '}
+              <strong>{formatIndianCurrency(fundingGap)}</strong>. Jyothi Builders is currently funding this project
+              out of pocket.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Navigation */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-1.5 flex flex-wrap gap-1.5">
+        {[
+          { key: 'financial', label: 'Financial Overview', icon: TrendingUp },
+          { key: 'expenses', label: 'Expenses', icon: Receipt },
+          { key: 'materials', label: 'Materials Delivered', icon: Package },
+          { key: 'labour', label: 'Labour & Attendance', icon: Users },
+          { key: 'payments', label: 'Client Payments', icon: CreditCard },
+          { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet },
+          { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
+          { key: 'reports', label: 'Reports & Exports', icon: FileBarChart },
+          { key: 'work-packages', label: 'Additional Work Packages', icon: Layers },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              onClick={() => setActiveTab(tab.key as WorkspaceTab)}
+              className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all ${
+                isActive
+                  ? 'bg-indigo-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`} />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 
+        ========================================================================
+        TAB 1: FINANCIAL OVERVIEW
+        ========================================================================
+      */}
+      {activeTab === 'financial' && (
+        <div className="space-y-6">
+          {/* Key Metric Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="border-indigo-100 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Final Accepted Quotation
+                </span>
+                <span className="text-xl font-black text-indigo-950 font-mono">
+                  {formatIndianCurrency(quotationAmount)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Contractual client billing value
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Allocated Internal Budget
+                </span>
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {formatIndianCurrency(allocatedBudget)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Approved internal spending ceiling
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Total Approved Expenditure
+                </span>
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {formatIndianCurrency(approvedExpenditure)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Verified expenses, materials & labour
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className={`shadow-xs ${isOverBudget ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-100'}`}>
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Remaining Allocated Budget
+                </span>
+                <span
+                  className={`text-xl font-black font-mono ${
+                    isOverBudget ? 'text-rose-600' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatIndianCurrency(remainingBudget)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  {isOverBudget ? 'BUDGET EXCEEDED' : `${100 - budgetUtilization}% budget unspent`}
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className="border-emerald-100 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Current Estimated Profit / Loss
+                </span>
+                <span
+                  className={`text-xl font-black font-mono ${
+                    currentEstimatedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {formatIndianCurrency(currentEstimatedProfit)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Quotation â€” Total Approved Spend
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Budget Utilization %
+                </span>
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {budgetUtilization}%
+                </span>
+                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
+                  <div
+                    className={`h-full ${
+                      isOverBudget
+                        ? 'bg-rose-500'
+                        : isBudgetWarning
+                        ? 'bg-amber-500'
+                        : 'bg-indigo-600'
+                    }`}
+                    style={{ width: `${Math.min(100, budgetUtilization)}%` }}
+                  />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="border-slate-200 shadow-xs">
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Client Collections Received
+                </span>
+                <span className="text-xl font-black text-slate-900 font-mono">
+                  {formatIndianCurrency(clientPayments)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Outstanding: {formatIndianCurrency(outstandingClientReceivable)}
+                </span>
+              </CardContent>
+            </Card>
+
+            <Card className={`shadow-xs ${hasFundingGap && fundingGap > 0 ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'}`}>
+              <CardContent className="p-5">
+                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
+                  Client Funding Gap
+                </span>
+                <span
+                  className={`text-xl font-black font-mono ${
+                    fundingGap > 0 ? 'text-amber-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatIndianCurrency(fundingGap)}
+                </span>
+                <span className="text-[11px] text-slate-400 block mt-1">
+                  Spend â€” Client Collections
+                </span>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Project Financial Comparison Visuals */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-5">
+              <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
+                <CardTitle className="text-sm font-bold text-slate-900">
+                  Project Budget vs Actual Expenditure vs Client Collections
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-0 pb-0 pt-4">
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={[
+                        {
+                          name: project.projectCode,
+                          Quotation: quotationAmount,
+                          Budget: allocatedBudget,
+                          Expenditure: approvedExpenditure,
+                          Collected: clientPayments,
+                        },
+                      ]}
+                    >
+                      <XAxis dataKey="name" />
+                      <YAxis
+                        tickFormatter={(val) => `â‚¹${(val / 100000).toFixed(1)}L`}
+                        width={70}
+                      />
+                      <Tooltip
+                        formatter={(val: any) => formatIndianCurrency(Number(val))}
+                      />
+                      <Legend />
+                      <Bar dataKey="Quotation" fill="#312E81" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="Budget" fill="#6366F1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="Expenditure" fill="#F43F5E" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="Collected" fill="#10B981" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="p-5">
+              <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
+                <CardTitle className="text-sm font-bold text-slate-900">
+                  Project Financial Health Breakdown
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="px-0 pb-0 pt-4">
+                <div className="space-y-4 text-xs">
+                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
+                    <span className="font-semibold text-slate-600">Contract Profit Margin Target:</span>
+                    <span className="font-bold text-slate-900 font-mono">{profitMargin}%</span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
+                    <span className="font-semibold text-slate-600">Client Outstanding Balance:</span>
+                    <span className="font-bold text-slate-900 font-mono">
+                      {formatIndianCurrency(outstandingClientReceivable)}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
+                    <span className="font-semibold text-slate-600">Current Budget Utilization:</span>
+                    <span className="font-bold text-slate-900 font-mono">{budgetUtilization}%</span>
+                  </div>
+                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
+                    <span className="font-semibold text-slate-600">Remaining Budget Buffer:</span>
+                    <span
+                      className={`font-bold font-mono ${
+                        isOverBudget ? 'text-rose-600' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatIndianCurrency(remainingBudget)}
+                    </span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 2: EXPENSES (Daily vs Weekly Workflows)
+        ========================================================================
+      */}
+      {activeTab === 'expenses' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Project Expense Records</h3>
+              <p className="text-xs text-slate-500">
+                Daily and weekly expenses submitted by site engineers and reviewed by admin
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddExpenseOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Submit New Expense
+            </Button>
+          </div>
+
+          {/* Expenses Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Vendor / Person</th>
+                    <th className="py-3 px-4">Description</th>
+                    <th className="py-3 px-4">Invoice #</th>
+                    <th className="py-3 px-4 text-right">Amount</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {expenses.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 text-center text-slate-400">
+                        No expense records logged for this project yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    expenses.map((exp: any) => (
+                      <tr key={exp.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              exp.submissionFrequency === 'WEEKLY'
+                                ? 'bg-purple-100 text-purple-800'
+                                : 'bg-blue-100 text-blue-800'
+                            }`}
+                          >
+                            {exp.submissionFrequency}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-700">
+                          {new Date(exp.expenseDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900">{exp.category}</td>
+                        <td className="py-3 px-4 text-slate-700">{exp.paidToVendor}</td>
+                        <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={exp.description}>
+                          {exp.description}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-500">
+                          {exp.invoiceNumber || 'â€”'}
+                        </td>
+                        <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
+                          {formatIndianCurrency(exp.amount)}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                              exp.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : exp.status === 'REJECTED'
+                                ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {exp.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {exp.status === 'PENDING' && (
+                              <>
+                                <button
+                                  onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
+                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {exp.status === 'APPROVED' && (
+                              <button
+                                onClick={() => {
+                                  setEditingExpense(exp);
+                                  setEditExpAmount(exp.amount.toString());
+                                  setEditExpDesc(exp.description);
+                                  setEditExpReason('');
+                                }}
+                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
+                                title="Admin Edit Approved Entry"
+                              >
+                                <Edit className="w-3 h-3" /> Edit
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 3: MATERIALS DELIVERED
+        ========================================================================
+      */}
+      {activeTab === 'materials' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Delivered Materials Log</h3>
+              <p className="text-xs text-slate-500">
+                Track purchased and site-delivered materials with category analytics
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddMaterialOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Log Material Delivery
+            </Button>
+          </div>
+
+          {/* Category Filter Chips */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-500 mr-1 flex items-center gap-1">
+              <Filter className="w-3.5 h-3.5" /> Filter Category:
+            </span>
+            <button
+              onClick={() => setSelectedMaterialCategory(null)}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                selectedMaterialCategory === null
+                  ? 'bg-slate-900 text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              All Categories ({materials.length})
+            </button>
+            {[
+              'Cement',
+              'Sand',
+              'Steel',
+              'Bricks',
+              'Gravel',
+              'Tiles',
+              'Paint',
+              'Electrical Materials',
+              'Plumbing Materials',
+              'Other',
+            ].map((cat) => {
+              const count = materials.filter((m) => m.materialCategory === cat).length;
+              if (count === 0) return null;
+              return (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedMaterialCategory(cat)}
+                  className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                    selectedMaterialCategory === cat
+                      ? 'bg-indigo-900 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {cat} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Materials Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Delivery Date</th>
+                    <th className="py-3 px-4">Category</th>
+                    <th className="py-3 px-4">Material Name</th>
+                    <th className="py-3 px-4">Supplier</th>
+                    <th className="py-3 px-4 text-right">Quantity</th>
+                    <th className="py-3 px-4 text-right">Unit Price</th>
+                    <th className="py-3 px-4 text-right">Total Cost</th>
+                    <th className="py-3 px-4">Invoice #</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {materials.filter(
+                    (m) => !selectedMaterialCategory || m.materialCategory === selectedMaterialCategory
+                  ).length === 0 ? (
+                    <tr>
+                      <td colSpan={10} className="py-10 text-center text-slate-400">
+                        No materials logged matching the filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    materials
+                      .filter(
+                        (m) =>
+                          !selectedMaterialCategory || m.materialCategory === selectedMaterialCategory
+                      )
+                      .map((mat: any) => (
+                        <tr key={mat.id} className="hover:bg-slate-50/80 transition-colors">
+                          <td className="py-3 px-4 font-medium text-slate-700">
+                            {new Date(mat.deliveryDate).toLocaleDateString('en-IN')}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 bg-slate-100 text-slate-800 rounded font-bold text-[10px]">
+                              {mat.materialCategory}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-bold text-slate-900">{mat.materialName}</td>
+                          <td className="py-3 px-4 text-slate-600">{mat.supplierName}</td>
+                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-800">
+                            {mat.quantity} {mat.unit}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono text-slate-600">
+                            â‚¹{mat.unitPrice}/{mat.unit}
+                          </td>
+                          <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
+                            {formatIndianCurrency(mat.totalCost)}
+                          </td>
+                          <td className="py-3 px-4 font-mono text-slate-500">
+                            {mat.invoiceNumber || 'â€”'}
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                mat.verificationStatus === 'VERIFIED'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : mat.verificationStatus === 'REJECTED'
+                                  ? 'bg-rose-100 text-rose-800 border border-rose-200'
+                                  : 'bg-amber-100 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {mat.verificationStatus}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            {mat.verificationStatus === 'PENDING' && (
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
+                                >
+                                  Verify
+                                </button>
+                                <button
+                                  onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
+                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
+                                >
+                                  Reject
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 4: LABOUR & ATTENDANCE
+        ========================================================================
+      */}
+      {activeTab === 'labour' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Labour Attendance & Wages</h3>
+              <p className="text-xs text-slate-500">
+                Log workforce attendance with automatic (Workers Ã— Wage Ã— Days) or manual cost calculation
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddLabourOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Record Labour Log
+            </Button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Trade / Role</th>
+                    <th className="py-3 px-4">Method</th>
+                    <th className="py-3 px-4 text-center">Workers</th>
+                    <th className="py-3 px-4 text-center">Days</th>
+                    <th className="py-3 px-4 text-right">Daily Wage</th>
+                    <th className="py-3 px-4 text-right">Total Labour Cost</th>
+                    <th className="py-3 px-4">Notes</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {labourRecords.length === 0 ? (
+                    <tr>
+                      <td colSpan={9} className="py-10 text-center text-slate-400">
+                        No labour attendance records logged for this project yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    labourRecords.map((lab: any) => (
+                      <tr key={lab.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-medium text-slate-700">
+                          {new Date(lab.workDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900">{lab.tradeType}</td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            {lab.calculationMethod || 'AUTOMATIC'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-center font-bold text-slate-800">
+                          {lab.workerCount}
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono text-slate-600">
+                          {lab.numberOfDays || 1}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-slate-600">
+                          â‚¹{lab.wageRate || 0}
+                        </td>
+                        <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
+                          {formatIndianCurrency(lab.totalWage)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
+                          {lab.notes || 'â€”'}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                              lab.paymentStatus === 'DISBURSED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {lab.paymentStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 5: CLIENT PAYMENTS
+        ========================================================================
+      */}
+      {activeTab === 'payments' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Client Payments & Inflows</h3>
+              <p className="text-xs text-slate-500">
+                Track client billing receipts, milestones, and monitor contractor funding gaps
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddPaymentOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Record Client Payment
+            </Button>
+          </div>
+
+          {/* Payment Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
+              <span className="text-[11px] font-bold text-slate-500 uppercase">Final Contract Amount</span>
+              <span className="text-xl font-black text-indigo-950 font-mono block mt-1">
+                {formatIndianCurrency(quotationAmount)}
+              </span>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-emerald-100 shadow-xs">
+              <span className="text-[11px] font-bold text-slate-500 uppercase">Total Received to Date</span>
+              <span className="text-xl font-black text-emerald-700 font-mono block mt-1">
+                {formatIndianCurrency(clientPayments)}
+              </span>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-amber-100 shadow-xs">
+              <span className="text-[11px] font-bold text-slate-500 uppercase">Outstanding Receivable</span>
+              <span className="text-xl font-black text-amber-700 font-mono block mt-1">
+                {formatIndianCurrency(outstandingClientReceivable)}
+              </span>
+            </div>
+          </div>
+
+          {/* Payments Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Receipt #</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Milestone</th>
+                    <th className="py-3 px-4">Method</th>
+                    <th className="py-3 px-4">Reference</th>
+                    <th className="py-3 px-4 text-right">Amount Received</th>
+                    <th className="py-3 px-4">Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {payments.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                        No client payment receipts recorded for this project yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    payments.map((p: any) => (
+                      <tr key={p.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-mono font-bold text-indigo-900">
+                          {p.receiptNumber}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-700">
+                          {new Date(p.paymentDate).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-900">{p.milestoneName}</td>
+                        <td className="py-3 px-4">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                            {p.paymentMode}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-slate-600">{p.referenceNumber || 'â€”'}</td>
+                        <td className="py-3 px-4 text-right font-black font-mono text-emerald-700">
+                          {formatIndianCurrency(p.amountReceived)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 max-w-xs truncate">{p.notes || 'â€”'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 6: QUOTATIONS
+        ========================================================================
+      */}
+      {activeTab === 'quotations' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Contract Quotations</h3>
+              <p className="text-xs text-slate-500">
+                Itemised client quotations. Accepted quotations drive project profitability.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => navigate('/quotations')}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Generate New Quotation
+            </Button>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="py-3 px-4">Quote #</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Client</th>
+                    <th className="py-3 px-4 text-right">Subtotal</th>
+                    <th className="py-3 px-4 text-right">Tax (GST)</th>
+                    <th className="py-3 px-4 text-right">Grand Total</th>
+                    <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {quotations.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 text-center text-slate-400">
+                        No quotations created for this project yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    quotations.map((q: any) => (
+                      <tr key={q.id} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-3 px-4 font-mono font-bold text-indigo-900">
+                          {q.quotationNumber}
+                        </td>
+                        <td className="py-3 px-4 font-medium text-slate-700">
+                          {new Date(q.createdAt).toLocaleDateString('en-IN')}
+                        </td>
+                        <td className="py-3 px-4 text-slate-800 font-semibold">{project.client?.name}</td>
+                        <td className="py-3 px-4 text-right font-mono text-slate-600">
+                          {formatIndianCurrency(q.subtotal || q.totalQuotationAmount)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-slate-600">
+                          {formatIndianCurrency(q.taxAmount || 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
+                          {formatIndianCurrency(q.grandTotal)}
+                        </td>
+                        <td className="py-3 px-4 text-center">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                              q.status === 'ACCEPTED'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {q.status}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <a
+                            href={`/api/quotations/${q.id}/pdf`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded text-[11px] font-bold transition-colors"
+                          >
+                            <Download className="w-3 h-3" /> PDF
+                          </a>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 7: DAILY PROGRESS UPDATES
+        ========================================================================
+      */}
+      {activeTab === 'updates' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Daily Site Progress Log</h3>
+              <p className="text-xs text-slate-500">
+                Chronological updates submitted by site engineers on work completed, tasks in progress, and site challenges
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddUpdateOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Log Daily Progress Update
+            </Button>
+          </div>
+
+          <div className="space-y-3">
+            {updates.length === 0 ? (
+              <div className="bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-400">
+                <FileText className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+                <p className="text-sm font-semibold">No daily progress updates recorded yet.</p>
+              </div>
+            ) : (
+              updates.map((upd: any) => (
+                <div
+                  key={upd.id}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3"
+                >
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-900 text-sm">
+                        {new Date(upd.updateDate).toLocaleDateString('en-IN', {
+                          weekday: 'short',
+                          year: 'numeric',
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                      <span className="text-xs text-slate-400">â€¢</span>
+                      <span className="text-xs font-semibold text-slate-500">
+                        Submitted by: {upd.submittedBy?.fullName || 'Site Engineer'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100">
+                      <span className="font-bold text-emerald-900 block mb-1">âœ“ Work Completed:</span>
+                      <p className="text-slate-700 leading-relaxed">{upd.workCompleted}</p>
+                    </div>
+
+                    <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-100">
+                      <span className="font-bold text-blue-900 block mb-1">â—¶ Work in Progress:</span>
+                      <p className="text-slate-700 leading-relaxed">{upd.workInProgress}</p>
+                    </div>
+                  </div>
+
+                  {(upd.challenges || upd.notes) && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-1">
+                      {upd.challenges && (
+                        <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-100">
+                          <span className="font-bold text-amber-900 block mb-1">âš  Issues / Challenges:</span>
+                          <p className="text-slate-700">{upd.challenges}</p>
+                        </div>
+                      )}
+                      {upd.notes && (
+                        <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+                          <span className="font-bold text-slate-800 block mb-1">Notes:</span>
+                          <p className="text-slate-700">{upd.notes}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 8: REPORTS & EXPORTS
+        ========================================================================
+      */}
+      {activeTab === 'reports' && (
+        <div className="space-y-6">
+          <div className="bg-white p-5 rounded-2xl border border-slate-200">
+            <h3 className="text-base font-bold text-slate-900 mb-1">
+              Project Reports & Formatted Exports
+            </h3>
+            <p className="text-xs text-slate-500">
+              Generate isolated project reports strictly scoped to Project {project.projectCode}. Company-wide aggregated financial reports are strictly disabled.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {[
+              {
+                title: 'Financial Summary Report',
+                desc: 'Complete financial overview, quotation baseline, expenditure, remaining budget, and profit margin.',
+                type: 'FINANCIAL_SUMMARY',
+              },
+              {
+                title: 'Expense Audit Report',
+                desc: 'Itemised list of all verified daily & weekly expenses with vendor details and receipt references.',
+                type: 'EXPENSES',
+              },
+              {
+                title: 'Materials Ledger Report',
+                desc: 'Delivered materials categorized by cement, steel, bricks, sand, electrical, and other consumables.',
+                type: 'MATERIALS',
+              },
+              {
+                title: 'Labour & Wage Report',
+                desc: 'Attendance logs, trade distributions, and wage disbursement records.',
+                type: 'LABOUR',
+              },
+              {
+                title: 'Client Payment Report',
+                desc: 'Milestone invoicing history, payment receipts, reference numbers, and outstanding balances.',
+                type: 'CLIENT_PAYMENTS',
+              },
+              {
+                title: 'Comprehensive Master Project Report',
+                desc: 'All project operations, financials, updates, materials, and expenses in one single report document.',
+                type: 'COMPREHENSIVE_PROJECT',
+              },
+            ].map((rep) => (
+              <div
+                key={rep.type}
+                className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between space-y-4 hover:border-indigo-300 transition-colors"
+              >
+                <div>
+                  <h4 className="font-bold text-sm text-slate-900">{rep.title}</h4>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{rep.desc}</p>
+                </div>
+                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+                  <a
+                    href={`/api/reports/pdf?projectId=${projectId}&reportType=${rep.type}&period=all`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 text-center py-2 bg-indigo-900 hover:bg-indigo-800 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" /> PDF
+                  </a>
+                  <a
+                    href={`/api/reports/excel?projectId=${projectId}&reportType=${rep.type}&period=all`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 text-center py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 border border-slate-200"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Excel / CSV
+                  </a>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        TAB 9: ADDITIONAL WORK PACKAGES
+        ========================================================================
+      */}
+      {activeTab === 'work-packages' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+            <div>
+              <h3 className="text-base font-bold text-slate-900">Additional Work Packages</h3>
+              <p className="text-xs text-slate-500">
+                Scope extensions created under this project (e.g. Interior Design, Landscaping, Additional Floor) with distinct budgets
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddWpOpen(true)}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              <Plus className="w-4 h-4 mr-1.5" /> Create Work Package
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {workPackages.length === 0 ? (
+              <div className="col-span-2 bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-400">
+                <Layers className="w-10 h-10 mx-auto mb-2 text-slate-300" />
+                <p className="text-sm font-semibold">No additional work packages created yet.</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Create a work package to track post-completion works like interior design or extensions separately.
+                </p>
+              </div>
+            ) : (
+              workPackages.map((wp: any) => (
+                <div
+                  key={wp.id}
+                  className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">
+                        {wp.packageCode || 'PACKAGE'}
+                      </span>
+                      <h4 className="font-bold text-sm text-slate-900">{wp.packageName}</h4>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded-full ${
+                        wp.status === 'Completed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-indigo-100 text-indigo-800'
+                      }`}
+                    >
+                      {wp.status}
+                    </span>
+                  </div>
+                  {wp.description && (
+                    <p className="text-xs text-slate-600 leading-relaxed">{wp.description}</p>
+                  )}
+                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center text-xs">
+                    <span className="font-semibold text-slate-600">Allocated Package Budget:</span>
+                    <span className="font-black text-indigo-950 font-mono">
+                      {formatIndianCurrency(wp.allocatedBudget)}
+                    </span>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 
+        ========================================================================
+        MODALS
+        ========================================================================
+      */}
+
+      {/* 1. Modify Budget Modal */}
+      <Modal
+        isOpen={isIncreaseBudgetOpen}
+        onClose={() => setIsIncreaseBudgetOpen(false)}
+        title="Modify Allocated Project Budget"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-1">
+            <span className="font-bold text-indigo-900 block">Current Budget Status:</span>
+            <div className="flex justify-between text-indigo-800">
+              <span>Current Allocated Budget:</span>
+              <strong className="font-mono">{formatIndianCurrency(allocatedBudget)}</strong>
+            </div>
+            <div className="flex justify-between text-indigo-800">
+              <span>Current Verified Spend:</span>
+              <strong className="font-mono">{formatIndianCurrency(approvedExpenditure)}</strong>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">
+              New Allocated Budget (â‚¹) *
+            </label>
+            <Input
+              type="number"
+              placeholder={`e.g. ${allocatedBudget + 100000}`}
+              value={newBudgetVal}
+              onChange={(e) => setNewBudgetVal(e.target.value)}
+              className="font-mono font-bold"
+            />
+            {parseFloat(newBudgetVal) > 0 && (
+              <span className="text-[11px] text-slate-500 italic mt-1 block">
+                {amountToEnglishWords(parseFloat(newBudgetVal))}
+              </span>
+            )}
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">
+              Reason / Justification for Budget Revision *
+            </label>
+            <Textarea
+              rows={3}
+              placeholder="e.g. Client requested structural reinforcement changes, steel rate escalation, foundation soil stabilization..."
+              value={increaseReason}
+              onChange={(e) => setIncreaseReason(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" onClick={() => setIsIncreaseBudgetOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                if (!newBudgetVal || parseFloat(newBudgetVal) <= allocatedBudget) {
+                  alert('Please enter a valid increased budget.');
+                  return;
+                }
+                if (!increaseReason.trim()) {
+                  alert('Reason is required.');
+                  return;
+                }
+                setConfirmIncreaseOpen(true);
+              }}
+              className="bg-indigo-900 hover:bg-indigo-800"
+            >
+              Confirm Revision
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Confirmation Dialog for Budget Revision */}
+      <ConfirmationDialog
+        isOpen={confirmIncreaseOpen}
+        onClose={() => setConfirmIncreaseOpen(false)}
+        onConfirm={handleIncreaseBudget}
+        title="Confirm Project Budget Modification"
+        message={`Are you sure you want to increase the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
+          allocatedBudget
+        )} to ${formatIndianCurrency(parseFloat(newBudgetVal || '0'))}? This action will be permanently recorded in the administrative audit history.`}
+        confirmText="Yes, Modify Budget"
+        variant="warning"
+      />
+
+      {/* 2. Submit Expense Modal */}
+      <Modal
+        isOpen={isAddExpenseOpen}
+        onClose={() => setIsAddExpenseOpen(false)}
+        title="Submit Project Expense"
+      >
+        <form onSubmit={handleCreateExpense} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Submission Workflow *</label>
+              <Select
+                value={expFrequency}
+                onChange={(e) => setExpFrequency(e.target.value as any)}
+              >
+                <option value="DAILY">Daily Expense</option>
+                <option value="WEEKLY">Weekly Consolidated Expense</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Expense Category *</label>
+              <Select
+                value={expCategory}
+                onChange={(e) => setExpCategory(e.target.value)}
+              >
+                <option value="MATERIAL">Materials-related</option>
+                <option value="LABOUR">Labour Expense</option>
+                <option value="TRANSPORT">Transportation / Travel</option>
+                <option value="FUEL">Fuel</option>
+                <option value="FOOD">Food / Site Canteen</option>
+                <option value="EQUIPMENT">Equipment Rental</option>
+                <option value="UTILITIES">Site Utilities</option>
+                <option value="MISCELLANEOUS">Miscellaneous / Other</option>
+              </Select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Amount (â‚¹) *</label>
+              <Input
+                type="number"
+                step="0.01"
+                required
+                placeholder="e.g. 5000"
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+                className="font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Expense Date *</label>
+              <Input
+                type="date"
+                required
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Paid To / Vendor *</label>
+              <Input
+                type="text"
+                required
+                placeholder="e.g. UltraTech Dealer, Driver Rajesh"
+                value={expVendor}
+                onChange={(e) => setExpVendor(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Invoice / Bill Number</label>
+              <Input
+                type="text"
+                placeholder="e.g. INV-2026-904"
+                value={expInvoice}
+                onChange={(e) => setExpInvoice(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Payment Mode</label>
+            <Select value={expPayMode} onChange={(e) => setExpPayMode(e.target.value)}>
+              <option value="CASH">Cash</option>
+              <option value="UPI">UPI / GPay / PhonePe</option>
+              <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS)</option>
+              <option value="CHEQUE">Cheque</option>
+            </Select>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Description *</label>
+            <Textarea
+              rows={2}
+              required
+              placeholder="Provide exact details of the expenditure item..."
+              value={expDesc}
+              onChange={(e) => setExpDesc(e.target.value)}
+            />
+          </div>
+
+          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-500">
+            <strong>Notice:</strong> Document and photo bill uploads are disabled by system policy. Please record the physical invoice reference number accurately.
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddExpenseOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Submit Expense
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* 3. Log Material Modal */}
+      <Modal
+        isOpen={isAddMaterialOpen}
+        onClose={() => setIsAddMaterialOpen(false)}
+        title="Log Material Delivery to Site"
+      >
+        <form onSubmit={handleCreateMaterial} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Material Category *</label>
+              <Select
+                value={matCategory}
+                onChange={(e) => setMatCategory(e.target.value)}
+              >
+                <option value="Cement">Cement</option>
+                <option value="Sand">Sand</option>
+                <option value="Steel">Steel</option>
+                <option value="Bricks">Bricks</option>
+                <option value="Gravel">Gravel</option>
+                <option value="Tiles">Tiles</option>
+                <option value="Paint">Paint</option>
+                <option value="Electrical Materials">Electrical Materials</option>
+                <option value="Plumbing Materials">Plumbing Materials</option>
+                <option value="Other">Other (Custom Name)</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Specific Material Name *</label>
+              <Input
+                type="text"
+                required
+                placeholder="e.g. UltraTech 53 Grade, TMT Fe550D 16mm"
+                value={matName}
+                onChange={(e) => setMatName(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Supplier Name *</label>
+              <Input
+                type="text"
+                required
+                placeholder="e.g. South India Cements"
+                value={matSupplier}
+                onChange={(e) => setMatSupplier(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Supplier Phone</label>
+              <Input
+                type="text"
+                placeholder="e.g. +91 98401 22334"
+                value={matSupplierContact}
+                onChange={(e) => setMatSupplierContact(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Quantity *</label>
+              <Input
+                type="number"
+                step="any"
+                required
+                placeholder="e.g. 100"
+                value={matQty}
+                onChange={(e) => setMatQty(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Unit *</label>
+              <Input
+                type="text"
+                required
+                placeholder="Bags / Tons / CFT / Nos"
+                value={matUnit}
+                onChange={(e) => setMatUnit(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Unit Price (â‚¹) *</label>
+              <Input
+                type="number"
+                step="any"
+                required
+                placeholder="e.g. 420"
+                value={matUnitPrice}
+                onChange={(e) => setMatUnitPrice(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {parseFloat(matQty) > 0 && parseFloat(matUnitPrice) > 0 && (
+            <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex justify-between items-center font-mono">
+              <span className="text-xs font-bold text-indigo-900">Calculated Total Material Cost:</span>
+              <strong className="text-sm font-black text-indigo-950">
+                {formatIndianCurrency(parseFloat(matQty) * parseFloat(matUnitPrice))}
+              </strong>
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Delivery Date *</label>
+              <Input
+                type="date"
+                required
+                value={matDeliveryDate}
+                onChange={(e) => setMatDeliveryDate(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Delivery Challan / Invoice #</label>
+              <Input
+                type="text"
+                placeholder="e.g. DC-9844"
+                value={matInvoice}
+                onChange={(e) => setMatInvoice(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddMaterialOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Record Material Delivery
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* 4. Log Labour Modal */}
+      <Modal
+        isOpen={isAddLabourOpen}
+        onClose={() => setIsAddLabourOpen(false)}
+        title="Record Labour Attendance & Wage"
+      >
+        <form onSubmit={handleCreateLabour} className="space-y-4 text-xs">
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Calculation Method *</label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setLabMethod('AUTOMATIC')}
+                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                  labMethod === 'AUTOMATIC'
+                    ? 'bg-indigo-900 text-white border-indigo-900 shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Automatic (Workers Ã— Wage Ã— Days)
+              </button>
+              <button
+                type="button"
+                onClick={() => setLabMethod('MANUAL')}
+                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                  labMethod === 'MANUAL'
+                    ? 'bg-indigo-900 text-white border-indigo-900 shadow-xs'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Manual Fixed Entry
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Trade / Worker Skill *</label>
+              <Input
+                type="text"
+                required
+                placeholder="e.g. Mason, Steel Fixer, Helper, Carpenter"
+                value={labTrade}
+                onChange={(e) => setLabTrade(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Work Date *</label>
+              <Input
+                type="date"
+                required
+                value={labDate}
+                onChange={(e) => setLabDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          {labMethod === 'AUTOMATIC' ? (
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Number of Workers *</label>
+                <Input
+                  type="number"
+                  min="1"
+                  required
+                  value={labWorkers}
+                  onChange={(e) => setLabWorkers(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Number of Days *</label>
+                <Input
+                  type="number"
+                  step="0.5"
+                  min="0.5"
+                  required
+                  value={labDays}
+                  onChange={(e) => setLabDays(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Daily Wage / Person (â‚¹) *</label>
+                <Input
+                  type="number"
+                  required
+                  placeholder="e.g. 900"
+                  value={labWageRate}
+                  onChange={(e) => setLabWageRate(e.target.value)}
+                />
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Total Labour Amount (â‚¹) *</label>
+              <Input
+                type="number"
+                required
+                placeholder="e.g. 15000"
+                value={labManualWage}
+                onChange={(e) => setLabManualWage(e.target.value)}
+                className="font-mono font-bold"
+              />
+            </div>
+          )}
+
+          {labMethod === 'AUTOMATIC' &&
+            parseFloat(labWorkers) > 0 &&
+            parseFloat(labDays) > 0 &&
+            parseFloat(labWageRate) > 0 && (
+              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl flex justify-between items-center font-mono">
+                <span className="text-xs font-bold text-indigo-900">Total Wage Calculation:</span>
+                <strong className="text-sm font-black text-indigo-950">
+                  {formatIndianCurrency(
+                    parseFloat(labWorkers) * parseFloat(labDays) * parseFloat(labWageRate)
+                  )}
+                </strong>
+              </div>
+            )}
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Site Notes / Remarks</label>
+            <Input
+              type="text"
+              placeholder="e.g. First floor slab concreting workforce"
+              value={labNotes}
+              onChange={(e) => setLabNotes(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddLabourOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Record Attendance
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* 5. Record Client Payment Modal */}
+      <Modal
+        isOpen={isAddPaymentOpen}
+        onClose={() => setIsAddPaymentOpen(false)}
+        title="Record Client Inflow / Payment Receipt"
+      >
+        <form onSubmit={handleCreatePayment} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Amount Received (â‚¹) *</label>
+              <Input
+                type="number"
+                step="0.01"
+                required
+                placeholder="e.g. 200000"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className="font-mono font-bold"
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Receipt Date *</label>
+              <Input
+                type="date"
+                required
+                value={payDate}
+                onChange={(e) => setPayDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Milestone Name *</label>
+            <Input
+              type="text"
+              required
+              placeholder="e.g. Foundation Level Stage, Plinth Beam Completion"
+              value={payMilestone}
+              onChange={(e) => setPayMilestone(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Payment Method</label>
+              <Select value={payMode} onChange={(e) => setPayMode(e.target.value)}>
+                <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS/IMPS)</option>
+                <option value="CHEQUE">Cheque</option>
+                <option value="UPI">UPI Transfer</option>
+                <option value="CASH">Cash</option>
+              </Select>
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Reference / UTR Number</label>
+              <Input
+                type="text"
+                placeholder="e.g. HDFC1092837482"
+                value={payRef}
+                onChange={(e) => setPayRef(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Receipt Number</label>
+            <Input
+              type="text"
+              placeholder="Auto-generated if empty"
+              value={payReceipt}
+              onChange={(e) => setPayReceipt(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddPaymentOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Record Payment
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* 6. Daily Progress Update Modal */}
+      <Modal
+        isOpen={isAddUpdateOpen}
+        onClose={() => setIsAddUpdateOpen(false)}
+        title="Submit Daily Project Progress Update"
+      >
+        <form onSubmit={handleCreateUpdate} className="space-y-4 text-xs">
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Work Completed Today *</label>
+            <Textarea
+              rows={3}
+              required
+              placeholder="e.g. Ground floor column reinforcement completed. Placed 40 bags cement mortar for north wall brickwork..."
+              value={updCompleted}
+              onChange={(e) => setUpdCompleted(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Work in Progress / Next Steps *</label>
+            <Textarea
+              rows={2}
+              required
+              placeholder="e.g. Shuttering preparation for first floor slab. Electrical conduit laying..."
+              value={updInProgress}
+              onChange={(e) => setUpdInProgress(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Challenges / Issues Encountered</label>
+            <Textarea
+              rows={2}
+              placeholder="e.g. Intermittent rain delayed concrete pouring by 2 hours. Delivery truck arrived late..."
+              value={updChallenges}
+              onChange={(e) => setUpdChallenges(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Site Notes / Observations</label>
+            <Input
+              type="text"
+              placeholder="e.g. Weather dry in afternoon. Cement stock verified."
+              value={updNotes}
+              onChange={(e) => setUpdNotes(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddUpdateOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Save Progress Log
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* 7. Create Work Package Modal */}
+      <Modal
+        isOpen={isAddWpOpen}
+        onClose={() => setIsAddWpOpen(false)}
+        title="Create Additional Work Package"
+      >
+        <form onSubmit={handleCreateWorkPackage} className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Package Code</label>
+              <Input
+                type="text"
+                placeholder="e.g. WP-INT-01"
+                value={wpCode}
+                onChange={(e) => setWpCode(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Allocated Cost Budget (â‚¹) *</label>
+              <Input
+                type="number"
+                required
+                placeholder="e.g. 350000"
+                value={wpBudget}
+                onChange={(e) => setWpBudget(e.target.value)}
+                className="font-mono font-bold"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Work Package Name *</label>
+            <Input
+              type="text"
+              required
+              placeholder="e.g. Phase 2 - Interior Woodwork & False Ceiling"
+              value={wpName}
+              onChange={(e) => setWpName(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Description / Scope of Work</label>
+            <Textarea
+              rows={3}
+              placeholder="Detail the scope of work included in this additional package..."
+              value={wpDesc}
+              onChange={(e) => setWpDesc(e.target.value)}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddWpOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+              Create Work Package
+            </Button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+};

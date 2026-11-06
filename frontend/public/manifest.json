@@ -1,0 +1,56 @@
+{
+  "short_name": "Jyothi ERP",
+  "name": "Jyothi Builders — Construction Management ERP",
+  "description": "Enterprise Construction & Project Management ERP for Jyothi Builders.",
+  "icons": [
+    {
+      "src": "/jothy-builder-logo.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "/jothy-builder-logo.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0A254D",
+  "theme_color": "#184E9C",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "scope": "/",
+  "categories": ["business", "productivity", "construction"],
+  "shortcuts": [
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "Executive Overview & Alerts",
+      "url": "/",
+      "icons": [{ "src": "/jothy-builder-logo.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Submit Expense",
+      "short_name": "New Expense",
+      "description": "Submit Daily Field Expense",
+      "url": "/submit-expense",
+      "icons": [{ "src": "/jothy-builder-logo.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Material Delivery",
+      "short_name": "Materials",
+      "description": "Log Delivered Construction Materials",
+      "url": "/materials-delivered",
+      "icons": [{ "src": "/jothy-builder-logo.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Labour Log",
+      "short_name": "Labour",
+      "description": "Log Site Labour & Headcount",
+      "url": "/labour-log",
+      "icons": [{ "src": "/jothy-builder-logo.png", "sizes": "192x192" }]
+    }
+  ]
+}

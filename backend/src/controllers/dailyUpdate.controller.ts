@@ -1,0 +1,233 @@
+import { Request, Response } from 'express';
+import { prisma } from '../lib/prisma';
+
+export interface UnifiedSubmissionItem {
+  id: string;
+  submissionType: 'EXPENSE' | 'MATERIAL' | 'LABOUR' | 'PROGRESS_UPDATE';
+  projectId: string;
+  projectCode: string;
+  projectName: string;
+  submittedById: string;
+  submittedByName: string;
+  submissionDate: Date;
+  title: string;
+  details: string;
+  amount?: number;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'VERIFIED' | 'DISBURSED' | 'LOGGED';
+  category?: string;
+  invoiceNumber?: string | null;
+  rejectionReason?: string | null;
+  reviewedByName?: string | null;
+  canApproveOrReject: boolean;
+}
+
+export class DailyUpdateController {
+  /**
+   * Admin Central View: Retrieve engineer submissions across all projects
+   * Supports filtering by: projectId, engineerId, date, submissionType, approvalStatus
+   */
+  static async getSubmissions(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId, engineerId, date, submissionType, approvalStatus } = req.query;
+
+      const dateFilter: any = {};
+      if (date && typeof date === 'string') {
+        const startOfDay = new Date(`${date}T00:00:00.000Z`);
+        const endOfDay = new Date(`${date}T23:59:59.999Z`);
+        dateFilter.gte = startOfDay;
+        dateFilter.lte = endOfDay;
+      }
+
+      const results: UnifiedSubmissionItem[] = [];
+
+      // 1. EXPENSES
+      if (!submissionType || submissionType === 'ALL' || submissionType === 'EXPENSE') {
+        const expenseWhere: any = {};
+        if (projectId && projectId !== 'ALL') expenseWhere.projectId = projectId;
+        if (engineerId && engineerId !== 'ALL') expenseWhere.submittedById = engineerId;
+        if (date) expenseWhere.expenseDate = dateFilter;
+        if (approvalStatus && approvalStatus !== 'ALL') {
+          expenseWhere.status = approvalStatus;
+        }
+
+        const expenses = await prisma.expense.findMany({
+          where: expenseWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            submittedBy: { select: { id: true, fullName: true } },
+            reviewedBy: { select: { id: true, fullName: true } },
+          },
+          orderBy: { expenseDate: 'desc' },
+          take: 100,
+        });
+
+        for (const exp of expenses) {
+          results.push({
+            id: exp.id,
+            submissionType: 'EXPENSE',
+            projectId: exp.projectId,
+            projectCode: exp.project.projectCode,
+            projectName: exp.project.projectName,
+            submittedById: exp.submittedById,
+            submittedByName: exp.submittedBy.fullName,
+            submissionDate: exp.expenseDate,
+            title: `${exp.submissionFrequency} Expense: ${exp.category}`,
+            details: exp.description,
+            amount: exp.amount,
+            status: exp.status as any,
+            category: exp.category,
+            invoiceNumber: exp.invoiceNumber,
+            rejectionReason: exp.rejectionReason,
+            reviewedByName: exp.reviewedBy?.fullName || null,
+            canApproveOrReject: exp.status === 'PENDING',
+          });
+        }
+      }
+
+      // 2. MATERIALS
+      if (!submissionType || submissionType === 'ALL' || submissionType === 'MATERIAL') {
+        const matWhere: any = {};
+        if (projectId && projectId !== 'ALL') matWhere.projectId = projectId;
+        if (engineerId && engineerId !== 'ALL') matWhere.recordedById = engineerId;
+        if (date) matWhere.deliveryDate = dateFilter;
+        if (approvalStatus && approvalStatus !== 'ALL') {
+          if (approvalStatus === 'PENDING') matWhere.verificationStatus = 'PENDING';
+          else if (approvalStatus === 'APPROVED' || approvalStatus === 'VERIFIED') matWhere.verificationStatus = 'VERIFIED';
+          else if (approvalStatus === 'REJECTED') matWhere.verificationStatus = 'REJECTED';
+        }
+
+        const materials = await prisma.materialRecord.findMany({
+          where: matWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            recordedBy: { select: { id: true, fullName: true } },
+            verifiedBy: { select: { id: true, fullName: true } },
+          },
+          orderBy: { deliveryDate: 'desc' },
+          take: 100,
+        });
+
+        for (const mat of materials) {
+          results.push({
+            id: mat.id,
+            submissionType: 'MATERIAL',
+            projectId: mat.projectId,
+            projectCode: mat.project.projectCode,
+            projectName: mat.project.projectName,
+            submittedById: mat.recordedById,
+            submittedByName: mat.recordedBy.fullName,
+            submissionDate: mat.deliveryDate,
+            title: `Material Delivery: ${mat.materialName} (${mat.materialCategory})`,
+            details: `Supplier: ${mat.supplierName} | Qty: ${mat.quantity} ${mat.unit} @ â‚¹${mat.unitPrice}/${mat.unit}`,
+            amount: mat.totalCost,
+            status: mat.verificationStatus as any,
+            category: mat.materialCategory,
+            invoiceNumber: mat.invoiceNumber,
+            rejectionReason: mat.rejectionReason,
+            reviewedByName: mat.verifiedBy?.fullName || null,
+            canApproveOrReject: mat.verificationStatus === 'PENDING',
+          });
+        }
+      }
+
+      // 3. LABOUR RECORDS
+      if (!submissionType || submissionType === 'ALL' || submissionType === 'LABOUR') {
+        const labourWhere: any = {};
+        if (projectId && projectId !== 'ALL') labourWhere.projectId = projectId;
+        if (engineerId && engineerId !== 'ALL') labourWhere.recordedById = engineerId;
+        if (date) labourWhere.workDate = dateFilter;
+        if (approvalStatus && approvalStatus !== 'ALL') {
+          if (approvalStatus === 'PENDING') labourWhere.paymentStatus = 'PENDING';
+          else if (approvalStatus === 'APPROVED' || approvalStatus === 'DISBURSED') labourWhere.paymentStatus = 'DISBURSED';
+        }
+
+        const labours = await prisma.labourRecord.findMany({
+          where: labourWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            recordedBy: { select: { id: true, fullName: true } },
+          },
+          orderBy: { workDate: 'desc' },
+          take: 100,
+        });
+
+        for (const lab of labours) {
+          results.push({
+            id: lab.id,
+            submissionType: 'LABOUR',
+            projectId: lab.projectId,
+            projectCode: lab.project.projectCode,
+            projectName: lab.project.projectName,
+            submittedById: lab.recordedById,
+            submittedByName: lab.recordedBy.fullName,
+            submissionDate: lab.workDate,
+            title: `Labour Attendance: ${lab.tradeType} (${lab.workerCount} workers)`,
+            details: lab.notes ? `${lab.workerCount} workers @ â‚¹${lab.wageRate}/day - ${lab.notes}` : `${lab.workerCount} workers @ â‚¹${lab.wageRate}/day`,
+            amount: lab.totalWage,
+            status: lab.paymentStatus as any,
+            category: lab.tradeType,
+            invoiceNumber: null,
+            rejectionReason: null,
+            reviewedByName: null,
+            canApproveOrReject: lab.paymentStatus === 'PENDING',
+          });
+        }
+      }
+
+      // 4. PROGRESS UPDATES
+      if (!submissionType || submissionType === 'ALL' || submissionType === 'PROGRESS_UPDATE') {
+        const updateWhere: any = {};
+        if (projectId && projectId !== 'ALL') updateWhere.projectId = projectId;
+        if (engineerId && engineerId !== 'ALL') updateWhere.submittedById = engineerId;
+        if (date) updateWhere.updateDate = dateFilter;
+
+        const updates = await prisma.projectUpdate.findMany({
+          where: updateWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            submittedBy: { select: { id: true, fullName: true } },
+          },
+          orderBy: { updateDate: 'desc' },
+          take: 100,
+        });
+
+        for (const upd of updates) {
+          results.push({
+            id: upd.id,
+            submissionType: 'PROGRESS_UPDATE',
+            projectId: upd.projectId,
+            projectCode: upd.project.projectCode,
+            projectName: upd.project.projectName,
+            submittedById: upd.submittedById,
+            submittedByName: upd.submittedBy.fullName,
+            submissionDate: upd.updateDate,
+            title: `Daily Progress Log`,
+            details: `Completed: ${upd.workCompleted} | In Progress: ${upd.workInProgress}${upd.challenges ? ` | Challenges: ${upd.challenges}` : ''}`,
+            amount: undefined,
+            status: 'LOGGED',
+            category: 'Site Progress',
+            invoiceNumber: null,
+            rejectionReason: null,
+            reviewedByName: null,
+            canApproveOrReject: false,
+          });
+        }
+      }
+
+      // Sort by date descending
+      results.sort((a, b) => new Date(b.submissionDate).getTime() - new Date(a.submissionDate).getTime());
+
+      res.status(200).json({
+        success: true,
+        count: results.length,
+        data: results,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to retrieve daily updates.',
+      });
+    }
+  }
+}

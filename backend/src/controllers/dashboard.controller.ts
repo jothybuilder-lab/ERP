@@ -1,0 +1,128 @@
+import { Request, Response } from 'express';
+import { FinanceService } from '../services/finance.service';
+
+export class DashboardController {
+  /**
+   * Get complete executive overview for Admin Dashboard.
+   * Access: Strictly ADMIN only.
+   */
+  static async getOverview(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await FinanceService.getAdminDashboardOverview();
+      res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (error) {
+      console.error('Error fetching dashboard overview:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to generate dashboard overview.',
+      });
+    }
+  }
+
+  /**
+   * Get detailed drilldown records for a specific material category (e.g. Cement, Sand, Steel, Bricks)
+   * Triggered when Admin clicks a material category slice or list item in the dashboard.
+   */
+  static async getMaterialDrilldown(req: Request, res: Response): Promise<void> {
+    try {
+      const { category, projectId } = req.query;
+
+      if (!category || typeof category !== 'string') {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Category parameter is required.',
+        });
+        return;
+      }
+
+      const drilldown = await FinanceService.getMaterialCategoryDrilldown(
+        category,
+        typeof projectId === 'string' ? projectId : undefined
+      );
+
+      res.status(200).json({
+        success: true,
+        data: drilldown,
+      });
+    } catch (error) {
+      console.error('Error in material drilldown:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to fetch material category drilldown.',
+      });
+    }
+  }
+
+  /**
+   * Get detailed drilldown records for a specific expense category (e.g. TRANSPORT, FUEL, FOOD)
+   */
+  static async getExpenseDrilldown(req: Request, res: Response): Promise<void> {
+    try {
+      const { category, projectId } = req.query;
+
+      if (!category || typeof category !== 'string') {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Category parameter is required.',
+        });
+        return;
+      }
+
+      const drilldown = await FinanceService.getExpenseCategoryDrilldown(
+        category,
+        typeof projectId === 'string' ? projectId : undefined
+      );
+
+      res.status(200).json({
+        success: true,
+        data: drilldown,
+      });
+    } catch (error) {
+      console.error('Error in expense drilldown:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to fetch expense category drilldown.',
+      });
+    }
+  }
+
+  /**
+   * Get single project financial details
+   */
+  static async getProjectFinancials(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId } = req.params;
+
+      const summary = await FinanceService.calculateProjectFinancials(projectId);
+      if (!summary) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Project not found.',
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        data: summary,
+      });
+    } catch (error) {
+      console.error('Error fetching project financials:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to fetch project financials.',
+      });
+    }
+  }
+}
+

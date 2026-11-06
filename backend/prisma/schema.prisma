@@ -1,0 +1,448 @@
+// Jyothi Builders Construction ERP - Prisma Schema
+// Phase 7: Materials Management (Purchased & Delivered to Site)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  fullName     String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("SITE_ENGINEER") // Exactly "ADMIN" or "SITE_ENGINEER"
+  phone        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relationships
+  assignments        ProjectAssignment[]
+  createdProjects    Project[]           @relation("ProjectsCreated")
+  budgetRevisions    BudgetRevision[]    @relation("BudgetRevisionsMade")
+  expensesSubmitted  Expense[]           @relation("ExpensesSubmitted")
+  expensesReviewed   Expense[]           @relation("ExpensesReviewed")
+  expensesVerified   Expense[]           @relation("ExpensesVerified")
+  labourLogs         LabourRecord[]      @relation("LabourRecorded")
+  materialLogs       MaterialRecord[]    @relation("MaterialsRecorded")
+  materialsVerified  MaterialRecord[]    @relation("MaterialsVerified")
+  paymentsRecorded   ClientPayment[]     @relation("PaymentsRecorded")
+  updatesSubmitted   ProjectUpdate[]     @relation("UpdatesSubmitted")
+  auditLogs          AuditLog[]          @relation("UserAuditLogs")
+  sessions           Session[]
+
+  @@index([email])
+  @@index([role])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([token])
+}
+
+model Client {
+  id             String   @id @default(uuid())
+  projectId      String   @unique
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  phone          String
+  alternatePhone String?
+  email          String?
+  billingAddress String
+  gstinOrPan     String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([projectId])
+}
+
+model Project {
+  id               String   @id @default(uuid())
+  projectCode      String   @unique
+  projectName      String
+  description      String?
+  siteAddress      String
+  city             String   @default("Chennai")
+  projectType      String   @default("RESIDENTIAL") // RESIDENTIAL, COMMERCIAL, INFRASTRUCTURE, RENOVATION
+  status           String   @default("Not Started") // Strictly "Not Started", "Ongoing", "Completed"
+  plannedStartDate DateTime
+  plannedEndDate   DateTime
+  actualEndDate    DateTime?
+  createdById      String
+  createdBy        User     @relation("ProjectsCreated", fields: [createdById], references: [id], onDelete: Restrict)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  // Linked records
+  client          Client?
+  assignments     ProjectAssignment[]
+  workPackages    WorkPackage[]
+  quotations      Quotation[]
+  budgets         Budget[]
+  expenses        Expense[]
+  labourRecords   LabourRecord[]
+  materialRecords MaterialRecord[]
+  clientPayments  ClientPayment[]
+  projectUpdates  ProjectUpdate[]
+  systemAlerts    SystemAlert[]
+
+  @@index([projectCode])
+  @@index([status])
+}
+
+model WorkPackage {
+  id               String    @id @default(uuid())
+  projectId        String
+  project          Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  packageCode      String?   // e.g. "WP-INT-01"
+  packageName      String    // e.g. "Phase 2 - Interior Design & Woodwork"
+  description      String?
+  status           String    @default("Not Started") // "Not Started", "Ongoing", "Completed"
+  allocatedBudget  Float     @default(0.0) // Cost budget for this work package
+  quotationAmount  Float     @default(0.0) // SENSITIVE: Quotation value if billed separately
+  startDate        DateTime?
+  endDate          DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  expenses         Expense[]
+  labourRecords    LabourRecord[]
+  materialRecords  MaterialRecord[]
+
+  @@index([projectId])
+  @@index([status])
+}
+
+model ProjectAssignment {
+  id         String   @id @default(uuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+
+  @@unique([projectId, userId])
+  @@index([userId])
+  @@index([projectId])
+}
+
+model Quotation {
+  id                   String          @id @default(uuid())
+  projectId            String
+  project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  quotationNumber      String          @unique
+  version              Int             @default(1)
+  totalQuotationAmount Float           @default(0.0) // SENSITIVE: Subtotal of items
+  discountPercentage   Float           @default(0.0) // Commercial discount %
+  discountAmount       Float           @default(0.0) // Discount in ₹
+  isGstApplicable      Boolean         @default(true) // Toggle GST on/off
+  taxPercentage        Float           @default(18.0) // 18% (9% CGST + 9% SGST)
+  taxAmount            Float           @default(0.0) // Calculated tax in ₹
+  grandTotal           Float           @default(0.0) // SENSITIVE: Final Accepted Quotation (Client Grand Total)
+  status               String          @default("ACCEPTED") // DRAFT, SUBMITTED, ACCEPTED, SUPERSEDED, REJECTED
+  validityDays         Int             @default(30) // 15, 30, 45, or 60 days
+  validUntil           DateTime?
+  paymentSchedule      String?         // JSON string storing milestone stages & percentages
+  acceptedAt           DateTime?
+  termsAndConditions   String?
+  notes                String?
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  items          QuotationItem[]
+  budgets        Budget[]
+  clientPayments ClientPayment[]
+
+  @@index([projectId])
+  @@index([quotationNumber])
+}
+
+model QuotationItem {
+  id              String    @id @default(uuid())
+  quotationId     String
+  quotation       Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  category        String?   // Foundation, Structural, Masonry, Electrical, Plumbing, Flooring, Finishing, Painting, Other
+  itemDescription String
+  unit            String
+  quantity        Float
+  unitRate        Float
+  totalAmount     Float
+  displayOrder    Int       @default(0)
+
+  @@index([quotationId])
+}
+
+model Budget {
+  id                         String           @id @default(uuid())
+  projectId                  String           @unique
+  project                    Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  quotationId                String?
+  quotation                  Quotation?       @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  allocatedMaterialsBudget   Float            @default(0.0) // Visible to Engineer
+  allocatedLabourBudget      Float            @default(0.0) // Visible to Engineer
+  allocatedEquipmentBudget   Float            @default(0.0) // Visible to Engineer
+  allocatedSubcontractBudget Float            @default(0.0) // Visible to Engineer
+  allocatedOverheadBudget    Float            @default(0.0) // Visible to Engineer
+  contingencyBuffer          Float            @default(0.0)
+  totalAllocatedBudget       Float            @default(0.0) // Visible to Engineer: Approved Cost Budget
+  targetProfitMargin         Float            @default(0.0) // SENSITIVE: Company Profit (Hidden from Site Engineers)
+  createdAt                  DateTime         @default(now())
+  updatedAt                  DateTime         @updatedAt
+
+  revisions                  BudgetRevision[]
+
+  @@index([projectId])
+}
+
+model BudgetRevision {
+  id             String   @id @default(uuid())
+  budgetId       String
+  budget         Budget   @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+  previousBudget Float
+  newBudget      Float
+  increaseAmount Float
+  reason         String
+  changedById    String
+  changedBy      User     @relation("BudgetRevisionsMade", fields: [changedById], references: [id], onDelete: Restrict)
+  createdAt      DateTime @default(now())
+
+  @@index([budgetId])
+  @@index([changedById])
+}
+
+model Expense {
+  id                        String           @id @default(uuid())
+  projectId                 String
+  project                   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workPackageId             String?
+  workPackage               WorkPackage?     @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  submittedById             String
+  submittedBy               User             @relation("ExpensesSubmitted", fields: [submittedById], references: [id], onDelete: Restrict)
+  submissionFrequency       String           @default("DAILY") // DAILY or WEEKLY
+  reportingPeriodStartDate  DateTime?        // For weekly consolidated reports
+  reportingPeriodEndDate    DateTime?        // For weekly consolidated reports
+  category                  String           // TRANSPORT, FUEL, FOOD, MISCELLANEOUS, MATERIAL, LABOUR, EQUIPMENT, UTILITIES, OTHER
+  expenseDate               DateTime
+  amount                    Float
+  paymentMode               String           @default("CASH") // CASH, UPI, BANK_TRANSFER, CHEQUE
+  paidToVendor              String
+  description               String
+  invoiceNumber             String?          // Invoice/Bill/Challan reference number (structured text)
+  submissionStatus          String           @default("SUBMITTED") // DRAFT, SUBMITTED
+  status                    String           @default("PENDING") // PENDING, APPROVED, REJECTED
+  paymentStatus             String           @default("UNPAID") // UNPAID, PAID (Separate from approval!)
+  reviewedById              String?
+  reviewedBy                User?            @relation("ExpensesReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt                DateTime?
+  rejectionReason           String?
+  paymentVerified           Boolean          @default(false)
+  paymentVerifiedById       String?
+  paymentVerifiedBy         User?            @relation("ExpensesVerified", fields: [paymentVerifiedById], references: [id], onDelete: SetNull)
+  paymentVerifiedAt         DateTime?
+  createdAt                 DateTime         @default(now())
+  updatedAt                 DateTime         @updatedAt
+
+  history                   ExpenseHistory[]
+  labourRecords             LabourRecord[]
+  materialRecords           MaterialRecord[]
+
+  @@index([projectId])
+  @@index([workPackageId])
+  @@index([submittedById])
+  @@index([submissionFrequency])
+  @@index([status])
+  @@index([paymentStatus])
+  @@index([expenseDate])
+}
+
+model ExpenseHistory {
+  id             String   @id @default(uuid())
+  expenseId      String
+  expense        Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  action         String   // SUBMITTED, EDITED_PRE_APPROVAL, APPROVED, REJECTED, EDITED_POST_APPROVAL, PAYMENT_VERIFIED
+  changedById    String
+  changedByName  String
+  changedByRole  String
+  previousValues String?  // JSON string
+  newValues      String?  // JSON string
+  remarks        String?
+  createdAt      DateTime @default(now())
+
+  @@index([expenseId])
+}
+
+model LabourRecord {
+  id            String       @id @default(uuid())
+  projectId     String
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workPackageId String?
+  workPackage   WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  recordedById  String
+  recordedBy    User         @relation("LabourRecorded", fields: [recordedById], references: [id], onDelete: Restrict)
+  expenseId     String?
+  expense       Expense?     @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  workDate          DateTime
+  tradeType         String
+  calculationMethod String       @default("AUTOMATIC") // AUTOMATIC, MANUAL
+  workerCount       Int          @default(1)
+  numberOfDays      Float        @default(1.0)
+  totalHours        Float        @default(8.0)
+  wageRate          Float        @default(0.0)
+  totalWage         Float
+  paymentStatus     String       @default("PENDING") // PENDING, DISBURSED
+  notes         String?
+  createdAt     DateTime     @default(now())
+
+  @@index([projectId])
+  @@index([workPackageId])
+  @@index([workDate])
+}
+
+model MaterialRecord {
+  id                 String            @id @default(uuid())
+  projectId          String
+  project            Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workPackageId      String?
+  workPackage        WorkPackage?      @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  recordedById       String
+  recordedBy         User              @relation("MaterialsRecorded", fields: [recordedById], references: [id], onDelete: Restrict)
+  expenseId          String?
+  expense            Expense?          @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  materialCategory   String            // Cement, Sand, Steel, Bricks, Electrical, Plumbing, Flooring, Other
+  materialName       String            // Specific material name or custom entry
+  supplierName       String
+  supplierContact    String?           // Supplier phone / contact details
+  quantity           Float
+  unit               String            // Bags, Tons, CFT, Nos, Sq.ft, Meters, Liters, etc.
+  unitPrice          Float
+  totalCost          Float             // quantity * unitPrice
+  invoiceNumber      String?           // Invoice / Bill / Delivery Challan reference
+  purchaseDate       DateTime
+  deliveryDate       DateTime
+  verificationStatus String            @default("PENDING") // PENDING, VERIFIED, REJECTED
+  verifiedById       String?
+  verifiedBy         User?             @relation("MaterialsVerified", fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  rejectionReason    String?
+  paymentStatus      String            @default("UNPAID") // UNPAID, PAID (Separate from verification!)
+  paidAt             DateTime?
+  notes              String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  history            MaterialHistory[]
+
+  @@index([projectId])
+  @@index([workPackageId])
+  @@index([materialCategory])
+  @@index([verificationStatus])
+  @@index([paymentStatus])
+  @@index([deliveryDate])
+}
+
+model MaterialHistory {
+  id               String         @id @default(uuid())
+  materialRecordId String
+  materialRecord   MaterialRecord @relation(fields: [materialRecordId], references: [id], onDelete: Cascade)
+  action           String         // RECORDED, VERIFIED, REJECTED, PAYMENT_CONFIRMED, EDITED
+  changedById      String
+  changedByName    String
+  changedByRole    String
+  remarks          String?
+  previousValues   String?        // JSON string
+  newValues        String?        // JSON string
+  createdAt        DateTime       @default(now())
+
+  @@index([materialRecordId])
+}
+
+model ClientPayment {
+  id              String     @id @default(uuid())
+  projectId       String
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  quotationId     String?
+  quotation       Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
+  paymentDate     DateTime
+  amountReceived  Float
+  paymentMode     String     @default("BANK_TRANSFER")
+  referenceNumber String?
+  milestoneName   String
+  receiptNumber   String     @unique
+  recordedById    String
+  recordedBy      User       @relation("PaymentsRecorded", fields: [recordedById], references: [id], onDelete: Restrict)
+  notes           String?
+  createdAt       DateTime   @default(now())
+
+  @@index([projectId])
+  @@index([paymentDate])
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  action         String   // LOGIN, LOGOUT, PROJECT_CREATE, BUDGET_INCREASE, WORK_PACKAGE_CREATE, EXPENSE_SUBMIT, EXPENSE_APPROVE, EXPENSE_REJECT, MATERIAL_LOG, MATERIAL_VERIFY, MATERIAL_PAY, PAYMENT_VERIFY
+  entityType     String   // USER, PROJECT, BUDGET, WORK_PACKAGE, EXPENSE, LABOUR, MATERIAL, PAYMENT
+  entityId       String?
+  userId         String?
+  user           User?    @relation("UserAuditLogs", fields: [userId], references: [id], onDelete: SetNull)
+  userEmail      String?
+  userRole       String?
+  ipAddress      String?
+  userAgent      String?
+  details        String?
+  previousValues String?  // JSON string
+  newValues      String?  // JSON string
+  reason         String?
+  createdAt      DateTime @default(now())
+
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([userId])
+  @@index([createdAt])
+}
+
+model SystemAlert {
+  id          String   @id @default(uuid())
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  alertType   String   // BUDGET_OVERRUN, PENDING_APPROVAL, PAYMENT_DUE, ANOMALY
+  severity    String   @default("INFO") // INFO, WARNING, CRITICAL
+  message     String
+  isDismissed Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([projectId])
+  @@index([isDismissed])
+}
+
+model ProjectUpdate {
+  id             String   @id @default(uuid())
+  projectId      String
+  project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submittedById  String
+  submittedBy    User     @relation("UpdatesSubmitted", fields: [submittedById], references: [id], onDelete: Restrict)
+  updateDate     DateTime @default(now())
+  workCompleted  String
+  workInProgress String
+  challenges     String?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([projectId])
+  @@index([submittedById])
+  @@index([updateDate])
+}

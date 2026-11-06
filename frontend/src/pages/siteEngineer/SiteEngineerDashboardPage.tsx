@@ -1,0 +1,295 @@
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
+import { Button } from '../../components/common/Button';
+import { StatusBadge } from '../../components/common/Badge';
+import { apiFetch } from '../../utils/apiClient';
+import {
+  Receipt,
+  Truck,
+  Users,
+  HardHat,
+  MapPin,
+  Clock,
+  ArrowRight,
+  PlusCircle,
+  Building2,
+  AlertCircle,
+  ClipboardList
+} from 'lucide-react';
+
+export const SiteEngineerDashboardPage: React.FC = () => {
+  const { currentUser } = useAuth();
+  const [projects, setProjects] = useState<any[]>([]);
+  const [expenses, setExpenses] = useState<any[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchLiveFieldData = async () => {
+      setLoading(true);
+      try {
+        const [projRes, expRes] = await Promise.all([
+          apiFetch<{ projects: any[] }>('/api/projects'),
+          apiFetch<{ expenses: any[] }>('/api/expenses'),
+        ]);
+
+        if (isMounted) {
+          if (projRes.success && projRes.data) {
+            const list = Array.isArray(projRes.data) ? projRes.data : (projRes.data as any).projects || [];
+            setProjects(list);
+          }
+          if (expRes.success && expRes.data) {
+            const list = Array.isArray(expRes.data) ? expRes.data : (expRes.data as any).expenses || [];
+            setExpenses(list);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load site engineer live data:', err);
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    fetchLiveFieldData();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return (
+    <div className="space-y-6 pb-8 select-none">
+      {/* Welcome Banner - Construction Sky & Steel Theme */}
+      <div 
+        className="text-white p-5 sm:p-6 rounded-2xl shadow-md relative overflow-hidden"
+        style={{
+          background: 'linear-gradient(135deg, #0B192C 0%, #152A47 45%, #184E9C 100%)',
+        }}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 relative z-10">
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#F37021] text-white shadow-xs">
+              <HardHat className="w-3.5 h-3.5" /> Site Engineer Field Portal
+            </span>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
+              Welcome, {currentUser?.fullName || 'Site Engineer'}
+            </h1>
+            <p className="text-xs text-blue-100 max-w-lg">
+              Manage daily field operations, log labour attendance, submit site expenses, and verify material deliveries with real-time sync.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-white bg-black/30 backdrop-blur-md px-3.5 py-2 rounded-xl border border-white/15">
+              Assigned Active Sites: <strong className="text-[#F5BA18] text-sm ml-1">{projects.length}</strong>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Primary Mobile-Friendly Quick Actions (Touch-Optimized) */}
+      <div>
+        <h2 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">
+          Site Operations Quick Actions
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <Link to="/submit-expense" className="block">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-[#F37021] shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 group">
+              <div className="w-12 h-12 rounded-xl bg-orange-50 text-[#F37021] flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Receipt className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#F37021] transition-colors">
+                  Record Expense
+                </h3>
+                <p className="text-xs text-slate-500">Log cash / UPI field spends</p>
+              </div>
+              <PlusCircle className="w-5 h-5 text-slate-300 group-hover:text-[#F37021] transition-colors" />
+            </div>
+          </Link>
+
+          <Link to="/materials-delivered" className="block">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-[#184E9C] shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 group">
+              <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#184E9C] flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Truck className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-sm text-slate-900 group-hover:text-[#184E9C] transition-colors">
+                  Material Delivery
+                </h3>
+                <p className="text-xs text-slate-500">Record cement, steel, sand</p>
+              </div>
+              <PlusCircle className="w-5 h-5 text-slate-300 group-hover:text-[#184E9C] transition-colors" />
+            </div>
+          </Link>
+
+          <Link to="/labour-log" className="block">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-emerald-600 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 group">
+              <div className="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                <Users className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-sm text-slate-900 group-hover:text-emerald-600 transition-colors">
+                  Labour Attendance
+                </h3>
+                <p className="text-xs text-slate-500">Masons, helpers headcounts</p>
+              </div>
+              <PlusCircle className="w-5 h-5 text-slate-300 group-hover:text-emerald-600 transition-colors" />
+            </div>
+          </Link>
+
+          <Link to="/progress-updates" className="block">
+            <div className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-indigo-600 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 group">
+              <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition-transform">
+                <ClipboardList className="w-6 h-6" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-sm text-slate-900 group-hover:text-indigo-600 transition-colors">
+                  Daily Progress Log
+                </h3>
+                <p className="text-xs text-slate-500">Submit site execution logs</p>
+              </div>
+              <PlusCircle className="w-5 h-5 text-slate-300 group-hover:text-indigo-600 transition-colors" />
+            </div>
+          </Link>
+        </div>
+      </div>
+
+      {/* Assigned Construction Sites */}
+      <Card>
+        <CardHeader>
+          <CardTitle>My Assigned Construction Sites ({projects.length})</CardTitle>
+          <CardDescription>
+            Live database records of active projects under your field supervision
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-slate-400">Loading assigned projects...</div>
+          ) : projects.length === 0 ? (
+            <div className="py-10 text-center flex flex-col items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#184E9C] flex items-center justify-center mb-2">
+                <Building2 className="w-6 h-6" />
+              </div>
+              <p className="font-extrabold text-sm text-slate-900">No Construction Sites Assigned</p>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm">
+                You currently do not have any active site assignments. Contact the Managing Director to assign you to a registered project.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {projects.map((p) => (
+                <div
+                  key={p.id}
+                  className="p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 space-y-3"
+                >
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <span className="text-[10px] font-mono text-slate-500 font-bold">{p.projectCode}</span>
+                      <h4 className="font-bold text-sm text-slate-900">{p.projectName}</h4>
+                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
+                        <MapPin className="w-3 h-3 text-slate-400" />
+                        {p.siteAddress}
+                      </p>
+                    </div>
+                    <StatusBadge status={p.status} />
+                  </div>
+
+                  <div className="text-xs text-slate-600 bg-white p-3 rounded-xl border border-slate-200/80 space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Client:</span>
+                      <span className="font-semibold text-slate-800">{p.client?.name || 'Client Details'}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Contact:</span>
+                      <span>{p.client?.phone || 'N/A'}</span>
+                    </div>
+                    {p.allocatedBudget !== undefined && (
+                      <div className="flex justify-between pt-1 border-t border-slate-100">
+                        <span className="text-slate-500 font-medium">Allocated Budget:</span>
+                        <span className="font-extrabold text-indigo-900">
+                          ₹{Number(p.allocatedBudget || 0).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <Link to="/submit-expense">
+                      <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1">
+                        + Expense
+                      </Button>
+                    </Link>
+                    <Link to="/materials-delivered">
+                      <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1">
+                        + Material
+                      </Button>
+                    </Link>
+                    <Link to="/progress-updates">
+                      <Button variant="primary" size="sm" fullWidth className="text-[11px] px-1 bg-indigo-600 hover:bg-indigo-700">
+                        + Progress
+                      </Button>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Recent Submissions Status */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent Field Expense Submissions ({expenses.length})</CardTitle>
+          <CardDescription>
+            Live approval and verification status tracked against the central company database
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {loading ? (
+            <div className="p-8 text-center text-xs text-slate-400">Loading submissions...</div>
+          ) : expenses.length === 0 ? (
+            <div className="py-10 text-center flex flex-col items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-orange-50 text-[#F37021] flex items-center justify-center mb-2">
+                <Receipt className="w-6 h-6" />
+              </div>
+              <p className="font-extrabold text-sm text-slate-900">No Expense Records Submitted</p>
+              <p className="text-xs text-slate-500 mt-1 max-w-sm">
+                Field expenses you record will appear here with live admin verification and payment tracking.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {expenses.map((exp) => (
+                <div key={exp.id} className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={exp.category} />
+                      <span className="text-xs text-slate-400 font-medium">
+                        {new Date(exp.expenseDate || exp.createdAt).toLocaleDateString('en-IN', {
+                          month: 'short',
+                          day: 'numeric',
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-sm font-semibold text-slate-900 mt-1">{exp.description || exp.category}</p>
+                    <p className="text-xs text-slate-500">Paid to: {exp.paidToVendor || 'Site Staff'} ({exp.paymentMode})</p>
+                  </div>
+
+                  <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1">
+                    <span className="font-bold text-sm text-slate-900">
+                      ₹{Number(exp.amount || 0).toLocaleString('en-IN')}
+                    </span>
+                    <StatusBadge status={exp.approvalStatus || 'PENDING'} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+};

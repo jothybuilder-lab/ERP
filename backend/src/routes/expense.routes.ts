@@ -1,0 +1,30 @@
+import { Router } from 'express';
+import { ExpenseController } from '../controllers/expense.controller';
+import { authenticate, requireAdmin, requireSiteEngineerOrAdmin } from '../middleware/auth';
+
+const router = Router();
+
+// List expenses (supports filtering by projectId, status, frequency=DAILY|WEEKLY, paymentStatus)
+router.get('/', authenticate, ExpenseController.getExpenses);
+
+// Submit expense (Site Engineer or Admin) with duplicate prevention
+router.post('/', authenticate, requireSiteEngineerOrAdmin, ExpenseController.submitExpense);
+
+// Get full change history of an expense
+router.get('/:expenseId/history', authenticate, ExpenseController.getExpenseHistory);
+
+// Edit expense (Site Engineer pre-approval; Admin pre- or post-approval)
+router.put('/:expenseId', authenticate, ExpenseController.updateExpense);
+
+// Approve expense: Strictly Admin (separate from payment)
+router.post('/:expenseId/approve', authenticate, requireAdmin, ExpenseController.approveExpense);
+
+// Reject expense: Strictly Admin
+router.post('/:expenseId/reject', authenticate, requireAdmin, ExpenseController.rejectExpense);
+
+// Payment confirmation / verification: Strictly Admin (separate from approval)
+router.post('/:expenseId/verify-payment', authenticate, requireAdmin, ExpenseController.verifyPayment);
+router.post('/:expenseId/payment', authenticate, requireAdmin, ExpenseController.verifyPayment);
+router.patch('/:expenseId/payment', authenticate, requireAdmin, ExpenseController.verifyPayment);
+
+export default router;

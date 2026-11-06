@@ -1,0 +1,208 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-surface-bg text-content-primary antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  /* Custom scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+}
+
+/* Safe area insets for mobile PWAs */
+.safe-pb {
+  padding-bottom: env(safe-area-inset-bottom, 1rem);
+}
+.safe-pt {
+  padding-top: env(safe-area-inset-top, 0.5rem);
+}
+
+/* ========================================================
+   CREATIVE CONSTRUCTION LOGIN ANIMATIONS & WOODEN PANEL STYLES
+   ======================================================== */
+
+@keyframes cloudDriftSlow {
+  0% { transform: translateX(-15%); }
+  100% { transform: translateX(115vw); }
+}
+
+@keyframes cloudDriftMedium {
+  0% { transform: translateX(-10%); }
+  100% { transform: translateX(110vw); }
+}
+
+@keyframes cloudDriftFast {
+  0% { transform: translateX(-20%); }
+  100% { transform: translateX(120vw); }
+}
+
+@keyframes craneHoistMotion {
+  0% {
+    transform: perspective(1100px) rotateX(62deg) translateY(110px) scale(0.92);
+    opacity: 0.85;
+    filter: drop-shadow(0 40px 30px rgba(0, 0, 0, 0.7));
+  }
+  35% {
+    transform: perspective(1100px) rotateX(34deg) translateY(55px) scale(0.96);
+    opacity: 0.95;
+    filter: drop-shadow(0 30px 25px rgba(0, 0, 0, 0.6));
+  }
+  65% {
+    transform: perspective(1100px) rotateX(-8deg) translateY(-12px) scale(1.02);
+    opacity: 1;
+    filter: drop-shadow(0 20px 20px rgba(0, 0, 0, 0.5));
+  }
+  85% {
+    transform: perspective(1100px) rotateX(4deg) translateY(4px) scale(0.995);
+  }
+  100% {
+    transform: perspective(1100px) rotateX(0deg) translateY(0px) scale(1);
+    opacity: 1;
+    filter: drop-shadow(0 25px 35px rgba(0, 0, 0, 0.5));
+  }
+}
+
+@keyframes cablePendulumSway {
+  0% { transform: rotate(0deg); }
+  25% { transform: rotate(1.2deg); }
+  50% { transform: rotate(-1deg); }
+  75% { transform: rotate(0.5deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.animate-cloud-drift-slow {
+  animation: cloudDriftSlow 52s linear infinite;
+}
+
+.animate-cloud-drift-medium {
+  animation: cloudDriftMedium 68s linear infinite;
+}
+
+.animate-cloud-drift-fast {
+  animation: cloudDriftFast 40s linear infinite;
+}
+
+.animate-crane-hoist {
+  animation: craneHoistMotion 2.2s cubic-bezier(0.25, 1, 0.35, 1) forwards;
+  transform-origin: center top;
+}
+
+.animate-cable-sway {
+  animation: cablePendulumSway 4s ease-in-out infinite;
+  transform-origin: top center;
+}
+
+/* Authentic Wooden Construction Plank Pattern - Faithful to Reference Video */
+.wood-board-texture {
+  background-color: #7D4C24;
+  background-image: 
+    repeating-linear-gradient(
+      180deg,
+      #8C552A 0px,
+      #8C552A 42px,
+      #593315 42px,
+      #593315 44px,
+      #794821 44px,
+      #794821 86px,
+      #4D2B11 86px,
+      #4D2B11 88px
+    ),
+    radial-gradient(ellipse at 50% 50%, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.35) 100%);
+  background-blend-mode: overlay, normal;
+  border: 4px solid #4D2B11;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+/* ========================================================
+   DASHBOARD-MATCHED ARCHITECTURAL CONSTRUCTION PANEL THEME
+   Matches Jyothi Builders Dashboard: #0B192C (Navy), #184E9C (Royal Blue), #F37021 (Vibrant Orange)
+   ======================================================== */
+
+.dashboard-panel-texture {
+  background: linear-gradient(165deg, #0B192C 0%, #0F172A 55%, #152238 100%);
+  border: 2px solid rgba(59, 130, 246, 0.35);
+  box-shadow: 
+    0 25px 60px -15px rgba(0, 0, 0, 0.9),
+    0 0 35px -5px rgba(24, 78, 156, 0.25),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  position: relative;
+}
+
+.dashboard-panel-texture::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image: 
+    linear-gradient(rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  background-size: 20px 20px;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+/* Inset Dashboard-Matched Input Box */
+.dashboard-input-field {
+  background: rgba(2, 6, 23, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: #F8FAFC;
+  border-radius: 8px;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dashboard-input-field:focus {
+  outline: none;
+  border-color: #184E9C;
+  background: rgba(2, 6, 23, 0.85);
+  box-shadow: 0 0 0 3px rgba(24, 78, 156, 0.25);
+}
+
+.dashboard-input-field::placeholder {
+  color: rgba(148, 163, 184, 0.55);
+}
+
+/* Dashboard Action Buttons */
+.btn-admin-theme {
+  background: linear-gradient(135deg, #184E9C 0%, #1E40AF 50%, #1D4ED8 100%);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(24, 78, 156, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(96, 165, 250, 0.4);
+}
+
+.btn-admin-theme:hover {
+  background: linear-gradient(135deg, #1E5AB3 0%, #2563EB 50%, #3B82F6 100%);
+  box-shadow: 0 6px 20px rgba(24, 78, 156, 0.6);
+  transform: translateY(-1px);
+}
+
+.btn-site-theme {
+  background: linear-gradient(135deg, #C2410C 0%, #EA580C 50%, #F37021 100%);
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(243, 112, 33, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(251, 146, 60, 0.4);
+}
+
+.btn-site-theme:hover {
+  background: linear-gradient(135deg, #EA580C 0%, #F37021 50%, #FB923C 100%);
+  box-shadow: 0 6px 20px rgba(243, 112, 33, 0.6);
+  transform: translateY(-1px);
+}
+
+
+
+
