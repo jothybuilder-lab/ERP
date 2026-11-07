@@ -20,5 +20,6 @@ router.delete('/:id', requireAdmin, LabourController.deleteLabourRecord);
 
 // Disburse labour wage payout: Strictly Admin
 router.patch('/:id/disburse', requireAdmin, LabourController.disburseLabourPayment);
+router.post('/:id/disburse', requireAdmin, LabourController.disburseLabourPayment);
 
 export default router;

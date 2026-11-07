@@ -43,7 +43,7 @@ export class NotificationController {
             type: 'BUDGET_EXCEEDED',
             severity: 'CRITICAL',
             title: `Budget Exceeded: ${proj.projectCode}`,
-            message: `Project "${proj.projectName}" has exceeded its approved allocated budget by â‚¹${fin.budgetOverrunAmount.toLocaleString('en-IN')}. Total expenditure: â‚¹${fin.actualExpenditure.toLocaleString('en-IN')}, Budget: â‚¹${fin.allocatedBudget.toLocaleString('en-IN')}.`,
+            message: `Project "${proj.projectName}" has exceeded its approved allocated budget by ₹${fin.budgetOverrunAmount.toLocaleString('en-IN')}. Total expenditure: ₹${fin.actualExpenditure.toLocaleString('en-IN')}, Budget: ₹${fin.allocatedBudget.toLocaleString('en-IN')}.`,
             projectId: proj.id,
             projectCode: proj.projectCode,
             projectName: proj.projectName,
@@ -59,7 +59,7 @@ export class NotificationController {
             type: 'BUDGET_THRESHOLD',
             severity: 'WARNING',
             title: `Budget Threshold Warning: ${proj.projectCode} (${fin.budgetBurnPercent}%)`,
-            message: `Project "${proj.projectName}" has utilized ${fin.budgetBurnPercent}% of its allocated budget. Remaining buffer is only â‚¹${fin.budgetRemaining.toLocaleString('en-IN')}.`,
+            message: `Project "${proj.projectName}" has utilized ${fin.budgetBurnPercent}% of its allocated budget. Remaining buffer is only ₹${fin.budgetRemaining.toLocaleString('en-IN')}.`,
             projectId: proj.id,
             projectCode: proj.projectCode,
             projectName: proj.projectName,
@@ -76,7 +76,7 @@ export class NotificationController {
             type: 'FUNDING_GAP',
             severity: 'WARNING',
             title: `Client Funding Gap: ${proj.projectCode}`,
-            message: `Approved contractor spending on "${proj.projectName}" (â‚¹${fin.actualExpenditure.toLocaleString('en-IN')}) exceeds client collections (â‚¹${fin.clientPaymentsReceived.toLocaleString('en-IN')}) by â‚¹${fin.fundingGap.toLocaleString('en-IN')}.`,
+            message: `Approved contractor spending on "${proj.projectName}" (₹${fin.actualExpenditure.toLocaleString('en-IN')}) exceeds client collections (₹${fin.clientPaymentsReceived.toLocaleString('en-IN')}) by ₹${fin.fundingGap.toLocaleString('en-IN')}.`,
             projectId: proj.id,
             projectCode: proj.projectCode,
             projectName: proj.projectName,
@@ -93,7 +93,7 @@ export class NotificationController {
             type: 'PAYMENT_OVERDUE',
             severity: 'WARNING',
             title: `Client Payment Overdue: ${proj.projectCode}`,
-            message: `Client ${fin.clientName} has an overdue outstanding receivable of â‚¹${fin.outstandingReceivable.toLocaleString('en-IN')}. Project deadline was ${new Date(fin.plannedEndDate).toLocaleDateString('en-IN')}.`,
+            message: `Client ${fin.clientName} has an overdue outstanding receivable of ₹${fin.outstandingReceivable.toLocaleString('en-IN')}. Project deadline was ${new Date(fin.plannedEndDate).toLocaleDateString('en-IN')}.`,
             projectId: proj.id,
             projectCode: proj.projectCode,
             projectName: proj.projectName,
@@ -120,7 +120,7 @@ export class NotificationController {
           id: `pending-exp-${exp.id}`,
           type: 'PENDING_EXPENSE',
           severity: 'INFO',
-          title: `New Expense Submission: â‚¹${exp.amount.toLocaleString('en-IN')}`,
+          title: `New Expense Submission: ₹${exp.amount.toLocaleString('en-IN')}`,
           message: `${exp.submittedBy.fullName} submitted a ${exp.submissionFrequency.toLowerCase()} expense for ${exp.category} on project "${exp.project.projectName}": "${exp.description}".`,
           projectId: exp.projectId,
           projectCode: exp.project.projectCode,
@@ -148,7 +148,7 @@ export class NotificationController {
           type: 'PENDING_MATERIAL',
           severity: 'INFO',
           title: `Material Awaiting Verification: ${mat.materialName}`,
-          message: `${mat.recordedBy.fullName} logged delivery of ${mat.quantity} ${mat.unit} of ${mat.materialName} (â‚¹${mat.totalCost.toLocaleString('en-IN')}) from ${mat.supplierName} on project "${mat.project.projectName}".`,
+          message: `${mat.recordedBy.fullName} logged delivery of ${mat.quantity} ${mat.unit} of ${mat.materialName} (₹${mat.totalCost.toLocaleString('en-IN')}) from ${mat.supplierName} on project "${mat.project.projectName}".`,
           projectId: mat.projectId,
           projectCode: mat.project.projectCode,
           projectName: mat.project.projectName,
@@ -198,3 +198,4 @@ export class NotificationController {
     });
   }
 }
+

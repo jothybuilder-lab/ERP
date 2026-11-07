@@ -260,11 +260,11 @@ export const DailyProjectUpdatePage: React.FC = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-100">
-                  <span className="font-bold text-emerald-900 block mb-1">âœ“ Completed:</span>
+                  <span className="font-bold text-emerald-900 block mb-1">✓ Completed:</span>
                   <p className="text-slate-700">{upd.workCompleted}</p>
                 </div>
                 <div className="p-3 bg-blue-50 rounded-xl border border-blue-100">
-                  <span className="font-bold text-blue-900 block mb-1">â—¶ In Progress:</span>
+                  <span className="font-bold text-blue-900 block mb-1">▶ In Progress:</span>
                   <p className="text-slate-700">{upd.workInProgress}</p>
                 </div>
               </div>
@@ -273,7 +273,7 @@ export const DailyProjectUpdatePage: React.FC = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
                   {upd.challenges && (
                     <div className="p-3 bg-amber-50 rounded-xl border border-amber-100">
-                      <span className="font-bold text-amber-900 block mb-1">âš  Issues:</span>
+                      <span className="font-bold text-amber-900 block mb-1">⚠ Issues:</span>
                       <p className="text-slate-700">{upd.challenges}</p>
                     </div>
                   )}
@@ -292,3 +292,4 @@ export const DailyProjectUpdatePage: React.FC = () => {
     </div>
   );
 };
+

@@ -576,10 +576,11 @@ export const ProjectsPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="sm"
-                    className="flex-1 text-xs font-bold bg-indigo-900 hover:bg-indigo-800 text-white"
+                    className="flex-1 text-xs font-bold bg-indigo-900 hover:bg-indigo-800 text-white inline-flex items-center justify-center gap-1.5"
                     onClick={() => navigate(`/projects/${project.id}`)}
                   >
-                    Workspace â†’
+                    <span>Workspace</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </Button>
                 </div>
               </Card>
@@ -781,9 +782,10 @@ export const ProjectsPage: React.FC = () => {
                   setSelectedProject(null);
                   navigate(`/projects/${id}`);
                 }}
-                className="bg-indigo-900 hover:bg-indigo-800 text-white font-bold text-xs"
+                className="bg-indigo-900 hover:bg-indigo-800 text-white font-bold text-xs inline-flex items-center gap-1.5"
               >
-                Open Full Dedicated Workspace â†’
+                <span>Open Full Dedicated Workspace</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </Button>
               <Button variant="outline" onClick={() => setSelectedProject(null)}>
                 Close

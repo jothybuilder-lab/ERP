@@ -18,9 +18,15 @@ router.put('/:expenseId', authenticate, ExpenseController.updateExpense);
 
 // Approve expense: Strictly Admin (separate from payment)
 router.post('/:expenseId/approve', authenticate, requireAdmin, ExpenseController.approveExpense);
+router.patch('/:expenseId/approve', authenticate, requireAdmin, ExpenseController.approveExpense);
 
 // Reject expense: Strictly Admin
 router.post('/:expenseId/reject', authenticate, requireAdmin, ExpenseController.rejectExpense);
+router.patch('/:expenseId/reject', authenticate, requireAdmin, ExpenseController.rejectExpense);
+
+// Status route: Strictly Admin (handles both APPROVED and REJECTED via PATCH or POST)
+router.patch('/:expenseId/status', authenticate, requireAdmin, ExpenseController.updateExpenseStatus);
+router.post('/:expenseId/status', authenticate, requireAdmin, ExpenseController.updateExpenseStatus);
 
 // Payment confirmation / verification: Strictly Admin (separate from approval)
 router.post('/:expenseId/verify-payment', authenticate, requireAdmin, ExpenseController.verifyPayment);

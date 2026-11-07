@@ -11,3 +11,4 @@ router.post('/', ProjectUpdateController.createUpdate);
 router.get('/:projectId', ProjectUpdateController.getProjectHistory);
 
 export default router;
+

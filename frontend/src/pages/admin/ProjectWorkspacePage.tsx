@@ -304,9 +304,9 @@ export const ProjectWorkspacePage: React.FC = () => {
           category: expCategory,
           amount: parseFloat(expAmount),
           expenseDate: expDate,
-          paidToVendor: expVendor,
-          description: expDesc,
-          invoiceNumber: expInvoice || null,
+          paidToVendor: expVendor.trim(),
+          description: expDesc.trim(),
+          invoiceNumber: expInvoice.trim() || undefined,
           paymentMode: expPayMode,
         }),
       });
@@ -320,6 +320,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setExpInvoice('');
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to submit expense.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to submit expense.');
@@ -329,21 +331,37 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Submit Material
   const handleCreateMaterial = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!projectId) {
+      alert('Missing project ID.');
+      return;
+    }
+    const qty = parseFloat(matQty);
+    const unitPrice = parseFloat(matUnitPrice);
+    if (isNaN(qty) || qty <= 0) {
+      alert('Please enter a valid positive quantity.');
+      return;
+    }
+    if (isNaN(unitPrice) || unitPrice < 0) {
+      alert('Please enter a valid unit price.');
+      return;
+    }
+
     try {
       const res = await apiFetch<any>('/api/materials', {
         method: 'POST',
         body: JSON.stringify({
           projectId,
           materialCategory: matCategory,
-          materialName: matName,
-          supplierName: matSupplier,
-          supplierContact: matSupplierContact || null,
-          quantity: parseFloat(matQty),
-          unit: matUnit,
-          unitPrice: parseFloat(matUnitPrice),
-          purchaseDate: matPurchaseDate,
-          deliveryDate: matDeliveryDate,
-          invoiceNumber: matInvoice || null,
+          materialName: matName.trim(),
+          supplierName: matSupplier.trim(),
+          supplierContact: matSupplierContact.trim() || undefined,
+          quantity: qty,
+          unit: matUnit.trim(),
+          unitPrice: unitPrice,
+          totalCost: qty * unitPrice,
+          purchaseDate: matPurchaseDate || matDeliveryDate || new Date().toISOString().split('T')[0],
+          deliveryDate: matDeliveryDate || new Date().toISOString().split('T')[0],
+          invoiceNumber: matInvoice.trim() || undefined,
         }),
       });
 
@@ -358,6 +376,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setMatInvoice('');
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to record material.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to record material.');
@@ -379,7 +399,7 @@ export const ProjectWorkspacePage: React.FC = () => {
           wageRate: parseFloat(labWageRate || '0'),
           totalWage: labMethod === 'MANUAL' ? parseFloat(labManualWage) : undefined,
           workDate: labDate,
-          notes: labNotes || null,
+          notes: labNotes.trim() || undefined,
         }),
       });
 
@@ -391,6 +411,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setLabNotes('');
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to log labour attendance.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to log labour attendance.');
@@ -407,11 +429,11 @@ export const ProjectWorkspacePage: React.FC = () => {
           projectId,
           amountReceived: parseFloat(payAmount),
           paymentDate: payDate,
-          milestoneName: payMilestone,
+          milestoneName: payMilestone.trim(),
           paymentMode: payMode,
-          referenceNumber: payRef || null,
-          receiptNumber: payReceipt || `REC-${Date.now().toString().slice(-6)}`,
-          notes: payNotes || null,
+          referenceNumber: payRef.trim() || undefined,
+          receiptNumber: payReceipt.trim() || `REC-${Date.now().toString().slice(-6)}`,
+          notes: payNotes.trim() || undefined,
         }),
       });
 
@@ -424,6 +446,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setPayNotes('');
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to record payment.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to record payment.');
@@ -438,10 +462,10 @@ export const ProjectWorkspacePage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
-          workCompleted: updCompleted,
-          workInProgress: updInProgress,
-          challenges: updChallenges || null,
-          notes: updNotes || null,
+          workCompleted: updCompleted.trim(),
+          workInProgress: updInProgress.trim(),
+          challenges: updChallenges.trim() || undefined,
+          notes: updNotes.trim() || undefined,
         }),
       });
 
@@ -453,6 +477,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setUpdChallenges('');
         setUpdNotes('');
         loadTabData();
+      } else {
+        alert(res.message || 'Failed to log progress update.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to log progress update.');
@@ -466,10 +492,10 @@ export const ProjectWorkspacePage: React.FC = () => {
       const res = await apiFetch<any>(`/api/projects/${projectId}/work-packages`, {
         method: 'POST',
         body: JSON.stringify({
-          packageCode: wpCode || `WP-${Date.now().toString().slice(-4)}`,
-          packageName: wpName,
+          packageCode: wpCode.trim() || `WP-${Date.now().toString().slice(-4)}`,
+          packageName: wpName.trim(),
           allocatedBudget: parseFloat(wpBudget || '0'),
-          description: wpDesc || null,
+          description: wpDesc.trim() || undefined,
         }),
       });
 
@@ -481,6 +507,8 @@ export const ProjectWorkspacePage: React.FC = () => {
         setWpBudget('');
         setWpDesc('');
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to create work package.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to create work package.');
@@ -497,14 +525,17 @@ export const ProjectWorkspacePage: React.FC = () => {
     }
 
     try {
-      const res = await apiFetch<any>(`/api/expenses/${expenseId}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status, rejectionReason: reason }),
+      const endpoint = status === 'APPROVED' ? `/api/expenses/${expenseId}/approve` : `/api/expenses/${expenseId}/reject`;
+      const res = await apiFetch<any>(endpoint, {
+        method: 'POST',
+        body: status === 'REJECTED' ? JSON.stringify({ rejectionReason: reason }) : undefined,
       });
       if (res.success) {
         showToast(`Expense ${status.toLowerCase()} successfully.`);
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || `Failed to ${status.toLowerCase()} expense.`);
       }
     } catch (err: any) {
       alert(err.message || 'Action failed.');
@@ -521,14 +552,17 @@ export const ProjectWorkspacePage: React.FC = () => {
     }
 
     try {
-      const res = await apiFetch<any>(`/api/materials/${materialId}/verify`, {
-        method: 'PATCH',
-        body: JSON.stringify({ verificationStatus, rejectionReason: reason }),
+      const endpoint = verificationStatus === 'VERIFIED' ? `/api/materials/${materialId}/verify` : `/api/materials/${materialId}/reject`;
+      const res = await apiFetch<any>(endpoint, {
+        method: 'POST',
+        body: verificationStatus === 'REJECTED' ? JSON.stringify({ reason, rejectionReason: reason }) : undefined,
       });
       if (res.success) {
         showToast(`Material record ${verificationStatus.toLowerCase()} successfully.`);
         loadTabData();
         loadProjectData();
+      } else {
+        alert(res.message || 'Failed to update material record.');
       }
     } catch (err: any) {
       alert(err.message || 'Action failed.');
@@ -584,7 +618,7 @@ export const ProjectWorkspacePage: React.FC = () => {
             </span>
             <span className="flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              {new Date(project.plannedStartDate).toLocaleDateString('en-IN')} â€”{' '}
+              {new Date(project.plannedStartDate).toLocaleDateString('en-IN')} —{' '}
               {new Date(project.plannedEndDate).toLocaleDateString('en-IN')}
             </span>
           </div>
@@ -749,7 +783,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   {formatIndianCurrency(currentEstimatedProfit)}
                 </span>
                 <span className="text-[11px] text-slate-400 block mt-1">
-                  Quotation â€” Total Approved Spend
+                  Quotation — Total Approved Spend
                 </span>
               </CardContent>
             </Card>
@@ -804,7 +838,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   {formatIndianCurrency(fundingGap)}
                 </span>
                 <span className="text-[11px] text-slate-400 block mt-1">
-                  Spend â€” Client Collections
+                  Spend — Client Collections
                 </span>
               </CardContent>
             </Card>
@@ -834,7 +868,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                     >
                       <XAxis dataKey="name" />
                       <YAxis
-                        tickFormatter={(val) => `â‚¹${(val / 100000).toFixed(1)}L`}
+                        tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                         width={70}
                       />
                       <Tooltip
@@ -961,7 +995,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                           {exp.description}
                         </td>
                         <td className="py-3 px-4 font-mono text-slate-500">
-                          {exp.invoiceNumber || 'â€”'}
+                          {exp.invoiceNumber || '—'}
                         </td>
                         <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
                           {formatIndianCurrency(exp.amount)}
@@ -1141,13 +1175,13 @@ export const ProjectWorkspacePage: React.FC = () => {
                             {mat.quantity} {mat.unit}
                           </td>
                           <td className="py-3 px-4 text-right font-mono text-slate-600">
-                            â‚¹{mat.unitPrice}/{mat.unit}
+                            ₹{mat.unitPrice}/{mat.unit}
                           </td>
                           <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
                             {formatIndianCurrency(mat.totalCost)}
                           </td>
                           <td className="py-3 px-4 font-mono text-slate-500">
-                            {mat.invoiceNumber || 'â€”'}
+                            {mat.invoiceNumber || '—'}
                           </td>
                           <td className="py-3 px-4 text-center">
                             <span
@@ -1201,7 +1235,7 @@ export const ProjectWorkspacePage: React.FC = () => {
             <div>
               <h3 className="text-base font-bold text-slate-900">Labour Attendance & Wages</h3>
               <p className="text-xs text-slate-500">
-                Log workforce attendance with automatic (Workers Ã— Wage Ã— Days) or manual cost calculation
+                Log workforce attendance with automatic (Workers × Wage × Days) or manual cost calculation
               </p>
             </div>
             <Button
@@ -1256,13 +1290,13 @@ export const ProjectWorkspacePage: React.FC = () => {
                           {lab.numberOfDays || 1}
                         </td>
                         <td className="py-3 px-4 text-right font-mono text-slate-600">
-                          â‚¹{lab.wageRate || 0}
+                          ₹{lab.wageRate || 0}
                         </td>
                         <td className="py-3 px-4 text-right font-black font-mono text-slate-900">
                           {formatIndianCurrency(lab.totalWage)}
                         </td>
                         <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
-                          {lab.notes || 'â€”'}
+                          {lab.notes || '—'}
                         </td>
                         <td className="py-3 px-4 text-center">
                           <span
@@ -1368,11 +1402,11 @@ export const ProjectWorkspacePage: React.FC = () => {
                             {p.paymentMode}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-600">{p.referenceNumber || 'â€”'}</td>
+                        <td className="py-3 px-4 font-mono text-slate-600">{p.referenceNumber || '—'}</td>
                         <td className="py-3 px-4 text-right font-black font-mono text-emerald-700">
                           {formatIndianCurrency(p.amountReceived)}
                         </td>
-                        <td className="py-3 px-4 text-slate-500 max-w-xs truncate">{p.notes || 'â€”'}</td>
+                        <td className="py-3 px-4 text-slate-500 max-w-xs truncate">{p.notes || '—'}</td>
                       </tr>
                     ))
                   )}
@@ -1525,7 +1559,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                           day: 'numeric',
                         })}
                       </span>
-                      <span className="text-xs text-slate-400">â€¢</span>
+                      <span className="text-xs text-slate-400">•</span>
                       <span className="text-xs font-semibold text-slate-500">
                         Submitted by: {upd.submittedBy?.fullName || 'Site Engineer'}
                       </span>
@@ -1534,12 +1568,12 @@ export const ProjectWorkspacePage: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                     <div className="p-3 bg-emerald-50/60 rounded-xl border border-emerald-100">
-                      <span className="font-bold text-emerald-900 block mb-1">âœ“ Work Completed:</span>
+                      <span className="font-bold text-emerald-900 block mb-1">✓ Work Completed:</span>
                       <p className="text-slate-700 leading-relaxed">{upd.workCompleted}</p>
                     </div>
 
                     <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-100">
-                      <span className="font-bold text-blue-900 block mb-1">â—¶ Work in Progress:</span>
+                      <span className="font-bold text-blue-900 block mb-1">▶ Work in Progress:</span>
                       <p className="text-slate-700 leading-relaxed">{upd.workInProgress}</p>
                     </div>
                   </div>
@@ -1548,7 +1582,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-1">
                       {upd.challenges && (
                         <div className="p-3 bg-amber-50/60 rounded-xl border border-amber-100">
-                          <span className="font-bold text-amber-900 block mb-1">âš  Issues / Challenges:</span>
+                          <span className="font-bold text-amber-900 block mb-1">⚠ Issues / Challenges:</span>
                           <p className="text-slate-700">{upd.challenges}</p>
                         </div>
                       )}
@@ -1747,7 +1781,7 @@ export const ProjectWorkspacePage: React.FC = () => {
 
           <div>
             <label className="block text-slate-700 font-bold mb-1">
-              New Allocated Budget (â‚¹) *
+              New Allocated Budget (₹) *
             </label>
             <Input
               type="number"
@@ -1852,7 +1886,7 @@ export const ProjectWorkspacePage: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Amount (â‚¹) *</label>
+              <label className="block text-slate-700 font-bold mb-1">Amount (₹) *</label>
               <Input
                 type="number"
                 step="0.01"
@@ -2015,7 +2049,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Unit Price (â‚¹) *</label>
+              <label className="block text-slate-700 font-bold mb-1">Unit Price (₹) *</label>
               <Input
                 type="number"
                 step="any"
@@ -2087,7 +2121,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                     : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                Automatic (Workers Ã— Wage Ã— Days)
+                Automatic (Workers × Wage × Days)
               </button>
               <button
                 type="button"
@@ -2149,7 +2183,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-slate-700 font-bold mb-1">Daily Wage / Person (â‚¹) *</label>
+                <label className="block text-slate-700 font-bold mb-1">Daily Wage / Person (₹) *</label>
                 <Input
                   type="number"
                   required
@@ -2161,7 +2195,7 @@ export const ProjectWorkspacePage: React.FC = () => {
             </div>
           ) : (
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Total Labour Amount (â‚¹) *</label>
+              <label className="block text-slate-700 font-bold mb-1">Total Labour Amount (₹) *</label>
               <Input
                 type="number"
                 required
@@ -2217,7 +2251,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         <form onSubmit={handleCreatePayment} className="space-y-4 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Amount Received (â‚¹) *</label>
+              <label className="block text-slate-700 font-bold mb-1">Amount Received (₹) *</label>
               <Input
                 type="number"
                 step="0.01"
@@ -2370,7 +2404,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               />
             </div>
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Allocated Cost Budget (â‚¹) *</label>
+              <label className="block text-slate-700 font-bold mb-1">Allocated Cost Budget (₹) *</label>
               <Input
                 type="number"
                 required
@@ -2416,3 +2450,4 @@ export const ProjectWorkspacePage: React.FC = () => {
     </div>
   );
 };
+

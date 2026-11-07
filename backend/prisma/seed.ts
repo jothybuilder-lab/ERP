@@ -7,6 +7,7 @@ async function main() {
   console.log('Seeding Jyothi Builders Construction ERP demo database...');
 
   // 1. Clean existing records safely
+  await prisma.projectUpdate.deleteMany();
   await prisma.auditLog.deleteMany();
   await prisma.systemAlert.deleteMany();
   await prisma.materialHistory.deleteMany();
@@ -906,7 +907,32 @@ async function main() {
     },
   });
 
-  console.log('Seed completed successfully! 5 Projects, multiple materials, labour, expenses, quotations, and payments created.');
+  // Daily project updates
+  await prisma.projectUpdate.create({
+    data: {
+      projectId: p1.id,
+      submittedById: engineer.id,
+      updateDate: new Date(),
+      workCompleted: 'Completed First Floor roof slab shuttering and reinforcement steel tie-binding for Zone A.',
+      workInProgress: 'Electrical conduit pipe laying in progress on roof slab before concrete pour.',
+      challenges: 'Intermittent rainfall in afternoon delayed reinforcement tying by 1.5 hours.',
+      notes: 'Ready-mix concrete (RMC) trucks scheduled for tomorrow morning 6:00 AM.',
+    },
+  });
+
+  await prisma.projectUpdate.create({
+    data: {
+      projectId: p1.id,
+      submittedById: engineer.id,
+      updateDate: new Date(Date.now() - 86400000), // Yesterday
+      workCompleted: 'Plinth beam curing completed. Commenced ground floor 9-inch brickwork masonry.',
+      workInProgress: 'Lintel beam bar bending and shuttering preparation.',
+      challenges: null,
+      notes: 'Site supervisor verified water supply line connection.',
+    },
+  });
+
+  console.log('Seed completed successfully! 5 Projects, multiple materials, labour, expenses, quotations, updates, and payments created.');
 }
 
 main()

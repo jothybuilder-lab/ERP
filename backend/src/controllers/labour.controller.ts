@@ -157,7 +157,7 @@ export class LabourController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Recorded attendance for ${workers} ${data.tradeType}s (${method} mode: â‚¹${calculatedTotal}) on project "${newRecord.project.projectName}".`,
+        details: `Recorded attendance for ${workers} ${data.tradeType}s (${method} mode: ₹${calculatedTotal}) on project "${newRecord.project.projectName}".`,
       });
 
       res.status(201).json({
@@ -248,7 +248,7 @@ export class LabourController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Admin ${user.fullName} corrected labour record #${id} on project "${existing.project.projectName}" (New Wage: â‚¹${calculatedTotal}).`,
+        details: `Admin ${user.fullName} corrected labour record #${id} on project "${existing.project.projectName}" (New Wage: ₹${calculatedTotal}).`,
       });
 
       res.status(200).json({
@@ -339,7 +339,7 @@ export class LabourController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Disbursed wage payout of â‚¹${record.totalWage} for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
+        details: `Disbursed wage payout of ₹${record.totalWage} for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
       });
 
       res.status(200).json({

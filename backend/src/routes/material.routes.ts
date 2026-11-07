@@ -24,6 +24,10 @@ router.patch('/:materialId/verify', authenticate, requireAdmin, MaterialControll
 router.post('/:materialId/reject', authenticate, requireAdmin, MaterialController.rejectMaterial);
 router.patch('/:materialId/reject', authenticate, requireAdmin, MaterialController.rejectMaterial);
 
+// Status route: Strictly Admin (handles both VERIFIED and REJECTED via PATCH or POST)
+router.patch('/:materialId/status', authenticate, requireAdmin, MaterialController.updateMaterialStatus);
+router.post('/:materialId/status', authenticate, requireAdmin, MaterialController.updateMaterialStatus);
+
 // Confirm payment to supplier: Strictly Admin (separate from verification)
 router.post('/:materialId/confirm-payment', authenticate, requireAdmin, MaterialController.confirmPayment);
 router.post('/:materialId/payment', authenticate, requireAdmin, MaterialController.confirmPayment);

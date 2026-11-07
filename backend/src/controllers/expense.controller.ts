@@ -17,28 +17,28 @@ const EXPENSE_CATEGORIES = [
 
 const createExpenseSchema = z.object({
   projectId: z.string().min(1),
-  workPackageId: z.string().optional(),
+  workPackageId: z.string().nullable().optional(),
   submissionFrequency: z.enum(['DAILY', 'WEEKLY']).optional().default('DAILY'),
   frequency: z.enum(['DAILY', 'WEEKLY']).optional(),
-  reportingPeriodStartDate: z.string().optional(),
-  reportingPeriodEndDate: z.string().optional(),
+  reportingPeriodStartDate: z.string().nullable().optional(),
+  reportingPeriodEndDate: z.string().nullable().optional(),
   category: z.enum(EXPENSE_CATEGORIES),
   expenseDate: z.string(),
-  amount: z.number().positive('Expense amount must be greater than zero.'),
+  amount: z.coerce.number().positive('Expense amount must be greater than zero.'),
   paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).default('CASH'),
-  paidToVendor: z.string().min(2, 'Vendor or recipient name is required.'),
-  description: z.string().min(3, 'Detailed description is required.'),
-  invoiceNumber: z.string().optional(),
-  billNumber: z.string().optional(),
+  paidToVendor: z.string().min(1, 'Vendor or recipient name is required.'),
+  description: z.string().min(1, 'Detailed description is required.'),
+  invoiceNumber: z.string().nullable().optional(),
+  billNumber: z.string().nullable().optional(),
 });
 
 const updateExpenseSchema = z.object({
-  amount: z.number().positive().optional(),
+  amount: z.coerce.number().positive().optional(),
   category: z.enum(EXPENSE_CATEGORIES).optional(),
-  description: z.string().min(3).optional(),
-  paidToVendor: z.string().min(2).optional(),
+  description: z.string().min(1).optional(),
+  paidToVendor: z.string().min(1).optional(),
   paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).optional(),
-  invoiceNumber: z.string().optional(),
+  invoiceNumber: z.string().nullable().optional(),
   reason: z.string().optional(), // Required for Admin post-approval edits
 });
 
@@ -170,7 +170,12 @@ export class ExpenseController {
   static async submitExpense(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
-      const validation = createExpenseSchema.safeParse(req.body);
+      const normalizedPayload = {
+        ...req.body,
+        invoiceNumber: req.body.invoiceNumber || req.body.billNumber || null,
+        billNumber: req.body.billNumber || req.body.invoiceNumber || null,
+      };
+      const validation = createExpenseSchema.safeParse(normalizedPayload);
 
       if (!validation.success) {
         res.status(400).json({
@@ -557,6 +562,24 @@ export class ExpenseController {
         success: false,
         error: 'InternalServerError',
         message: 'Failed to reject expense.',
+      });
+    }
+  }
+
+  /**
+   * Update Expense Status (Unified endpoint for status changes: APPROVED or REJECTED)
+   */
+  static async updateExpenseStatus(req: Request, res: Response): Promise<void> {
+    const { status } = req.body;
+    if (status === 'APPROVED') {
+      return ExpenseController.approveExpense(req, res);
+    } else if (status === 'REJECTED') {
+      return ExpenseController.rejectExpense(req, res);
+    } else {
+      res.status(400).json({
+        success: false,
+        error: 'BadRequest',
+        message: 'Invalid status. Status must be either APPROVED or REJECTED.',
       });
     }
   }

@@ -85,22 +85,24 @@ export const DailyUpdatesPage: React.FC = () => {
   const handleApprove = async (item: any) => {
     try {
       if (item.submissionType === 'EXPENSE') {
-        const res = await apiFetch<any>(`/api/expenses/${item.id}/status`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'APPROVED' }),
+        const res = await apiFetch<any>(`/api/expenses/${item.id}/approve`, {
+          method: 'POST',
         });
         if (res.success) {
           showToast('Expense approved successfully.');
           loadSubmissions();
+        } else {
+          alert(res.message || 'Failed to approve expense.');
         }
       } else if (item.submissionType === 'MATERIAL') {
         const res = await apiFetch<any>(`/api/materials/${item.id}/verify`, {
-          method: 'PATCH',
-          body: JSON.stringify({ verificationStatus: 'VERIFIED' }),
+          method: 'POST',
         });
         if (res.success) {
           showToast('Material delivery verified successfully.');
           loadSubmissions();
+        } else {
+          alert(res.message || 'Failed to verify material delivery.');
         }
       } else if (item.submissionType === 'LABOUR') {
         const res = await apiFetch<any>(`/api/labour/${item.id}/disburse`, {
@@ -109,6 +111,8 @@ export const DailyUpdatesPage: React.FC = () => {
         if (res.success) {
           showToast('Labour wage marked as disbursed.');
           loadSubmissions();
+        } else {
+          alert(res.message || 'Failed to disburse labour wage.');
         }
       }
     } catch (err: any) {
@@ -122,22 +126,26 @@ export const DailyUpdatesPage: React.FC = () => {
 
     try {
       if (item.submissionType === 'EXPENSE') {
-        const res = await apiFetch<any>(`/api/expenses/${item.id}/status`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'REJECTED', rejectionReason: reason }),
+        const res = await apiFetch<any>(`/api/expenses/${item.id}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ rejectionReason: reason }),
         });
         if (res.success) {
           showToast('Expense rejected.');
           loadSubmissions();
+        } else {
+          alert(res.message || 'Failed to reject expense.');
         }
       } else if (item.submissionType === 'MATERIAL') {
-        const res = await apiFetch<any>(`/api/materials/${item.id}/verify`, {
-          method: 'PATCH',
-          body: JSON.stringify({ verificationStatus: 'REJECTED', rejectionReason: reason }),
+        const res = await apiFetch<any>(`/api/materials/${item.id}/reject`, {
+          method: 'POST',
+          body: JSON.stringify({ reason, rejectionReason: reason }),
         });
         if (res.success) {
           showToast('Material submission rejected.');
           loadSubmissions();
+        } else {
+          alert(res.message || 'Failed to reject material.');
         }
       }
     } catch (err: any) {
@@ -244,7 +252,7 @@ export const DailyUpdatesPage: React.FC = () => {
                 <th className="py-3 px-4">Project</th>
                 <th className="py-3 px-4">Submitted By</th>
                 <th className="py-3 px-4">Item / Details</th>
-                <th className="py-3 px-4 text-right">Amount (â‚¹)</th>
+                <th className="py-3 px-4 text-right">Amount (₹)</th>
                 <th className="py-3 px-4 text-center">Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
@@ -305,7 +313,7 @@ export const DailyUpdatesPage: React.FC = () => {
                       )}
                     </td>
                     <td className="py-3 px-4 text-right font-black font-mono text-slate-900 whitespace-nowrap">
-                      {item.amount !== undefined ? formatIndianCurrency(item.amount) : 'â€”'}
+                      {item.amount !== undefined ? formatIndianCurrency(item.amount) : '—'}
                     </td>
                     <td className="py-3 px-4 text-center whitespace-nowrap">
                       <span
@@ -352,3 +360,4 @@ export const DailyUpdatesPage: React.FC = () => {
     </div>
   );
 };
+

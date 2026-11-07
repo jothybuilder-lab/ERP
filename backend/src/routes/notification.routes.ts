@@ -11,3 +11,4 @@ router.get('/', NotificationController.getNotifications);
 router.post('/:id/dismiss', NotificationController.dismissNotification);
 
 export default router;
+

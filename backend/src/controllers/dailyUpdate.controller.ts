@@ -118,7 +118,7 @@ export class DailyUpdateController {
             submittedByName: mat.recordedBy.fullName,
             submissionDate: mat.deliveryDate,
             title: `Material Delivery: ${mat.materialName} (${mat.materialCategory})`,
-            details: `Supplier: ${mat.supplierName} | Qty: ${mat.quantity} ${mat.unit} @ â‚¹${mat.unitPrice}/${mat.unit}`,
+            details: `Supplier: ${mat.supplierName} | Qty: ${mat.quantity} ${mat.unit} @ ₹${mat.unitPrice}/${mat.unit}`,
             amount: mat.totalCost,
             status: mat.verificationStatus as any,
             category: mat.materialCategory,
@@ -162,7 +162,7 @@ export class DailyUpdateController {
             submittedByName: lab.recordedBy.fullName,
             submissionDate: lab.workDate,
             title: `Labour Attendance: ${lab.tradeType} (${lab.workerCount} workers)`,
-            details: lab.notes ? `${lab.workerCount} workers @ â‚¹${lab.wageRate}/day - ${lab.notes}` : `${lab.workerCount} workers @ â‚¹${lab.wageRate}/day`,
+            details: lab.notes ? `${lab.workerCount} workers @ ₹${lab.wageRate}/day - ${lab.notes}` : `${lab.workerCount} workers @ ₹${lab.wageRate}/day`,
             amount: lab.totalWage,
             status: lab.paymentStatus as any,
             category: lab.tradeType,
@@ -231,3 +231,4 @@ export class DailyUpdateController {
     }
   }
 }
+

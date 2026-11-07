@@ -21,19 +21,19 @@ const MATERIAL_CATEGORIES = [
 
 const createMaterialSchema = z.object({
   projectId: z.string().min(1),
-  workPackageId: z.string().optional(),
+  workPackageId: z.string().nullable().optional(),
   materialCategory: z.enum(MATERIAL_CATEGORIES),
-  materialName: z.string().min(2, 'Material name or custom entry is required.'),
-  supplierName: z.string().min(2, 'Supplier / Vendor name is required.'),
-  supplierContact: z.string().optional(),
-  quantity: z.number().positive('Quantity must be greater than zero.'),
+  materialName: z.string().min(1, 'Material name or custom entry is required.'),
+  supplierName: z.string().min(1, 'Supplier / Vendor name is required.'),
+  supplierContact: z.string().nullable().optional(),
+  quantity: z.coerce.number().positive('Quantity must be greater than zero.'),
   unit: z.string().min(1, 'Unit of measure is required (e.g. Bags, Tons, CFT, Nos).'),
-  unitPrice: z.number().nonnegative('Unit price must be non-negative.'),
-  totalCost: z.number().nonnegative().optional(),
-  invoiceNumber: z.string().optional(),
-  purchaseDate: z.string(),
+  unitPrice: z.coerce.number().nonnegative('Unit price must be non-negative.'),
+  totalCost: z.coerce.number().nonnegative().optional(),
+  invoiceNumber: z.string().nullable().optional(),
+  purchaseDate: z.string().nullable().optional(),
   deliveryDate: z.string(),
-  notes: z.string().optional(),
+  notes: z.string().nullable().optional(),
 });
 
 export class MaterialController {
@@ -107,7 +107,14 @@ export class MaterialController {
   static async createMaterial(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
-      const validation = createMaterialSchema.safeParse(req.body);
+      const normalizedPayload = {
+        ...req.body,
+        materialCategory: req.body.materialCategory || req.body.category,
+        invoiceNumber: req.body.invoiceNumber || req.body.billNumber || null,
+        supplierContact: req.body.supplierContact || req.body.supplierPhone || null,
+        purchaseDate: req.body.purchaseDate || req.body.deliveryDate || new Date().toISOString().split('T')[0],
+      };
+      const validation = createMaterialSchema.safeParse(normalizedPayload);
 
       if (!validation.success) {
         res.status(400).json({
@@ -142,27 +149,35 @@ export class MaterialController {
         }
       }
 
-      const computedTotal = data.totalCost ?? data.quantity * data.unitPrice;
+      const computedTotal = data.totalCost ?? Number((data.quantity * data.unitPrice).toFixed(2));
+
+      const parsedPurchase = data.purchaseDate && !isNaN(new Date(data.purchaseDate).getTime())
+        ? new Date(data.purchaseDate)
+        : (data.deliveryDate && !isNaN(new Date(data.deliveryDate).getTime()) ? new Date(data.deliveryDate) : new Date());
+
+      const parsedDelivery = data.deliveryDate && !isNaN(new Date(data.deliveryDate).getTime())
+        ? new Date(data.deliveryDate)
+        : new Date();
 
       const material = await prisma.materialRecord.create({
         data: {
           projectId: data.projectId,
-          workPackageId: data.workPackageId,
+          workPackageId: data.workPackageId || null,
           recordedById: user.id,
           materialCategory: data.materialCategory,
           materialName: data.materialName,
           supplierName: data.supplierName,
-          supplierContact: data.supplierContact,
+          supplierContact: data.supplierContact || null,
           quantity: data.quantity,
           unit: data.unit,
           unitPrice: data.unitPrice,
           totalCost: computedTotal,
-          invoiceNumber: data.invoiceNumber,
-          purchaseDate: new Date(data.purchaseDate),
-          deliveryDate: new Date(data.deliveryDate),
+          invoiceNumber: data.invoiceNumber || null,
+          purchaseDate: parsedPurchase,
+          deliveryDate: parsedDelivery,
           verificationStatus: 'PENDING',
           paymentStatus: 'UNPAID', // Separate from verification
-          notes: data.notes,
+          notes: data.notes || null,
           history: {
             create: {
               action: 'RECORDED',
@@ -277,7 +292,7 @@ export class MaterialController {
     try {
       const user = req.user!;
       const { materialId } = req.params;
-      const { reason } = req.body;
+      const reason = req.body.reason || req.body.rejectionReason || 'Delivery rejected by Admin.';
 
       const record = await prisma.materialRecord.findUnique({
         where: { id: materialId },
@@ -294,14 +309,14 @@ export class MaterialController {
           verificationStatus: 'REJECTED',
           verifiedById: user.id,
           verifiedAt: new Date(),
-          rejectionReason: reason || 'Delivery rejected by Admin.',
+          rejectionReason: reason,
           history: {
             create: {
               action: 'REJECTED',
               changedById: user.id,
               changedByName: user.fullName,
               changedByRole: user.role,
-              remarks: `Rejected by Admin: "${reason || 'No reason provided'}"`,
+              remarks: `Rejected by Admin: "${reason}"`,
             },
           },
         },
@@ -327,6 +342,24 @@ export class MaterialController {
         success: false,
         error: 'InternalServerError',
         message: 'Failed to reject material record.',
+      });
+    }
+  }
+
+  /**
+   * Update Material Status (Unified handler for VERIFIED or REJECTED)
+   */
+  static async updateMaterialStatus(req: Request, res: Response): Promise<void> {
+    const status = req.body.verificationStatus || req.body.status;
+    if (status === 'VERIFIED' || status === 'APPROVED') {
+      return MaterialController.verifyMaterial(req, res);
+    } else if (status === 'REJECTED') {
+      return MaterialController.rejectMaterial(req, res);
+    } else {
+      res.status(400).json({
+        success: false,
+        error: 'BadRequest',
+        message: 'Invalid status. Status must be either VERIFIED or REJECTED.',
       });
     }
   }

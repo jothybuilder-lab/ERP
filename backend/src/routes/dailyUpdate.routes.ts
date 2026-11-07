@@ -10,3 +10,4 @@ router.use(requireAdmin);
 router.get('/', DailyUpdateController.getSubmissions);
 
 export default router;
+

@@ -394,9 +394,10 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
                 <button
                   onClick={() => navigate(`/projects/${item.projectId}`)}
-                  className="px-2.5 py-1 bg-rose-600 text-white rounded-lg font-bold text-[11px] whitespace-nowrap hover:bg-rose-700"
+                  className="px-2.5 py-1 bg-rose-600 text-white rounded-lg font-bold text-[11px] whitespace-nowrap hover:bg-rose-700 inline-flex items-center gap-1"
                 >
-                  Workspace â†’
+                  <span>Workspace</span>
+                  <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
             ))}
@@ -421,9 +422,10 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
                 <button
                   onClick={() => navigate(`/projects/${item.projectId}`)}
-                  className="px-2.5 py-1 bg-amber-600 text-white rounded-lg font-bold text-[11px] whitespace-nowrap hover:bg-amber-700"
+                  className="px-2.5 py-1 bg-amber-600 text-white rounded-lg font-bold text-[11px] whitespace-nowrap hover:bg-amber-700 inline-flex items-center gap-1"
                 >
-                  Workspace â†’
+                  <span>Workspace</span>
+                  <ArrowRight className="w-3 h-3" />
                 </button>
               </div>
             ))}
@@ -610,7 +612,7 @@ export const AdminDashboardPage: React.FC = () => {
           <Card className="p-5 border-slate-200 shadow-xs">
             <CardHeader className="px-0 pt-0 pb-3 border-b border-slate-100">
               <CardTitle className="text-xs font-bold text-slate-900">
-                Individual Project Current Estimated Profit / Loss (â‚¹)
+                Individual Project Current Estimated Profit / Loss (₹)
               </CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-4">
@@ -619,7 +621,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <BarChart data={profitComparisonData}>
                     <XAxis dataKey="code" tick={{ fontSize: 11 }} />
                     <YAxis
-                      tickFormatter={(val) => `â‚¹${(val / 100000).toFixed(1)}L`}
+                      tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                       tick={{ fontSize: 11 }}
                       width={65}
                     />
@@ -645,7 +647,7 @@ export const AdminDashboardPage: React.FC = () => {
           <Card className="p-5 border-slate-200 shadow-xs">
             <CardHeader className="px-0 pt-0 pb-3 border-b border-slate-100">
               <CardTitle className="text-xs font-bold text-slate-900">
-                Project Budget vs Actual Expenditure Comparison (â‚¹)
+                Project Budget vs Actual Expenditure Comparison (₹)
               </CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-4">
@@ -654,7 +656,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <BarChart data={budgetVsSpendData}>
                     <XAxis dataKey="code" tick={{ fontSize: 11 }} />
                     <YAxis
-                      tickFormatter={(val) => `â‚¹${(val / 100000).toFixed(1)}L`}
+                      tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                       tick={{ fontSize: 11 }}
                       width={65}
                     />
@@ -691,9 +693,10 @@ export const AdminDashboardPage: React.FC = () => {
             variant="outline"
             size="sm"
             onClick={() => navigate('/daily-updates')}
-            className="text-xs font-bold text-indigo-900 border-indigo-200 hover:bg-indigo-50"
+            className="text-xs font-bold text-indigo-900 border-indigo-200 hover:bg-indigo-50 inline-flex items-center gap-1.5"
           >
-            Open Central Submissions Console â†’
+            <span>Open Central Submissions Console</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </Button>
         </CardHeader>
         <CardContent className="p-0">
@@ -714,7 +717,7 @@ export const AdminDashboardPage: React.FC = () => {
                 {pendingSubmissions.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="py-8 text-center text-slate-400">
-                      âœ“ No pending submissions awaiting review. All items are verified.
+                      ✓ No pending submissions awaiting review. All items are verified.
                     </td>
                   </tr>
                 ) : (
@@ -745,9 +748,10 @@ export const AdminDashboardPage: React.FC = () => {
                       <td className="py-2.5 px-4 text-right">
                         <button
                           onClick={() => navigate('/daily-updates')}
-                          className="px-2.5 py-1 bg-indigo-900 hover:bg-indigo-800 text-white rounded text-[10px] font-bold"
+                          className="px-2.5 py-1 bg-indigo-900 hover:bg-indigo-800 text-white rounded text-[10px] font-bold inline-flex items-center gap-1"
                         >
-                          Review â†’
+                          <span>Review</span>
+                          <ArrowRight className="w-3 h-3" />
                         </button>
                       </td>
                     </tr>
@@ -832,7 +836,7 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-indigo-950 font-bold mb-1">
-                  Final Accepted Quotation (â‚¹) *
+                  Final Accepted Quotation (₹) *
                 </label>
                 <Input
                   type="number"
@@ -848,7 +852,7 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
               <div>
                 <label className="block text-indigo-950 font-bold mb-1">
-                  Allocated Internal Budget (â‚¹) *
+                  Allocated Internal Budget (₹) *
                 </label>
                 <Input
                   type="number"
