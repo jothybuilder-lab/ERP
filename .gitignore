@@ -44,3 +44,5 @@ backend/backups/*.sql
 # Local SQLite database files
 *.db
 *.db-journal
+*.bak
+*.qa-backup

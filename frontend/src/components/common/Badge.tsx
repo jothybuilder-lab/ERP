@@ -31,32 +31,32 @@ export const Badge: React.FC<BadgeProps> = ({
 
   const variantStyles: Record<BadgeVariant, { bg: string; dotColor: string }> = {
     success: {
-      bg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-      dotColor: 'bg-emerald-500',
+      bg: 'bg-status-success-bg text-status-success border-status-success/30',
+      dotColor: 'bg-status-success',
     },
     warning: {
-      bg: 'bg-amber-50 text-amber-800 border-amber-200',
-      dotColor: 'bg-amber-500',
+      bg: 'bg-status-warning-bg text-status-warning border-status-warning/30',
+      dotColor: 'bg-status-warning',
     },
     error: {
-      bg: 'bg-rose-50 text-rose-800 border-rose-200',
-      dotColor: 'bg-rose-500',
+      bg: 'bg-status-error-bg text-status-error border-status-error/30',
+      dotColor: 'bg-status-error',
     },
     info: {
-      bg: 'bg-blue-50 text-blue-900 border-blue-200',
-      dotColor: 'bg-[#184E9C]',
+      bg: 'bg-lavender-light text-purple-primary border-purple-primary/20',
+      dotColor: 'bg-purple-primary',
     },
     neutral: {
-      bg: 'bg-slate-100 text-slate-700 border-slate-200',
-      dotColor: 'bg-slate-400',
+      bg: 'bg-surface-bg text-content-secondary border-border-default',
+      dotColor: 'bg-content-secondary',
     },
     brand: {
-      bg: 'bg-blue-50 text-[#184E9C] border-blue-200',
-      dotColor: 'bg-[#184E9C]',
+      bg: 'bg-lavender-light text-purple-primary border-purple-primary/20',
+      dotColor: 'bg-purple-primary',
     },
     accent: {
-      bg: 'bg-orange-50 text-[#DE5D10] border-orange-200',
-      dotColor: 'bg-[#F37021]',
+      bg: 'bg-status-warning-bg text-status-warning border-status-warning/30',
+      dotColor: 'bg-status-warning',
     },
   };
 

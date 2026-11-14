@@ -8,11 +8,9 @@ import {
   Receipt,
   Users,
   Package,
-  CreditCard,
   FileSpreadsheet,
   HardHat,
   FileBarChart,
-  Settings,
   Shield,
   LogOut,
   ChevronLeft,
@@ -22,6 +20,7 @@ import {
   UserCheck,
   CalendarCheck,
   FileText,
+  Hammer,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -60,7 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Dashboard', path: '/', icon: <LayoutDashboard className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Projects', path: '/projects', icon: <Building2 className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Financial Overview', path: '/financial-overview', icon: <TrendingUp className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Daily & Weekly Expenses', path: '/expenses', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Daily Expenses', path: '/expenses', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Labour & Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Materials', path: '/materials', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Quotations', path: '/quotations', icon: <FileSpreadsheet className="w-4 h-4 flex-shrink-0" /> },
@@ -73,9 +72,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const siteEngineerNavItems: NavItem[] = [
     { label: 'Site Dashboard', path: '/', icon: <LayoutDashboard className="w-4 h-4 flex-shrink-0" /> },
     { label: 'My Assigned Sites', path: '/projects', icon: <Building2 className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Daily / Weekly Expenses', path: '/submit-expense', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Daily Expenses', path: '/submit-expense', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Material Deliveries', path: '/materials-delivered', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Labour Attendance Log', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Labour Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Daily Progress Log', path: '/progress-updates', icon: <FileText className="w-4 h-4 flex-shrink-0" /> },
     { label: 'My Submissions', path: '/my-submissions', icon: <ClipboardList className="w-4 h-4 flex-shrink-0" /> },
   ];
@@ -84,93 +83,167 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`bg-[#0B192C] text-slate-200 flex flex-col h-full border-r border-slate-800 transition-all duration-300 select-none ${
-        isCollapsed ? 'w-20' : 'w-64'
+      className={`flex flex-col h-full transition-all duration-300 select-none flex-shrink-0 ${
+        isCollapsed ? 'w-[72px]' : 'w-64'
       }`}
+      style={{ background: 'linear-gradient(180deg, #292260 0%, #1e1a4a 100%)' }}
     >
-      {/* Sidebar Control Header */}
-      <div className="p-3 border-b border-slate-800/90 flex items-center justify-between">
-        <span
-          className={`inline-flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-lg text-[11px] ${
-            isAdmin ? 'bg-[#184E9C] text-white shadow-sm' : 'bg-[#F37021] text-white shadow-sm'
-          }`}
-          title={isAdmin ? 'Admin Management Portal' : 'Site Engineer Field Portal'}
-        >
-          {isAdmin ? <Shield className="w-3.5 h-3.5" /> : <HardHat className="w-3.5 h-3.5" />}
-          {!isCollapsed && <span>{isAdmin ? 'Admin Portal' : 'Site Engineer'}</span>}
-        </span>
+      {/* ── Brand Header ─────────────────────────────────────────────── */}
+      <div
+        className={`flex items-center border-b border-white/10 h-16 flex-shrink-0 ${
+          isCollapsed ? 'justify-center px-3' : 'gap-3 px-5'
+        }`}
+      >
+        {/* Logo mark */}
+        <div className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-sm flex items-center justify-center flex-shrink-0 ring-1 ring-white/20 shadow-sm">
+          <img
+            src="/jothy-builder-logo.png"
+            alt="JB"
+            className="w-6 h-6 object-contain"
+            onError={(e) => {
+              const t = e.target as HTMLElement;
+              t.style.display = 'none';
+              if (t.parentElement) {
+                t.parentElement.innerHTML = `<span class="font-black text-white text-xs">JB</span>`;
+              }
+            }}
+          />
+        </div>
 
-        {/* Desktop Collapse / Expand Toggle Button */}
+        {!isCollapsed && (
+          <div className="flex flex-col leading-tight min-w-0">
+            <span className="text-white font-extrabold text-[13px] tracking-wide truncate">
+              JYOTHI BUILDERS
+            </span>
+            <span className="text-white/50 text-[10px] font-medium tracking-wider uppercase">
+              Construction ERP
+            </span>
+          </div>
+        )}
+
+        {/* Collapse toggle — desktop only */}
         <button
           onClick={toggleCollapse}
-          className="hidden lg:flex w-6 h-6 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 items-center justify-center transition-colors"
+          className={`hidden lg:flex ml-auto w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-white/60 hover:text-white items-center justify-center transition-all flex-shrink-0 ${
+            isCollapsed ? 'ml-0' : ''
+          }`}
           title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {isCollapsed ? <ChevronRight className="w-3.5 h-3.5" /> : <ChevronLeft className="w-3.5 h-3.5" />}
+          {isCollapsed ? (
+            <ChevronRight className="w-3.5 h-3.5" />
+          ) : (
+            <ChevronLeft className="w-3.5 h-3.5" />
+          )}
         </button>
       </div>
 
-      {/* Navigation Links */}
-      <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto custom-scrollbar">
-        {!isCollapsed && (
-          <p className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            {isAdmin ? 'CRM Modules' : 'Site Operations'}
-          </p>
-        )}
+      {/* ── Portal badge ─────────────────────────────────────────────── */}
+      {!isCollapsed && (
+        <div className="px-4 pt-4 pb-1">
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[10px] font-bold tracking-wide ${
+              isAdmin
+                ? 'bg-purple-primary/30 text-purple-200 border border-purple-300/20'
+                : 'bg-orange-500/20 text-orange-200 border border-orange-300/20'
+            }`}
+          >
+            {isAdmin ? <Shield className="w-3 h-3" /> : <HardHat className="w-3 h-3" />}
+            {isAdmin ? 'ADMIN PORTAL' : 'SITE ENGINEER'}
+          </span>
+        </div>
+      )}
+      {isCollapsed && (
+        <div className="flex justify-center pt-4 pb-1">
+          <span
+            className={`w-8 h-8 rounded-full flex items-center justify-center ${
+              isAdmin ? 'bg-purple-primary/40 text-purple-200' : 'bg-orange-500/30 text-orange-200'
+            }`}
+            title={isAdmin ? 'Admin Portal' : 'Site Engineer'}
+          >
+            {isAdmin ? <Shield className="w-3.5 h-3.5" /> : <HardHat className="w-3.5 h-3.5" />}
+          </span>
+        </div>
+      )}
+
+      {/* ── Nav section label ─────────────────────────────────────────── */}
+      {!isCollapsed && (
+        <p className="px-5 pt-3 pb-1 text-[10px] font-bold text-white/30 uppercase tracking-widest">
+          {isAdmin ? 'Main Menu' : 'Site Operations'}
+        </p>
+      )}
+
+      {/* ── Navigation Links ──────────────────────────────────────────── */}
+      <nav className="flex-1 px-3 py-1 space-y-0.5 overflow-y-auto custom-scrollbar">
         {navItems.map((item) => (
           <NavLink
             key={item.label}
             to={item.path}
+            end={item.path === '/'}
             onClick={onCloseMobile}
             title={isCollapsed ? item.label : undefined}
-            className={({ isActive }) => `
-              flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'} px-3 py-2.5 rounded-xl text-xs font-medium transition-all group relative
-              ${
+            className={({ isActive }) =>
+              `flex items-center ${isCollapsed ? 'justify-center' : 'gap-3'} px-3 py-2.5 rounded-xl text-xs font-medium transition-all duration-150 group relative ${
                 isActive
-                  ? 'bg-[#184E9C] text-white shadow-md font-semibold ring-1 ring-blue-500/30'
-                  : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
-              }
-            `}
+                  ? 'bg-purple-primary text-white shadow-lg shadow-purple-primary/30 font-semibold'
+                  : 'text-white/60 hover:bg-white/8 hover:text-white/90'
+              }`
+            }
           >
-            <div className="flex items-center gap-3">
-              <span className="text-slate-300 group-hover:text-white transition-colors">
-                {item.icon}
-              </span>
-              {!isCollapsed && <span className="truncate">{item.label}</span>}
-            </div>
+            {/* Icon */}
+            <span className="flex-shrink-0">{item.icon}</span>
 
+            {/* Label */}
+            {!isCollapsed && <span className="truncate flex-1">{item.label}</span>}
+
+            {/* Badge */}
             {item.badge && !isCollapsed && (
-              <span className="text-[10px] bg-[#F5BA18] text-slate-950 font-extrabold px-1.5 py-0.5 rounded-full shadow-xs">
+              <span className="text-[9px] bg-status-warning text-white font-extrabold px-1.5 py-0.5 rounded-full">
                 {item.badge}
               </span>
             )}
-
-            {/* Tooltip dot indicator when collapsed */}
             {item.badge && isCollapsed && (
-              <span className="w-2 h-2 rounded-full bg-[#F5BA18] absolute top-2 right-2 ring-2 ring-[#0B192C]" />
+              <span className="w-2 h-2 rounded-full bg-status-warning absolute top-2 right-2 ring-1 ring-sidebar" />
             )}
           </NavLink>
         ))}
       </nav>
 
-      {/* Footer Info & Sign out */}
-      <div className="p-3 border-t border-slate-800/90 bg-slate-900/60">
+      {/* ── Footer / Sign out ─────────────────────────────────────────── */}
+      <div className="p-3 border-t border-white/10 flex-shrink-0">
+        {/* User chip */}
         {!isCollapsed && (
-          <div className="text-[11px] text-slate-400 px-2 py-1 mb-2">
-            <p className="font-semibold text-slate-200">Jyothi Builders CRM</p>
-            <p className="text-[10px] text-slate-500">v2.4 • Financial & Projects</p>
+          <div className="flex items-center gap-3 px-3 py-2.5 mb-2 rounded-xl bg-white/8">
+            <div className="w-8 h-8 rounded-full bg-purple-primary flex items-center justify-center text-white font-black text-sm flex-shrink-0 shadow-sm">
+              {currentUser?.fullName?.charAt(0) || 'U'}
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-white/90 truncate leading-tight">
+                {currentUser?.fullName || 'User'}
+              </p>
+              <p className="text-[10px] text-white/40 leading-tight">
+                {isAdmin ? 'Administrator' : 'Site Engineer'}
+              </p>
+            </div>
           </div>
         )}
+
+        {/* Sign out button */}
         <button
           onClick={logout}
           className={`w-full flex items-center ${
-            isCollapsed ? 'justify-center' : 'justify-center gap-2'
-          } px-3 py-2 rounded-xl bg-slate-800/60 hover:bg-rose-900/50 text-slate-300 hover:text-rose-200 text-xs transition-colors border border-slate-700/60`}
-          title="Sign out of CRM"
+            isCollapsed ? 'justify-center' : 'gap-2 justify-center'
+          } px-3 py-2 rounded-xl bg-white/5 hover:bg-rose-500/20 text-white/50 hover:text-rose-200 text-xs transition-colors border border-white/8`}
+          title="Sign out"
         >
-          <LogOut className="w-3.5 h-3.5" />
+          <LogOut className="w-3.5 h-3.5 flex-shrink-0" />
           {!isCollapsed && <span>Sign Out</span>}
         </button>
+
+        {!isCollapsed && (
+          <p className="text-center text-[9px] text-white/20 mt-2 font-medium">
+            Jyothi Builders ERP v2.4
+          </p>
+        )}
       </div>
     </aside>
   );

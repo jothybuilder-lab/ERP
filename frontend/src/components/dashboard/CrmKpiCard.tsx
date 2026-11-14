@@ -24,8 +24,8 @@ export const CrmKpiCard: React.FC<CrmKpiCardProps> = ({
   value,
   subtitle,
   icon,
-  iconBgColor = 'bg-blue-50 text-[#184E9C]',
-  accentBorderColor = 'hover:border-blue-400',
+  iconBgColor = 'bg-lavender-light text-purple-primary',
+  accentBorderColor = 'hover:border-purple-primary/40',
   trend,
   badge,
   progressPercent,
@@ -37,14 +37,14 @@ export const CrmKpiCard: React.FC<CrmKpiCardProps> = ({
       onClick={onClick}
       className={`relative overflow-hidden bg-white rounded-2xl p-4 sm:p-5 border transition-all duration-200 select-none cursor-pointer flex flex-col justify-between group ${
         active
-          ? 'border-[#184E9C] ring-2 ring-[#184E9C]/25 shadow-md shadow-blue-900/10'
-          : `border-slate-200/90 shadow-2xs hover:shadow-md hover:-translate-y-0.5 ${accentBorderColor}`
+          ? 'border-purple-primary ring-2 ring-purple-primary/20 shadow-card-purple'
+          : `border-border-default shadow-card hover:shadow-elevated hover:-translate-y-0.5 ${accentBorderColor}`
       }`}
     >
-      {/* Top Construction Accent Strip */}
+      {/* Top Accent Strip */}
       <div
-        className={`absolute top-0 left-0 right-0 h-1 transition-all ${
-          active ? 'bg-[#184E9C]' : 'bg-transparent group-hover:bg-[#184E9C]/80'
+        className={`absolute top-0 left-0 right-0 h-0.5 transition-all ${
+          active ? 'bg-purple-primary' : 'bg-transparent group-hover:bg-purple-secondary/60'
         }`}
       />
 
@@ -57,20 +57,20 @@ export const CrmKpiCard: React.FC<CrmKpiCardProps> = ({
             {icon}
           </div>
           <div className="min-w-0">
-            <span className="text-xs font-extrabold text-slate-700 block leading-tight tracking-wide">{title}</span>
+            <span className="text-xs font-bold text-content-secondary block leading-tight tracking-wide uppercase">{title}</span>
             {subtitle && (
-              <span className="text-[10px] text-slate-400 font-medium block mt-0.5 truncate">{subtitle}</span>
+              <span className="text-[10px] text-content-secondary font-medium block mt-0.5 truncate">{subtitle}</span>
             )}
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 flex-shrink-0">
           {badge && (
-            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200/80 uppercase tracking-wider">
+            <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-lavender-light text-purple-primary border border-purple-primary/15 uppercase tracking-wider">
               {badge}
             </span>
           )}
-          <div className="w-6 h-6 rounded-full bg-slate-50 border border-slate-100 flex items-center justify-center text-slate-400 group-hover:text-[#184E9C] group-hover:bg-blue-50 transition-colors">
+          <div className="w-6 h-6 rounded-full bg-surface-bg border border-border-default flex items-center justify-center text-content-secondary group-hover:text-purple-primary group-hover:bg-lavender-light transition-colors">
             <ArrowUpRight className="w-3.5 h-3.5" />
           </div>
         </div>
@@ -78,21 +78,21 @@ export const CrmKpiCard: React.FC<CrmKpiCardProps> = ({
 
       {/* Main Content: Value */}
       <div className="mt-3.5 mb-1">
-        <div className="text-2xl sm:text-[26px] font-black text-[#0B192C] tracking-tight font-sans leading-none">
+        <div className="text-2xl sm:text-[26px] font-black text-content-primary tracking-tight font-sans leading-none">
           {value}
         </div>
 
         {/* Mini Progress Bar */}
         {progressPercent !== undefined && (
           <div className="mt-2.5 space-y-1">
-            <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-lavender-light h-1.5 rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${
                   progressPercent > 100
-                    ? 'bg-rose-600'
+                    ? 'bg-status-error'
                     : progressPercent > 85
-                    ? 'bg-[#F5BA18]'
-                    : 'bg-[#184E9C]'
+                    ? 'bg-status-warning'
+                    : 'bg-purple-primary'
                 }`}
                 style={{ width: `${Math.min(progressPercent, 100)}%` }}
               />
@@ -104,26 +104,26 @@ export const CrmKpiCard: React.FC<CrmKpiCardProps> = ({
         {trend && (
           <div className="flex items-center gap-1.5 mt-2 text-[11px] font-semibold">
             {trend.type === 'positive' && (
-              <span className="text-emerald-700 flex items-center gap-1">
-                <TrendingUp className="w-3 h-3 text-emerald-600" />
+              <span className="text-status-success flex items-center gap-1">
+                <TrendingUp className="w-3 h-3" />
                 <span className="truncate">{trend.text}</span>
               </span>
             )}
             {trend.type === 'negative' && (
-              <span className="text-rose-700 flex items-center gap-1">
-                <TrendingDown className="w-3 h-3 text-rose-600" />
+              <span className="text-status-error flex items-center gap-1">
+                <TrendingDown className="w-3 h-3" />
                 <span className="truncate">{trend.text}</span>
               </span>
             )}
             {trend.type === 'warning' && (
-              <span className="text-amber-700 flex items-center gap-1">
-                <TrendingUp className="w-3 h-3 text-[#F5BA18]" />
+              <span className="text-status-warning flex items-center gap-1">
+                <TrendingUp className="w-3 h-3" />
                 <span className="truncate">{trend.text}</span>
               </span>
             )}
             {trend.type === 'neutral' && (
-              <span className="text-slate-500 flex items-center gap-1">
-                <Minus className="w-3 h-3 text-slate-400" />
+              <span className="text-content-secondary flex items-center gap-1">
+                <Minus className="w-3 h-3" />
                 <span className="truncate">{trend.text}</span>
               </span>
             )}

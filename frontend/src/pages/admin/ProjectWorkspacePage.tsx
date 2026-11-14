@@ -246,7 +246,13 @@ export const ProjectWorkspacePage: React.FC = () => {
   const fin = project.financialSummary || {};
   const quotationAmount = Number(fin.finalAcceptedQuotationAmount || project.finalAcceptedQuotationAmount || 0);
   const allocatedBudget = Number(fin.approvedAllocatedBudget || project.approvedAllocatedBudget || project.allocatedBudget || 0);
-  const approvedExpenditure = Number(fin.totalApprovedExpenditure || project.totalApprovedExpenses || 0);
+  const approvedExpenditure = Number(
+    fin.totalApprovedExpenses ??
+    fin.totalApprovedExpenditure ??
+    project.totalApprovedExpenses ??
+    project.totalApprovedExpenditure ??
+    0
+  );
   const remainingBudget = Math.max(0, allocatedBudget - approvedExpenditure);
   const currentEstimatedProfit = quotationAmount - approvedExpenditure;
   const budgetUtilization = allocatedBudget > 0 ? Number(((approvedExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;

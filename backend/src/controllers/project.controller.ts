@@ -105,6 +105,14 @@ export class ProjectController {
             where: { status: 'APPROVED' },
             select: { amount: true },
           },
+          materialRecords: {
+            where: { verificationStatus: 'VERIFIED', expenseId: null },
+            select: { totalCost: true },
+          },
+          labourRecords: {
+            where: { paymentStatus: 'DISBURSED', expenseId: null },
+            select: { totalWage: true },
+          },
           clientPayments: {
             select: { amountReceived: true },
           },
@@ -114,7 +122,10 @@ export class ProjectController {
 
       // Calculate project financial health
       const formatted = projects.map((p) => {
-        const approvedExpensesSum = p.expenses.reduce((acc, curr) => acc + curr.amount, 0);
+        const approvedExpensesSum =
+          p.expenses.reduce((acc, curr) => acc + curr.amount, 0) +
+          (p.materialRecords || []).reduce((acc, curr) => acc + curr.totalCost, 0) +
+          (p.labourRecords || []).reduce((acc, curr) => acc + curr.totalWage, 0);
         const paymentsReceivedSum = p.clientPayments.reduce((acc, curr) => acc + curr.amountReceived, 0);
         
         const activeBudget = p.budgets[0]?.totalAllocatedBudget || 0.0;
@@ -301,10 +312,13 @@ export class ProjectController {
 
       const responseData = {
         ...project,
+        totalApprovedExpenses: approvedExpensesSum,
+        totalApprovedExpenditure: approvedExpensesSum,
         workPackages: formattedWorkPackages,
         financialSummary: {
           approvedAllocatedBudget: activeBudget,
           totalApprovedExpenses: approvedExpensesSum,
+          totalApprovedExpenditure: approvedExpensesSum,
           remainingBudget: Math.max(activeBudget - approvedExpensesSum, 0),
           budgetBurnPercent:
             activeBudget > 0 ? Math.round((approvedExpensesSum / activeBudget) * 100) : 0,

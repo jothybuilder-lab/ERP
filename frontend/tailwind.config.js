@@ -4,10 +4,41 @@ export default {
   theme: {
     extend: {
       colors: {
-        // SVCE Signature Palette: Royal Blue, Vibrant Orange, Crisp Slate
+        // ── Purple SaaS ERP Design System ──────────────────────────────
+        sidebar: '#292260',           // Deep purple sidebar background
+        'sidebar-hover': '#3D3480',   // Sidebar nav item hover
+        'sidebar-active': '#6250B5',  // Sidebar active nav item
+        'sidebar-border': '#3D3480',  // Sidebar internal borders
+        'purple-primary': '#6250B5',  // Primary purple accent
+        'purple-secondary': '#7564CD',// Secondary purple / icons
+        'purple-dark': '#292260',     // Darkest purple
+        'purple-light': '#8B7FD4',    // Light purple
+        'lavender-light': '#F0EDFA',  // Light lavender tints
+        'lavender-muted': '#E8E4F5',  // Muted lavender
+        // ── App Surfaces ────────────────────────────────────────────────
+        'surface-bg': '#F6F5FA',      // Page background
+        'surface-card': '#FFFFFF',    // Card background
+        'surface-hover': '#F0EDFA',   // Hover surface
+        // ── Typography ──────────────────────────────────────────────────
+        'content-primary': '#25243A', // Primary text
+        'content-secondary': '#858398', // Secondary / muted text
+        'content-inverted': '#FFFFFF',
+        // ── Borders ─────────────────────────────────────────────────────
+        'border-default': '#EAE8F0',  // Default borders
+        'border-strong': '#D5D1E8',   // Stronger borders
+        // ── Status ──────────────────────────────────────────────────────
+        'status-success': '#239B79',
+        'status-success-bg': '#E8F8F3',
+        'status-warning': '#E5A343',
+        'status-warning-bg': '#FEF7E8',
+        'status-error': '#D95763',
+        'status-error-bg': '#FDEDEF',
+        'status-info': '#3B82F6',
+        'status-info-bg': '#EFF6FF',
+        // ── Legacy aliases (kept for backward compat) ───────────────────
         mono: {
-          950: '#0A254D', // Deep Navy
-          900: '#184E9C', // Primary SVCE Royal Blue
+          950: '#0A254D',
+          900: '#184E9C',
           850: '#1B54A6',
           800: '#2060BC',
           700: '#2C73D2',
@@ -17,56 +48,56 @@ export default {
           300: '#C2DCFB',
           200: '#E1EDFB',
           100: '#EEF4FC',
-          50: '#F8FAFC',
+          50:  '#F8FAFC',
           white: '#FFFFFF',
           black: '#000000',
         },
         brand: {
-          primary: '#184E9C',       // SVCE Royal Blue
-          dark: '#0D336A',
-          deep: '#071F42',
-          light: '#2563EB',
-          hover: '#144285',
-          gold: '#F37021',          // SVCE Vibrant Orange
+          primary: '#6250B5',
+          dark: '#292260',
+          deep: '#1A1545',
+          light: '#7564CD',
+          hover: '#503FA0',
+          gold: '#E5A343',
           goldDark: '#C2410C',
-          goldLight: '#FFF7ED',
+          goldLight: '#FEF7E8',
           goldMuted: '#FFFBF5',
-          goldBorder: '#FED7AA',
-          cream: '#F8FAFC',
-          canvas: '#F8FAFC',
-          slate: '#475569',
-          slateLight: '#F1F5F9',
-          accent: '#F37021',
-          accentHover: '#DE5D10',
-          accentLight: '#FFF7ED',
-          accentBorder: '#FDBA74',
+          goldBorder: '#FDE68A',
+          cream: '#F6F5FA',
+          canvas: '#F6F5FA',
+          slate: '#858398',
+          slateLight: '#F0EDFA',
+          accent: '#6250B5',
+          accentHover: '#503FA0',
+          accentLight: '#F0EDFA',
+          accentBorder: '#D5D1E8',
         },
         surface: {
-          bg: '#F8FAFC',
+          bg: '#F6F5FA',
           card: '#FFFFFF',
-          sidebar: '#FFFFFF',
-          sidebarBorder: '#E2E8F0',
-          border: '#E2E8F0',
-          borderSubtle: '#F1F5F9',
-          hover: '#F1F5F9',
+          sidebar: '#292260',
+          sidebarBorder: '#3D3480',
+          border: '#EAE8F0',
+          borderSubtle: '#F0EDFA',
+          hover: '#F0EDFA',
         },
         content: {
-          primary: '#0F172A',
-          secondary: '#475569',
-          muted: '#64748B',
+          primary: '#25243A',
+          secondary: '#858398',
+          muted: '#A09DB8',
           inverted: '#FFFFFF',
         },
         state: {
-          success: '#059669',
-          successBg: '#ECFDF5',
+          success: '#239B79',
+          successBg: '#E8F8F3',
           successBorder: '#A7F3D0',
-          warning: '#D97706',
-          warningBg: '#FFFBEB',
+          warning: '#E5A343',
+          warningBg: '#FEF7E8',
           warningBorder: '#FDE68A',
-          error: '#DC2626',
-          errorBg: '#FEF2F2',
-          errorBorder: '#FECACA',
-          info: '#184E9C',
+          error: '#D95763',
+          errorBg: '#FDEDEF',
+          errorBorder: '#F8BDBF',
+          info: '#3B82F6',
           infoBg: '#EFF6FF',
           infoBorder: '#BFDBFE',
         },
@@ -85,8 +116,9 @@ export default {
       },
       boxShadow: {
         subtle: '0 1px 2px 0 rgba(0, 0, 0, 0.05)',
-        card: '0 1px 3px 0 rgba(0, 0, 0, 0.07), 0 1px 2px -1px rgba(0, 0, 0, 0.04)',
-        elevated: '0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.05)',
+        card: '0 1px 3px 0 rgba(0,0,0,0.07), 0 1px 2px -1px rgba(0,0,0,0.04)',
+        elevated: '0 4px 6px -1px rgba(0,0,0,0.08), 0 2px 4px -2px rgba(0,0,0,0.05)',
+        'card-purple': '0 1px 4px 0 rgba(98,80,181,0.08), 0 2px 8px -2px rgba(98,80,181,0.06)',
         blackBtn: '0 1px 2px 0 rgba(0, 0, 0, 0.25)',
       },
       borderRadius: {
@@ -95,6 +127,7 @@ export default {
         md: '8px',
         lg: '10px',
         xl: '14px',
+        '2xl': '16px',
       },
     },
   },

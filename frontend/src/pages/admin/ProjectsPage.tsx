@@ -65,6 +65,7 @@ export const ProjectsPage: React.FC = () => {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<string>('ALL');
+  const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
   // Available Site Engineers for assignment
@@ -201,7 +202,21 @@ export const ProjectsPage: React.FC = () => {
     setIsCreateModalOpen(true);
   };
 
-  const filteredProjects =
+  const getProjectYear = (p: Project): string => {
+    if (p.startDate) {
+      const yr = p.startDate.split('-')[0];
+      if (yr && yr.length === 4 && !isNaN(Number(yr))) return yr;
+    }
+    const match = p.code?.match(/20\d\d/);
+    if (match) return match[0];
+    return '2026';
+  };
+
+  const availableYears = Array.from(
+    new Set(projects.map(getProjectYear))
+  ).sort((a, b) => Number(b) - Number(a));
+
+  const statusFilteredProjects =
     filter === 'ALL'
       ? projects
       : projects.filter((p) => {
@@ -210,6 +225,18 @@ export const ProjectsPage: React.FC = () => {
           if (filter === 'Completed') return p.status === 'COMPLETED' || (p.status as any) === 'Completed';
           return true;
         });
+
+  const filteredProjects =
+    selectedYear === 'ALL'
+      ? statusFilteredProjects
+      : statusFilteredProjects.filter((p) => getProjectYear(p) === selectedYear);
+
+  const yearsToDisplay =
+    selectedYear === 'ALL'
+      ? (availableYears.length > 0 ? availableYears : ['2026', '2025', '2024', '2023']).filter((yr) =>
+          filteredProjects.some((p) => getProjectYear(p) === yr)
+        )
+      : [selectedYear].filter((yr) => filteredProjects.some((p) => getProjectYear(p) === yr));
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -354,6 +381,151 @@ export const ProjectsPage: React.FC = () => {
     setWpDesc('');
   };
 
+  const renderProjectCard = (project: Project) => {
+    const pWps = workPackages[project.id] || [];
+    const estimatedProfit = project.acceptedQuotationAmount - project.allocatedBudget;
+
+    return (
+      <Card
+        key={project.id}
+        className="flex flex-col justify-between hover:shadow-elevated transition-shadow border-slate-200/90"
+      >
+        <div>
+          <CardHeader
+            action={
+              <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <select
+                  value={project.status === 'COMPLETED' ? 'Completed' : project.status === 'IN_PROGRESS' ? 'Ongoing' : 'Not Started'}
+                  onChange={async (e) => {
+                    const newStatus = e.target.value;
+                    await apiFetch(`/api/projects/${project.id}/status`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ status: newStatus }),
+                    });
+                    loadProjects();
+                  }}
+                  className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 border transition-all cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#184E9C]/20 ${
+                    project.status === 'COMPLETED'
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : project.status === 'IN_PROGRESS'
+                      ? 'bg-blue-50 text-[#184E9C] border-blue-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                  }`}
+                >
+                  <option value="Not Started">Planned</option>
+                  <option value="Ongoing">Ongoing</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </div>
+            }
+          >
+            <div className="space-y-0.5">
+              <span className="text-[10px] font-mono text-slate-500 font-bold bg-slate-100 px-2 py-0.5 rounded">
+                {project.code}
+              </span>
+              <CardTitle className="line-clamp-1">{project.name}</CardTitle>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {/* Location & Dates */}
+            <div className="space-y-1.5 text-xs text-slate-600">
+              <div className="flex items-center gap-2">
+                <MapPin className="w-3.5 h-3.5 text-[#184E9C] flex-shrink-0" />
+                <span className="truncate">{project.siteAddress}, {project.city}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                <span>{project.startDate || 'TBD'} to {project.estimatedEndDate || 'TBD'}</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <UserCheck className="w-3.5 h-3.5 text-[#184E9C] flex-shrink-0" />
+                <span className="text-[#184E9C] font-semibold">
+                  {project.assignedEngineers[0]?.name || 'Unassigned (Admin Managed)'}
+                </span>
+              </div>
+            </div>
+
+            {/* Embedded Client Box */}
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-900">{project.client.name}</span>
+                <span className="text-[10px] text-slate-400 font-semibold uppercase">Client</span>
+              </div>
+              {project.client.phone && (
+                <div className="flex items-center gap-1.5 text-slate-600">
+                  <Phone className="w-3 h-3 text-slate-400" />
+                  <span>{project.client.phone}</span>
+                </div>
+              )}
+              <p className="text-[11px] text-slate-500 truncate">{project.client.billingAddress}</p>
+            </div>
+
+            {/* Financial Baseline: Quotation & Budget with English Words */}
+            <div className="space-y-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500 font-medium">Contract Value:</span>
+                <span className="font-extrabold text-slate-900">
+                  {formatInrCurrency(project.acceptedQuotationAmount)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-500 font-medium">Projected Margin:</span>
+                <span className="font-extrabold text-emerald-700">
+                  {formatInrCurrency(estimatedProfit)}
+                </span>
+              </div>
+
+              <BudgetProgressBar
+                allocated={project.allocatedBudget}
+                spent={project.spentBudget}
+                label="Approved Cost Budget"
+              />
+
+              {/* English Version of Budget Amount */}
+              {project.allocatedBudget > 0 && (
+                <p className="text-[10px] text-slate-500 font-medium italic truncate">
+                  Budget: {amountToEnglishWords(project.allocatedBudget)}
+                </p>
+              )}
+            </div>
+
+            {/* Work Packages Indicator */}
+            {pWps.length > 0 && (
+              <div className="p-2 bg-blue-50/60 rounded-lg border border-blue-200/60 text-xs text-blue-900 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <Layers className="w-3.5 h-3.5 text-[#184E9C]" />
+                  {pWps.length} Work Package ({pWps[0].packageName.slice(0, 24)}...)
+                </span>
+              </div>
+            )}
+          </CardContent>
+        </div>
+
+        <div className="p-4 bg-slate-50 border-t border-slate-100 rounded-b-xl flex items-center justify-between gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 text-xs font-bold"
+            onClick={() => setSelectedProject(project)}
+          >
+            Quick Details
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            className="flex-1 text-xs font-bold bg-indigo-900 hover:bg-indigo-800 text-white inline-flex items-center justify-center gap-1.5"
+            onClick={() => navigate(`/projects/${project.id}`)}
+          >
+            <span>Workspace</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Button>
+        </div>
+      </Card>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Success Toast */}
@@ -393,29 +565,64 @@ export const ProjectsPage: React.FC = () => {
         </Button>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 text-xs">
-        {[
-          { key: 'ALL', label: 'All Projects' },
-          { key: 'Not Started', label: 'Not Started' },
-          { key: 'Ongoing', label: 'Ongoing' },
-          { key: 'Completed', label: 'Completed' },
-        ].map((tab) => (
+      {/* Filter Tabs & Financial Year Tabs */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        {/* Status Filter Tabs */}
+        <div className="flex items-center gap-1.5 flex-wrap text-xs">
+          <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] mr-1">Status:</span>
+          {[
+            { key: 'ALL', label: 'All Projects' },
+            { key: 'Not Started', label: 'Not Started' },
+            { key: 'Ongoing', label: 'Ongoing' },
+            { key: 'Completed', label: 'Completed' },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              onClick={() => setFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                filter === tab.key
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Year Filter Tabs */}
+        <div className="flex items-center gap-1.5 flex-wrap text-xs">
+          <span className="text-slate-400 font-bold uppercase tracking-wider text-[10px] mr-1">Financial Year:</span>
           <button
-            key={tab.key}
-            onClick={() => setFilter(tab.key)}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
-              filter === tab.key
-                ? 'bg-[#184E9C] text-white shadow-xs'
+            onClick={() => setSelectedYear('ALL')}
+            className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors ${
+              selectedYear === 'ALL'
+                ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
             }`}
           >
-            {tab.label}
+            All Years ({statusFilteredProjects.length})
           </button>
-        ))}
+          {availableYears.map((yr) => {
+            const count = statusFilteredProjects.filter((p) => getProjectYear(p) === yr).length;
+            return (
+              <button
+                key={yr}
+                onClick={() => setSelectedYear(yr)}
+                className={`px-2.5 py-1 rounded-lg font-bold text-xs transition-colors ${
+                  selectedYear === yr
+                    ? 'bg-indigo-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                {yr} ({count})
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* Project Cards Grid */}
+      {/* Project Cards Grouped Year-Wise */}
       {filteredProjects.length === 0 && !loading ? (
         <Card className="text-center py-12">
           <CardContent className="flex flex-col items-center justify-center">
@@ -428,7 +635,7 @@ export const ProjectsPage: React.FC = () => {
             <p className="text-xs text-slate-500 max-w-sm mt-1">
               {projects.length === 0
                 ? 'Get started by creating your first construction project with an allocated cost budget and client details.'
-                : 'No projects match your selected filter tab.'}
+                : 'No projects match your selected filter tab or financial year.'}
             </p>
             {projects.length === 0 && (
               <div className="mt-4">
@@ -441,149 +648,57 @@ export const ProjectsPage: React.FC = () => {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredProjects.map((project) => {
-            const pWps = workPackages[project.id] || [];
-            const estimatedProfit = project.acceptedQuotationAmount - project.allocatedBudget;
+        <div className="space-y-10">
+          {yearsToDisplay.map((year) => {
+            const yearProjects = filteredProjects.filter((p) => getProjectYear(p) === year);
+            if (yearProjects.length === 0) return null;
+
+            const completedCount = yearProjects.filter((p) => p.status === 'COMPLETED').length;
+            const ongoingCount = yearProjects.filter((p) => p.status === 'IN_PROGRESS').length;
+            const plannedCount = yearProjects.filter((p) => p.status === 'PLANNED').length;
+            const totalQuotation = yearProjects.reduce((s, p) => s + (p.acceptedQuotationAmount || 0), 0);
+            const totalBudget = yearProjects.reduce((s, p) => s + (p.allocatedBudget || 0), 0);
 
             return (
-              <Card
-                key={project.id}
-                className="flex flex-col justify-between hover:shadow-elevated transition-shadow border-slate-200/90"
-              >
-                <div>
-                  <CardHeader
-                    action={
-                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                        <select
-                          value={project.status === 'COMPLETED' ? 'Completed' : project.status === 'IN_PROGRESS' ? 'Ongoing' : 'Not Started'}
-                          onChange={async (e) => {
-                            const newStatus = e.target.value;
-                            await apiFetch(`/api/projects/${project.id}/status`, {
-                              method: 'PATCH',
-                              body: JSON.stringify({ status: newStatus }),
-                            });
-                            loadProjects();
-                          }}
-                          className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 border transition-all cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#184E9C]/20 ${
-                            project.status === 'COMPLETED'
-                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                              : project.status === 'IN_PROGRESS'
-                              ? 'bg-blue-50 text-[#184E9C] border-blue-200'
-                              : 'bg-amber-50 text-amber-700 border-amber-200'
-                          }`}
-                        >
-                          <option value="Not Started">Planned</option>
-                          <option value="Ongoing">Ongoing</option>
-                          <option value="Completed">Completed</option>
-                        </select>
-                      </div>
-                    }
-                  >
-                    <div className="space-y-0.5">
-                      <span className="text-[10px] font-mono text-slate-500 font-bold bg-slate-100 px-2 py-0.5 rounded">
-                        {project.code}
-                      </span>
-                      <CardTitle className="line-clamp-1">{project.name}</CardTitle>
+              <div key={year} className="space-y-4">
+                {/* Year Header Banner */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white px-5 py-3.5 rounded-2xl shadow-sm border border-indigo-900/50">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center text-indigo-300 font-extrabold text-sm shadow-inner">
+                      {year}
                     </div>
-                  </CardHeader>
-
-                  <CardContent className="space-y-4">
-                    {/* Location & Dates */}
-                    <div className="space-y-1.5 text-xs text-slate-600">
+                    <div>
                       <div className="flex items-center gap-2">
-                        <MapPin className="w-3.5 h-3.5 text-[#184E9C] flex-shrink-0" />
-                        <span className="truncate">{project.siteAddress}, {project.city}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
-                        <span>{project.startDate || 'TBD'} to {project.estimatedEndDate || 'TBD'}</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <UserCheck className="w-3.5 h-3.5 text-[#184E9C] flex-shrink-0" />
-                        <span className="text-[#184E9C] font-semibold">
-                          {project.assignedEngineers[0]?.name || 'Unassigned (Admin Managed)'}
+                        <h2 className="text-base font-extrabold tracking-tight text-white">Year {year} Projects</h2>
+                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-400/20">
+                          {yearProjects.length} {yearProjects.length === 1 ? 'Project' : 'Projects'}
                         </span>
                       </div>
+                      <p className="text-xs text-indigo-200/80 mt-0.5">
+                        {completedCount > 0 ? `${completedCount} Completed` : ''}
+                        {ongoingCount > 0 ? `${completedCount > 0 ? ' • ' : ''}${ongoingCount} Ongoing` : ''}
+                        {plannedCount > 0 ? `${completedCount > 0 || ongoingCount > 0 ? ' • ' : ''}${plannedCount} Planned` : ''}
+                      </p>
                     </div>
+                  </div>
 
-                    {/* Embedded Client Box */}
-                    <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 text-xs space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900">{project.client.name}</span>
-                        <span className="text-[10px] text-slate-400 font-semibold uppercase">Client</span>
-                      </div>
-                      {project.client.phone && (
-                        <div className="flex items-center gap-1.5 text-slate-600">
-                          <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{project.client.phone}</span>
-                        </div>
-                      )}
-                      <p className="text-[11px] text-slate-500 truncate">{project.client.billingAddress}</p>
+                  <div className="flex items-center gap-3 flex-wrap text-xs font-medium">
+                    <div className="bg-white/10 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-white/10">
+                      <span className="text-indigo-200 text-[11px]">Contract Value: </span>
+                      <span className="font-extrabold text-white">{formatInrCurrency(totalQuotation)}</span>
                     </div>
-
-                    {/* Financial Baseline: Quotation & Budget with English Words */}
-                    <div className="space-y-2 pt-1 border-t border-slate-100">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500 font-medium">Contract Value:</span>
-                        <span className="font-extrabold text-slate-900">
-                          {formatInrCurrency(project.acceptedQuotationAmount)}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-500 font-medium">Projected Margin:</span>
-                        <span className="font-extrabold text-emerald-700">
-                          {formatInrCurrency(estimatedProfit)}
-                        </span>
-                      </div>
-
-                      <BudgetProgressBar
-                        allocated={project.allocatedBudget}
-                        spent={project.spentBudget}
-                        label="Approved Cost Budget"
-                      />
-
-                      {/* English Version of Budget Amount */}
-                      {project.allocatedBudget > 0 && (
-                        <p className="text-[10px] text-slate-500 font-medium italic truncate">
-                          Budget: {amountToEnglishWords(project.allocatedBudget)}
-                        </p>
-                      )}
+                    <div className="bg-white/10 backdrop-blur-xs px-3 py-1.5 rounded-lg border border-white/10">
+                      <span className="text-indigo-200 text-[11px]">Budget: </span>
+                      <span className="font-extrabold text-emerald-300">{formatInrCurrency(totalBudget)}</span>
                     </div>
-
-                    {/* Work Packages Indicator */}
-                    {pWps.length > 0 && (
-                      <div className="p-2 bg-blue-50/60 rounded-lg border border-blue-200/60 text-xs text-blue-900 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 font-medium">
-                          <Layers className="w-3.5 h-3.5 text-[#184E9C]" />
-                          {pWps.length} Work Package ({pWps[0].packageName.slice(0, 24)}...)
-                        </span>
-                      </div>
-                    )}
-                  </CardContent>
+                  </div>
                 </div>
 
-                <div className="p-4 bg-slate-50 border-t border-slate-100 rounded-b-xl flex items-center justify-between gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="flex-1 text-xs font-bold"
-                    onClick={() => setSelectedProject(project)}
-                  >
-                    Quick Details
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="flex-1 text-xs font-bold bg-indigo-900 hover:bg-indigo-800 text-white inline-flex items-center justify-center gap-1.5"
-                    onClick={() => navigate(`/projects/${project.id}`)}
-                  >
-                    <span>Workspace</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Button>
+                {/* Project Cards for this Year */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {yearProjects.map(renderProjectCard)}
                 </div>
-              </Card>
+              </div>
             );
           })}
         </div>
