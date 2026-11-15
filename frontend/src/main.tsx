@@ -3,8 +3,8 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 
-// Register PWA Service Worker for mobile asset caching and fast loading
-if ('serviceWorker' in navigator && (import.meta as any).env?.PROD) {
+// Register PWA Service Worker for offline asset caching and installability
+if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register('/sw.js')

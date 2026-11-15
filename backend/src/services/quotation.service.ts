@@ -1,4 +1,6 @@
 import PDFDocument from 'pdfkit';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma';
 import { AuditService } from './audit.service';
 
@@ -335,229 +337,280 @@ export class QuotationService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', (err) => reject(err));
 
-      const primaryColor = '#184E9C';   // Jyothi Builders Navy
-      const accentColor = '#F37021';    // Jyothi Builders Safety Orange
-      const darkText = '#1E293B';       // Slate 800
-      const mutedText = '#64748B';      // Slate 500
-      const tableBorder = '#CBD5E1';    // Slate 300
-      const lightBg = '#F8FAFC';        // Slate 50
+      const navyColor = '#0F172A';     // Deep Slate Navy
+      const primaryPurple = '#6D28D9'; // Royal Purple
+      const accentGold = '#D97706';    // Architectural Gold
+      const darkText = '#1E293B';      // Slate 800
+      const mutedText = '#64748B';     // Slate 500
+      const tableBorder = '#E2E8F0';   // Slate 200
+      const lightBg = '#F8FAFC';       // Slate 50
+      const contentWidth = 523;
 
-      // ==========================================
-      // 1. COMPANY HEADER & LETTERHEAD
-      // ==========================================
-      doc.rect(36, 36, 523, 72).fill(lightBg);
-      doc.rect(36, 36, 6, 72).fill(primaryColor);
+      const formatPdfCurrency = (amount: number | string): string => {
+        const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+        if (isNaN(num)) return 'Rs. 0.00';
+        return 'Rs. ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      };
 
-      doc.fillColor(primaryColor).fontSize(18).font('Helvetica-Bold').text('JYOTHI BUILDERS', 52, 46);
-      doc.fillColor(accentColor).fontSize(8).font('Helvetica-Bold').text('CIVIL ENGINEERING CONTRACTORS & INFRASTRUCTURE DEVELOPERS', 52, 68);
-      doc.fillColor(darkText).fontSize(7.5).font('Helvetica').text(
-        'No. 14, Trunk Road, Poonamallee, Chennai - 600056 | GSTIN: 33AABCJ1234F1Z5\nPhone: +91 94440 12345, +91 44 2649 1122 | Email: contact@jyothibuilders.com',
-        52,
-        80
+      const drawDivider = (y: number, color = '#E2E8F0') => {
+        doc.strokeColor(color).lineWidth(0.75).moveTo(36, y).lineTo(36 + contentWidth, y).stroke();
+      };
+
+      // 1. TOP OFFICIAL COMPANY LETTERHEAD
+      const logoCandidates = [
+        path.resolve(process.cwd(), 'assets/logo-mark.png'),
+        path.resolve(process.cwd(), 'backend/assets/logo-mark.png'),
+        path.resolve(__dirname, '../../assets/logo-mark.png'),
+        path.resolve(__dirname, '../../../assets/logo-mark.png'),
+        path.resolve(__dirname, '../assets/logo-mark.png'),
+      ];
+      const logoMarkPath = logoCandidates.find((p) => fs.existsSync(p));
+
+      if (logoMarkPath) {
+        doc.image(logoMarkPath, 36, 36, { width: 48, height: 48 });
+      }
+
+      // Company Title & Corporate Info
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JYOTHI BUILDERS', 92, 38);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(accentGold).text('CREATING PERFECTION  •  CIVIL INFRASTRUCTURE & CONSTRUCTION ENTERPRISE', 92, 57);
+      doc.font('Helvetica').fontSize(7).fillColor(mutedText).text(
+        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jyothibuilders.com',
+        92,
+        68,
+        { lineGap: 1.5 }
       );
 
-      // Title Banner
-      doc.rect(36, 116, 523, 22).fill(primaryColor);
-      doc.fillColor('#FFFFFF').fontSize(10).font('Helvetica-Bold').text('CONSTRUCTION WORK ESTIMATE & OFFICIAL QUOTATION', 44, 122);
-      doc.text(`VERSION ${quotation.version}`, 480, 122, { align: 'right' });
+      // Right Side Corporate Badges
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('CLASS-1 CIVIL CONTRACTOR', 380, 38, { align: 'right', width: 179 });
+      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('GSTIN: 33AAAAJ1234F1Z5', 380, 50, { align: 'right', width: 179 });
+      doc.text('PAN: AABCJ1234F | TAN: CHNJ12345E', 380, 60, { align: 'right', width: 179 });
+      doc.text('ISO 9001:2015 Certified System', 380, 70, { align: 'right', width: 179 });
 
-      // ==========================================
-      // 2. METADATA: CLIENT & QUOTATION DETAILS
-      // ==========================================
-      const metaY = 146;
-      doc.rect(36, metaY, 255, 75).stroke(tableBorder);
-      doc.rect(299, metaY, 260, 75).stroke(tableBorder);
+      // Top Accent Border Line
+      doc.rect(36, 92, contentWidth, 2).fill(accentGold);
+      doc.rect(36, 94, contentWidth, 0.5).fill('#CBD5E1');
+
+      let currentY = 102;
+
+      // 2. DOCUMENT TITLE BANNER (High Contrast & Clear)
+      doc.rect(36, currentY, contentWidth, 32).fill(navyColor);
+      doc.rect(36, currentY + 30, contentWidth, 2).fill(primaryPurple);
+
+      doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text('CONSTRUCTION WORK ESTIMATE & OFFICIAL QUOTATION', 48, currentY + 7);
+      doc.font('Helvetica').fontSize(6.5).fillColor('#CBD5E1').text('Itemized Rate Analysis, Milestone Disbursement Schedule & Scope of Work', 48, currentY + 20);
+
+      // Badges on Title Banner
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(accentGold).text(`VERSION: ${quotation.version || '1.0'}`, 380, currentY + 7, { align: 'right', width: 167 });
+      doc.font('Helvetica').fontSize(6.5).fillColor('#94A3B8').text(`Quote No: ${quotation.quotationNumber}`, 380, currentY + 18, { align: 'right', width: 167 });
+
+      currentY += 40;
+
+      // 3. METADATA: CLIENT & QUOTATION DETAILS
+      doc.rect(36, currentY, 255, 75).fill(lightBg).stroke(tableBorder);
+      doc.rect(299, currentY, 260, 75).fill(lightBg).stroke(tableBorder);
 
       // Client Box (Left)
-      doc.fillColor(primaryColor).fontSize(8.5).font('Helvetica-Bold').text('CLIENT & SITE DETAILS', 44, metaY + 8);
-      doc.fillColor(darkText).fontSize(8).font('Helvetica');
-      doc.text(`Client Name: ${client?.name || 'Valued Client'}`, 44, metaY + 22);
-      doc.text(`Contact: ${client?.phone || 'N/A'}${client?.email ? ` | ${client.email}` : ''}`, 44, metaY + 34);
-      doc.text(`Site Address: ${project.siteAddress}`, 44, metaY + 46, { width: 240, height: 24 });
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('CLIENT & SITE PARTICULARS', 46, currentY + 8);
+      doc.font('Helvetica').fontSize(7).fillColor(darkText);
+      doc.text(`Client Name: ${client?.name || 'Valued Client'}`, 46, currentY + 22);
+      doc.text(`Contact: ${client?.phone || 'N/A'}${client?.email ? ` | ${client.email}` : ''}`, 46, currentY + 34);
+      doc.text(`Site Address: ${project.siteAddress}`, 46, currentY + 46, { width: 235, height: 24, ellipsis: true });
 
       // Quotation Meta Box (Right)
-      doc.fillColor(primaryColor).fontSize(8.5).font('Helvetica-Bold').text('QUOTATION PARTICULARS', 307, metaY + 8);
-      doc.fillColor(darkText).fontSize(8).font('Helvetica');
-      doc.text(`Quotation No: ${quotation.quotationNumber}`, 307, metaY + 22);
-      doc.text(`Quotation Date: ${new Date(quotation.createdAt).toLocaleDateString('en-IN')}`, 307, metaY + 34);
-      doc.text(`Validity Period: ${quotation.validityDays} Days (Valid until ${quotation.validUntil ? new Date(quotation.validUntil).toLocaleDateString('en-IN') : 'N/A'})`, 307, metaY + 46);
-      doc.text(`Project Code: ${project.projectCode} (${project.projectName})`, 307, metaY + 58);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('QUOTATION PARTICULARS', 307, currentY + 8);
+      doc.font('Helvetica').fontSize(7).fillColor(darkText);
+      doc.text(`Quotation No: ${quotation.quotationNumber}`, 307, currentY + 22);
+      doc.text(`Quotation Date: ${new Date(quotation.createdAt).toLocaleDateString('en-IN')}`, 307, currentY + 34);
+      doc.text(`Validity Period: ${quotation.validityDays} Days (Valid until ${quotation.validUntil ? new Date(quotation.validUntil).toLocaleDateString('en-IN') : 'N/A'})`, 307, currentY + 46);
+      doc.text(`Project Code: ${project.projectCode} (${project.projectName})`, 307, currentY + 58);
 
-      // ==========================================
-      // 3. ITEMIZED CONSTRUCTION WORKS TABLE
-      // ==========================================
-      let tableY = 230;
-      doc.rect(36, tableY, 523, 20).fill(primaryColor);
-      doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold');
-      doc.text('#', 42, tableY + 6);
-      doc.text('Work Category & Item Description', 62, tableY + 6);
-      doc.text('Qty', 330, tableY + 6, { width: 45, align: 'right' });
-      doc.text('Unit', 380, tableY + 6, { width: 45, align: 'center' });
-      doc.text('Rate (₹)', 430, tableY + 6, { width: 55, align: 'right' });
-      doc.text('Amount (₹)', 490, tableY + 6, { width: 62, align: 'right' });
+      currentY += 85;
 
-      tableY += 20;
+      // 4. ITEMIZED CONSTRUCTION WORKS TABLE
+      doc.rect(36, currentY, contentWidth, 18).fill(navyColor);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#FFFFFF');
+      doc.text('#', 42, currentY + 5);
+      doc.text('Work Category & Item Description', 62, currentY + 5);
+      doc.text('Qty', 315, currentY + 5, { width: 45, align: 'right' });
+      doc.text('Unit', 365, currentY + 5, { width: 45, align: 'center' });
+      doc.text('Rate (INR)', 415, currentY + 5, { width: 65, align: 'right' });
+      doc.text('Amount (INR)', 485, currentY + 5, { width: 68, align: 'right' });
+
+      currentY += 18;
 
       let currentCategory = '';
       quotation.items.forEach((item, idx) => {
         // Page break check
-        if (tableY > 680) {
+        if (currentY > 680) {
           doc.addPage();
-          tableY = 40;
-          doc.rect(36, tableY, 523, 18).fill(primaryColor);
-          doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold');
-          doc.text('#', 42, tableY + 5);
-          doc.text('Work Category & Item Description (Continued)', 62, tableY + 5);
-          doc.text('Qty', 330, tableY + 5, { width: 45, align: 'right' });
-          doc.text('Unit', 380, tableY + 5, { width: 45, align: 'center' });
-          doc.text('Rate (₹)', 430, tableY + 5, { width: 55, align: 'right' });
-          doc.text('Amount (₹)', 490, tableY + 5, { width: 62, align: 'right' });
-          tableY += 18;
+          currentY = 40;
+          doc.rect(36, currentY, contentWidth, 18).fill(navyColor);
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor('#FFFFFF');
+          doc.text('#', 42, currentY + 5);
+          doc.text('Work Category & Item Description (Continued)', 62, currentY + 5);
+          doc.text('Qty', 315, currentY + 5, { width: 45, align: 'right' });
+          doc.text('Unit', 365, currentY + 5, { width: 45, align: 'center' });
+          doc.text('Rate (INR)', 415, currentY + 5, { width: 65, align: 'right' });
+          doc.text('Amount (INR)', 485, currentY + 5, { width: 68, align: 'right' });
+          currentY += 18;
         }
 
         // Subcategory header if changed
         if (item.category && item.category !== currentCategory) {
           currentCategory = item.category;
-          doc.rect(36, tableY, 523, 15).fill('#F1F5F9');
-          doc.fillColor(primaryColor).fontSize(7.5).font('Helvetica-Bold').text(`• ${currentCategory.toUpperCase()}`, 44, tableY + 4);
-          tableY += 15;
+          doc.rect(36, currentY, contentWidth, 15).fill('#F1F5F9');
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(primaryPurple).text(`• ${currentCategory.toUpperCase()}`, 44, currentY + 4);
+          currentY += 15;
         }
 
         const isAlt = idx % 2 === 1;
         if (isAlt) {
-          doc.rect(36, tableY, 523, 18).fill('#FCFDFE');
+          doc.rect(36, currentY, contentWidth, 16).fill(lightBg);
         }
-        doc.rect(36, tableY, 523, 18).stroke('#E2E8F0');
+        doc.rect(36, currentY, contentWidth, 16).stroke(tableBorder);
 
-        doc.fillColor(darkText).fontSize(7.5).font('Helvetica');
-        doc.text(String(idx + 1), 42, tableY + 5);
-        doc.text(item.itemDescription, 62, tableY + 5, { width: 260, height: 14, ellipsis: true });
-        doc.text(item.quantity.toLocaleString('en-IN'), 330, tableY + 5, { width: 45, align: 'right' });
-        doc.text(item.unit, 380, tableY + 5, { width: 45, align: 'center' });
-        doc.text(item.unitRate.toLocaleString('en-IN', { minimumFractionDigits: 2 }), 430, tableY + 5, { width: 55, align: 'right' });
-        doc.font('Helvetica-Bold').text(item.totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 }), 490, tableY + 5, { width: 62, align: 'right' });
+        doc.font('Helvetica').fontSize(6.5).fillColor(darkText);
+        doc.text(String(idx + 1), 42, currentY + 4);
+        doc.text(item.itemDescription, 62, currentY + 4, { width: 250, height: 14, ellipsis: true });
+        doc.text(item.quantity.toLocaleString('en-IN'), 315, currentY + 4, { width: 45, align: 'right' });
+        doc.text(item.unit, 365, currentY + 4, { width: 45, align: 'center' });
+        doc.text(formatPdfCurrency(item.unitRate).replace('Rs. ', ''), 415, currentY + 4, { width: 65, align: 'right' });
+        doc.font('Helvetica-Bold').text(formatPdfCurrency(item.totalAmount).replace('Rs. ', ''), 485, currentY + 4, { width: 68, align: 'right' });
 
-        tableY += 18;
+        currentY += 16;
       });
 
-      // ==========================================
-      // 4. FINANCIAL SUMMARY BOX
-      // ==========================================
-      if (tableY > 640) {
+      // 5. FINANCIAL SUMMARY BOX
+      if (currentY > 640) {
         doc.addPage();
-        tableY = 40;
+        currentY = 40;
       }
 
-      const summaryY = tableY + 8;
-      doc.rect(290, summaryY, 269, quotation.isGstApplicable ? 90 : 70).stroke(tableBorder);
+      const summaryY = currentY + 8;
+      const summaryBoxHeight = quotation.isGstApplicable ? 94 : 74;
+      doc.rect(290, summaryY, 269, summaryBoxHeight).fill('#FFFFFF').stroke(tableBorder);
 
-      doc.fillColor(darkText).fontSize(8).font('Helvetica');
-      doc.text('Subtotal of Items:', 300, summaryY + 8);
-      doc.font('Helvetica-Bold').text(`₹${quotation.totalQuotationAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, summaryY + 8, { width: 100, align: 'right' });
+      doc.font('Helvetica').fontSize(7.5).fillColor(darkText);
+      doc.text('Subtotal of Works:', 300, summaryY + 8);
+      doc.font('Helvetica-Bold').text(formatPdfCurrency(quotation.totalQuotationAmount), 440, summaryY + 8, { width: 110, align: 'right' });
 
       let currentSumY = summaryY + 20;
 
       if (quotation.discountAmount > 0) {
         doc.font('Helvetica').fillColor('#DC2626').text(`Commercial Discount (${quotation.discountPercentage > 0 ? `${quotation.discountPercentage}%` : 'Lumpsum'}):`, 300, currentSumY);
-        doc.font('Helvetica-Bold').text(`- ₹${quotation.discountAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, currentSumY, { width: 100, align: 'right' });
+        doc.font('Helvetica-Bold').text(`- ${formatPdfCurrency(quotation.discountAmount)}`, 440, currentSumY, { width: 110, align: 'right' });
         currentSumY += 14;
       }
 
       if (quotation.isGstApplicable) {
         const taxable = quotation.totalQuotationAmount - quotation.discountAmount;
-        doc.font('Helvetica').fillColor(darkText).text(`Taxable Value:`, 300, currentSumY);
-        doc.text(`₹${taxable.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, currentSumY, { width: 100, align: 'right' });
+        doc.font('Helvetica').fillColor(darkText).text('Taxable Base Value:', 300, currentSumY);
+        doc.text(formatPdfCurrency(taxable), 440, currentSumY, { width: 110, align: 'right' });
         currentSumY += 14;
 
         const halfTax = quotation.taxAmount / 2;
-        doc.text(`CGST (9.0%):`, 300, currentSumY);
-        doc.text(`₹${halfTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, currentSumY, { width: 100, align: 'right' });
+        doc.text('CGST (9.0%):', 300, currentSumY);
+        doc.text(formatPdfCurrency(halfTax), 440, currentSumY, { width: 110, align: 'right' });
         currentSumY += 14;
 
-        doc.text(`SGST (9.0%):`, 300, currentSumY);
-        doc.text(`₹${halfTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, currentSumY, { width: 100, align: 'right' });
+        doc.text('SGST (9.0%):', 300, currentSumY);
+        doc.text(formatPdfCurrency(halfTax), 440, currentSumY, { width: 110, align: 'right' });
         currentSumY += 14;
       }
 
       // Grand Total Highlight
-      doc.rect(290, currentSumY, 269, 22).fill(primaryColor);
-      doc.fillColor('#FFFFFF').fontSize(9.5).font('Helvetica-Bold');
+      doc.rect(290, currentSumY, 269, 22).fill(navyColor);
+      doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF');
       doc.text('FINAL QUOTATION TOTAL:', 300, currentSumY + 6);
-      doc.text(`₹${quotation.grandTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 430, currentSumY + 6, { width: 120, align: 'right' });
+      doc.text(formatPdfCurrency(quotation.grandTotal), 420, currentSumY + 6, { width: 130, align: 'right' });
 
       // Amount in words box
       doc.rect(36, summaryY, 245, currentSumY - summaryY + 22).fill(lightBg).stroke(tableBorder);
-      doc.fillColor(primaryColor).fontSize(8).font('Helvetica-Bold').text('AMOUNT IN WORDS', 44, summaryY + 8);
-      doc.fillColor(darkText).fontSize(8).font('Helvetica-Oblique').text(
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('AMOUNT IN FORMAL WORDS', 44, summaryY + 8);
+      doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(darkText).text(
         this.numberToIndianWords(quotation.grandTotal),
         44,
         summaryY + 22,
-        { width: 228 }
+        { width: 228, lineGap: 1.5 }
       );
 
-      // ==========================================
-      // 5. PAYMENT MILESTONE SCHEDULE
-      // ==========================================
+      // 6. PAYMENT MILESTONE SCHEDULE
       let milestoneY = currentSumY + 30;
       if (milestoneY > 660) {
         doc.addPage();
         milestoneY = 40;
       }
 
-      doc.fillColor(primaryColor).fontSize(8.5).font('Helvetica-Bold').text('APPROVED PAYMENT DISBURSEMENT SCHEDULE', 36, milestoneY);
+      doc.font('Helvetica-Bold').fontSize(8).fillColor(navyColor).text('APPROVED PAYMENT DISBURSEMENT SCHEDULE', 36, milestoneY);
       milestoneY += 12;
 
-      doc.rect(36, milestoneY, 523, 16).fill('#E2E8F0');
-      doc.fillColor(darkText).fontSize(7.5).font('Helvetica-Bold');
+      doc.rect(36, milestoneY, contentWidth, 16).fill(navyColor);
+      doc.font('Helvetica-Bold').fontSize(7).fillColor('#FFFFFF');
       doc.text('Milestone Stage', 42, milestoneY + 4);
       doc.text('Percentage', 380, milestoneY + 4, { width: 60, align: 'center' });
-      doc.text('Disbursement Amount (₹)', 450, milestoneY + 4, { width: 100, align: 'right' });
+      doc.text('Disbursement Amount (INR)', 445, milestoneY + 4, { width: 105, align: 'right' });
       milestoneY += 16;
 
       paymentSchedule.forEach((ms, i) => {
         const msAmount = Number(((quotation.grandTotal * ms.percentage) / 100).toFixed(2));
-        doc.rect(36, milestoneY, 523, 14).stroke('#E2E8F0');
-        doc.fillColor(darkText).fontSize(7).font('Helvetica');
+        doc.rect(36, milestoneY, contentWidth, 14).stroke(tableBorder);
+        doc.font('Helvetica').fontSize(6.5).fillColor(darkText);
         doc.text(`${i + 1}. ${ms.stageName}`, 42, milestoneY + 3);
         doc.text(`${ms.percentage}%`, 380, milestoneY + 3, { width: 60, align: 'center' });
-        doc.font('Helvetica-Bold').text(`₹${msAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 450, milestoneY + 3, { width: 100, align: 'right' });
+        doc.font('Helvetica-Bold').text(formatPdfCurrency(msAmount), 445, milestoneY + 3, { width: 105, align: 'right' });
         milestoneY += 14;
       });
 
-      // ==========================================
-      // 6. TERMS & SIGNATURES SECTION
-      // ==========================================
+      // 7. TERMS & CONDITIONS
       let termsY = milestoneY + 12;
       if (termsY > 660) {
         doc.addPage();
         termsY = 40;
       }
 
-      doc.fillColor(primaryColor).fontSize(8).font('Helvetica-Bold').text('TERMS & CONDITIONS', 36, termsY);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('TERMS & CONDITIONS', 36, termsY);
       termsY += 10;
-      doc.fillColor(darkText).fontSize(6.5).font('Helvetica').text(
+      doc.font('Helvetica').fontSize(6).fillColor(darkText).text(
         quotation.termsAndConditions || DEFAULT_TERMS_AND_CONDITIONS,
         36,
         termsY,
-        { width: 523, lineGap: 1.5 }
+        { width: contentWidth, lineGap: 1.5 }
       );
 
-      // Signature Block
+      // 8. SIGNATURES SECTION
       let sigY = termsY + 60;
-      if (sigY > 740) {
+      if (sigY > 730) {
         doc.addPage();
-        sigY = 60;
+        sigY = 50;
       }
 
       // Company Signature
-      doc.rect(36, sigY, 240, 50).stroke(tableBorder);
-      doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text('For JYOTHI BUILDERS', 44, sigY + 6);
-      doc.fillColor(darkText).fontSize(7.5).font('Helvetica-Bold').text('Authorized Signatory', 44, sigY + 36);
+      doc.rect(36, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
+      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('For JYOTHI BUILDERS', 44, sigY + 6);
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Authorized Signatory (Managing Director)', 44, sigY + 36);
 
       // Client Acceptance
-      doc.rect(319, sigY, 240, 50).stroke(tableBorder);
-      doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text('CLIENT ACCEPTANCE & CONFIRMATION', 327, sigY + 6);
-      doc.fillColor(darkText).fontSize(7.5).font('Helvetica-Bold').text('Signature & Date of Acceptance', 327, sigY + 36);
+      doc.rect(319, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
+      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('CLIENT ACCEPTANCE & CONFIRMATION', 327, sigY + 6);
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Client Signature & Date of Acceptance', 327, sigY + 36);
+
+      // 9. RUNNING FOOTER WITH PAGE NUMBERS
+      const range = doc.bufferedPageRange();
+      for (let i = range.start; i < range.start + range.count; i++) {
+        doc.switchToPage(i);
+        drawDivider(792);
+        doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text(
+          `JYOTHI BUILDERS ERP • Official Construction Quotation • Ref: ${quotation.quotationNumber}`,
+          36,
+          798
+        );
+        doc.text(
+          `Page ${i + 1} of ${range.count}`,
+          36,
+          798,
+          { align: 'right', width: contentWidth }
+        );
+      }
 
       doc.end();
     });

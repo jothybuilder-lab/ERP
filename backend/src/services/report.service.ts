@@ -1,5 +1,7 @@
 import PDFDocument from 'pdfkit';
 import ExcelJS from 'exceljs';
+import fs from 'fs';
+import path from 'path';
 import { prisma } from '../lib/prisma';
 import { FinanceService } from './finance.service';
 import { amountToEnglishWords, formatInrCurrency } from '../utils/numberToWords';
@@ -307,114 +309,173 @@ export class ReportService {
       doc.on('end', () => resolve(Buffer.concat(chunks)));
       doc.on('error', (err) => reject(err));
 
-      const navyColor = '#0B192C';   // Deep Architectural Navy
-      const primaryBlue = '#1877F2'; // Construction Blue
-      const accentGold = '#F5BA18';  // Construction Gold
+      const navyColor = '#0F172A';   // Deep Architectural Slate Navy
+      const primaryPurple = '#6D28D9'; // Royal Purple
+      const accentGold = '#D97706';  // Construction Gold
       const darkText = '#1E293B';    // Slate 800
       const mutedText = '#64748B';   // Slate 500
       const lightBg = '#F8FAFC';     // Slate 50
-      const tableBorder = '#CBD5E1'; // Slate 300
+      const tableBorder = '#E2E8F0'; // Slate 200
       const contentWidth = 523;      // 595.28 - 72
+
+      const formatPdfCurrency = (amount: number | string): string => {
+        const num = typeof amount === 'string' ? parseFloat(amount) : amount;
+        if (isNaN(num)) return 'Rs. 0.00';
+        return 'Rs. ' + num.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      };
 
       // Helper for clean horizontal rules
       const drawDivider = (y: number, color = '#E2E8F0') => {
         doc.strokeColor(color).lineWidth(0.75).moveTo(36, y).lineTo(36 + contentWidth, y).stroke();
       };
 
-      // 1. OFFICIAL COMPANY LETTERHEAD (Header Banner)
-      doc.rect(36, 36, contentWidth, 68).fill(navyColor);
-      doc.rect(36, 101, contentWidth, 3).fill(accentGold);
+      // 1. TOP OFFICIAL COMPANY LETTERHEAD
+      const logoCandidates = [
+        path.resolve(process.cwd(), 'assets/logo-mark.png'),
+        path.resolve(process.cwd(), 'backend/assets/logo-mark.png'),
+        path.resolve(__dirname, '../../assets/logo-mark.png'),
+        path.resolve(__dirname, '../../../assets/logo-mark.png'),
+        path.resolve(__dirname, '../assets/logo-mark.png'),
+      ];
+      const logoMarkPath = logoCandidates.find((p) => fs.existsSync(p));
 
-      // Logo & Brand Name
-      doc.fillColor('#FFFFFF').fontSize(16).font('Helvetica-Bold').text('JYOTHI BUILDERS', 50, 44);
-      doc.fillColor(accentGold).fontSize(7.5).font('Helvetica-Bold').text('CREATING PERFECTION  •  CONSTRUCTION & ENGINEERING ENTERPRISE', 50, 63);
-      doc.fillColor('#CBD5E1').fontSize(7).font('Helvetica').text(
-        'Headquarters: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 98401 22334  •  Email: contact@jyothibuilders.com  •  GSTIN: 33AAAAJ1234F1Z5',
-        50,
-        74,
-        { lineGap: 1 }
+      if (logoMarkPath) {
+        doc.image(logoMarkPath, 36, 36, { width: 48, height: 48 });
+      }
+
+      // Company Title & Corporate Info
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JYOTHI BUILDERS', 92, 38);
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(accentGold).text('CREATING PERFECTION  •  CIVIL INFRASTRUCTURE & CONSTRUCTION ENTERPRISE', 92, 57);
+      doc.font('Helvetica').fontSize(7).fillColor(mutedText).text(
+        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jyothibuilders.com',
+        92,
+        68,
+        { lineGap: 1.5 }
       );
 
-      // Report Identifier Badge on Top Right
-      const reportTitleFormatted = reportType.replace(/_/g, ' ');
-      doc.fillColor('#FFFFFF').fontSize(8.5).font('Helvetica-Bold').text('OFFICIAL AUDIT REPORT', 330, 44, { align: 'right', width: 215 });
-      doc.fillColor(accentGold).fontSize(7.5).font('Helvetica-Bold').text(`PERIOD: ${period.toUpperCase()}`, 330, 57, { align: 'right', width: 215 });
-      doc.fillColor('#94A3B8').fontSize(6.5).font('Helvetica').text(`Ref ID: JB-${project.projectCode}-${Date.now().toString().slice(-6)}`, 330, 69, { align: 'right', width: 215 });
-      doc.text(`Generated: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })} ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}`, 330, 79, { align: 'right', width: 215 });
+      // Right Side Corporate Badges
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('CLASS-1 CIVIL CONTRACTOR', 380, 38, { align: 'right', width: 179 });
+      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('GSTIN: 33AAAAJ1234F1Z5', 380, 50, { align: 'right', width: 179 });
+      doc.text('PAN: AABCJ1234F | TAN: CHNJ12345E', 380, 60, { align: 'right', width: 179 });
+      doc.text('ISO 9001:2015 Certified System', 380, 70, { align: 'right', width: 179 });
 
-      let currentY = 114;
+      // Top Accent Border Line
+      doc.rect(36, 92, contentWidth, 2).fill(accentGold);
+      doc.rect(36, 94, contentWidth, 0.5).fill('#CBD5E1');
 
-      // 2. PROJECT & CLIENT PROFILE CARD
-      doc.rect(36, currentY, contentWidth, 58).fill(lightBg).stroke(tableBorder);
+      let currentY = 102;
 
-      // Column 1: Project particulars
-      doc.fillColor(navyColor).fontSize(7.5).font('Helvetica-Bold').text('PROJECT SITE DETAILS', 46, currentY + 7);
-      doc.fillColor(darkText).fontSize(7).font('Helvetica');
-      doc.text(`Project Code: ${project.projectCode}`, 46, currentY + 19);
-      doc.text(`Project Name: ${project.projectName}`, 46, currentY + 30);
-      doc.text(`Physical Site: ${project.siteAddress}, ${project.city || 'Chennai'}`, 46, currentY + 41, { width: 230, ellipsis: true });
+      // 2. DOCUMENT TITLE BANNER (High Contrast & Clear)
+      const reportHeaders: Record<ReportType, { title: string; subtitle: string }> = {
+        FINANCIAL_SUMMARY: {
+          title: 'EXECUTIVE FINANCIAL AUDIT & COMMERCIAL PERFORMANCE REPORT',
+          subtitle: 'Official Project Audit & Statutory Ledger Reconciliation Record',
+        },
+        EXPENSES: {
+          title: 'CONSTRUCTION EXPENSES & FIELD PROCUREMENT REPORT',
+          subtitle: 'Comprehensive Project Expenditure Ledgers & Site Vouchers Audit',
+        },
+        MATERIALS: {
+          title: 'MATERIAL PROCUREMENT & SITE RECEIPT AUDIT REPORT',
+          subtitle: 'Verified Material Delivery Challans, Invoices & Site Receipt Log',
+        },
+        LABOUR: {
+          title: 'LABOUR ATTENDANCE & MUSTER ROLL AUDIT REPORT',
+          subtitle: 'Site Engineering Daily Headcount, Shifts & Wage Disbursal Register',
+        },
+        CLIENT_PAYMENTS: {
+          title: 'CLIENT BILLING & PAYMENT COLLECTIONS REPORT',
+          subtitle: 'Contracted Milestone Stage Billing, Remittances & Inflow Audit',
+        },
+      };
 
-      // Column 2: Client particulars
-      doc.fillColor(navyColor).fontSize(7.5).font('Helvetica-Bold').text('CLIENT & CONTRACT DATA', 290, currentY + 7);
-      doc.fillColor(darkText).fontSize(7).font('Helvetica');
-      doc.text(`Client Name: ${project.client?.name || 'Valued Client'}`, 290, currentY + 19);
-      doc.text(`Contact: ${project.client?.phone || 'N/A'}`, 290, currentY + 30);
-      doc.text(`Billing Address: ${project.client?.billingAddress || project.siteAddress}`, 290, currentY + 41, { width: 250, ellipsis: true });
+      const currentHeader = (reportHeaders as Record<string, { title: string; subtitle: string }>)[reportType] || {
+        title: `OFFICIAL ${String(reportType).replace(/_/g, ' ')} REPORT`,
+        subtitle: 'Official Project Audit & Statutory Ledger Reconciliation Record',
+      };
 
-      currentY += 66;
+      doc.rect(36, currentY, contentWidth, 32).fill(navyColor);
+      doc.rect(36, currentY + 30, contentWidth, 2).fill(primaryPurple);
 
-      // 3. EXECUTIVE FINANCIAL BASELINE (Present across all reports for context)
+      doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text(currentHeader.title, 48, currentY + 7);
+      doc.font('Helvetica').fontSize(6.5).fillColor('#CBD5E1').text(currentHeader.subtitle, 48, currentY + 20);
+
+      // Badges on Title Banner
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(accentGold).text(`PERIOD: ${period.toUpperCase()}`, 380, currentY + 7, { align: 'right', width: 167 });
+      doc.font('Helvetica').fontSize(6.5).fillColor('#94A3B8').text(`Ref: JB-${project.projectCode}-${Date.now().toString().slice(-6)}`, 380, currentY + 18, { align: 'right', width: 167 });
+
+      currentY += 40;
+
+      // 3. PROJECT & CLIENT PROFILE CARD
+      doc.rect(36, currentY, contentWidth, 54).fill(lightBg).stroke(tableBorder);
+
+      // Left: Project Info
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('PROJECT SITE PARTICULARS', 46, currentY + 7);
+      doc.font('Helvetica').fontSize(7).fillColor(darkText);
+      doc.text(`Project Code: ${project.projectCode}`, 46, currentY + 18);
+      doc.text(`Project Name: ${project.projectName}`, 46, currentY + 28);
+      doc.text(`Physical Site: ${project.siteAddress}, ${project.city || 'Chennai'}`, 46, currentY + 38, { width: 230, ellipsis: true });
+
+      // Right: Client Info
+      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('CLIENT & CONTRACT DATA', 290, currentY + 7);
+      doc.font('Helvetica').fontSize(7).fillColor(darkText);
+      doc.text(`Client Name: ${project.client?.name || 'Valued Client'}`, 290, currentY + 18);
+      doc.text(`Contact: ${project.client?.phone || 'N/A'}${project.client?.email ? ` | ${project.client.email}` : ''}`, 290, currentY + 28);
+      doc.text(`Billing Address: ${project.client?.billingAddress || project.siteAddress}`, 290, currentY + 38, { width: 250, ellipsis: true });
+
+      currentY += 62;
+
+      // 4. COMMERCIAL TELEMETRY / KPI METRIC CARDS
       if (fin) {
-        doc.rect(36, currentY, contentWidth, 54).stroke(tableBorder);
-        doc.rect(36, currentY, contentWidth, 16).fill(navyColor);
-        doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold').text('PROJECT COMMERCIAL BASELINE & FINANCIAL TELEMETRY', 46, currentY + 4);
+        doc.rect(36, currentY, contentWidth, 48).fill('#FFFFFF').stroke(tableBorder);
 
-        const rowY = currentY + 22;
-        doc.fillColor(mutedText).fontSize(6.5).font('Helvetica');
-
-        // Box 1: Contract Value
-        doc.text('CONTRACT VALUE', 46, rowY);
-        doc.fillColor(darkText).fontSize(8.5).font('Helvetica-Bold').text(
-          userRole === 'ADMIN' && fin.finalAcceptedQuotation ? formatInrCurrency(fin.finalAcceptedQuotation) : 'Confidential',
+        const boxW = contentWidth / 4;
+        // Box 1
+        doc.font('Helvetica').fontSize(6).fillColor(mutedText).text('TOTAL CONTRACT VALUE', 46, currentY + 6);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(navyColor).text(
+          userRole === 'ADMIN' && fin.finalAcceptedQuotation ? formatPdfCurrency(fin.finalAcceptedQuotation) : 'Confidential',
           46,
-          rowY + 9
+          currentY + 16
         );
-        doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(
+        doc.font('Helvetica').fontSize(5.5).fillColor(mutedText).text(
           userRole === 'ADMIN' && fin.finalAcceptedQuotation ? amountToEnglishWords(fin.finalAcceptedQuotation) : 'Protected Commercial Data',
           46,
-          rowY + 21,
-          { width: 110, ellipsis: true }
+          currentY + 28,
+          { width: boxW - 15, ellipsis: true }
         );
+        doc.strokeColor(tableBorder).lineWidth(0.5).moveTo(36 + boxW, currentY).lineTo(36 + boxW, currentY + 48).stroke();
 
-        // Box 2: Approved Cost Budget
-        doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text('APPROVED COST BUDGET', 170, rowY);
-        doc.fillColor(primaryBlue).fontSize(8.5).font('Helvetica-Bold').text(formatInrCurrency(fin.allocatedBudget || 0), 170, rowY + 9);
-        doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(
+        // Box 2
+        doc.font('Helvetica').fontSize(6).fillColor(mutedText).text('APPROVED COST BUDGET', 36 + boxW + 10, currentY + 6);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(primaryPurple).text(formatPdfCurrency(fin.allocatedBudget || 0), 36 + boxW + 10, currentY + 16);
+        doc.font('Helvetica').fontSize(5.5).fillColor(mutedText).text(
           amountToEnglishWords(fin.allocatedBudget || 0),
-          170,
-          rowY + 21,
-          { width: 110, ellipsis: true }
+          36 + boxW + 10,
+          currentY + 28,
+          { width: boxW - 15, ellipsis: true }
+        );
+        doc.strokeColor(tableBorder).lineWidth(0.5).moveTo(36 + 2 * boxW, currentY).lineTo(36 + 2 * boxW, currentY + 48).stroke();
+
+        // Box 3
+        doc.font('Helvetica').fontSize(6).fillColor(mutedText).text('TOTAL VERIFIED EXPENSES', 36 + 2 * boxW + 10, currentY + 6);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#DC2626').text(formatPdfCurrency(fin.actualExpenditure || 0), 36 + 2 * boxW + 10, currentY + 16);
+        doc.font('Helvetica').fontSize(5.5).fillColor(mutedText).text(
+          `${fin.budgetBurnPercent || 0}% Budget Burn Rate`,
+          36 + 2 * boxW + 10,
+          currentY + 28
+        );
+        doc.strokeColor(tableBorder).lineWidth(0.5).moveTo(36 + 3 * boxW, currentY).lineTo(36 + 3 * boxW, currentY + 48).stroke();
+
+        // Box 4
+        doc.font('Helvetica').fontSize(6).fillColor(mutedText).text('NET BUDGET HEADROOM', 36 + 3 * boxW + 10, currentY + 6);
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor('#059669').text(formatPdfCurrency(fin.budgetRemaining || 0), 36 + 3 * boxW + 10, currentY + 16);
+        doc.font('Helvetica').fontSize(5.5).fillColor(mutedText).text(
+          (fin.budgetRemaining ?? 0) >= 0 ? 'Safe Operating Headroom' : 'Budget overrun alert',
+          36 + 3 * boxW + 10,
+          currentY + 28
         );
 
-        // Box 3: Total Verified Outflow
-        doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text('VERIFIED SPEND BURN', 295, rowY);
-        doc.fillColor('#EA580C').fontSize(8.5).font('Helvetica-Bold').text(formatInrCurrency(fin.actualExpenditure || 0), 295, rowY + 9);
-        doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(
-          `${fin.budgetBurnPercent || 0}% of budget spent`,
-          295,
-          rowY + 21
-        );
-
-        // Box 4: Remaining Budget Headroom
-        doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text('REMAINING HEADROOM', 420, rowY);
-        doc.fillColor('#059669').fontSize(8.5).font('Helvetica-Bold').text(formatInrCurrency(fin.budgetRemaining || 0), 420, rowY + 9);
-        doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(
-          (fin.budgetRemaining ?? 0) >= 0 ? 'Operating within limits' : 'Budget overrun alert',
-          420,
-          rowY + 21
-        );
-
-        currentY += 62;
+        currentY += 56;
       }
 
       // Check if space is tight before rendering the main table
@@ -423,7 +484,7 @@ export class ReportService {
           doc.addPage();
           currentY = 40;
           // Running header on continuation pages
-          doc.fillColor(navyColor).fontSize(7).font('Helvetica-Bold').text(`JYOTHI BUILDERS  •  ${reportTitleFormatted} (Cont.)  •  ${project.projectCode}`, 36, 25);
+          doc.fillColor(navyColor).fontSize(7).font('Helvetica-Bold').text(`JYOTHI BUILDERS  •  ${currentHeader.title} (Cont.)  •  Ref: JB-${project.projectCode}`, 36, 25);
           doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(`Site: ${project.siteAddress}`, 350, 25, { align: 'right' });
           drawDivider(35);
         }
@@ -445,12 +506,12 @@ export class ReportService {
         doc.rect(36, currentY, contentWidth, 18).fill(navyColor);
         doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold');
         doc.text('Date', 42, currentY + 5);
-        doc.text('Category', 95, currentY + 5);
-        doc.text('Paid To / Vendor', 165, currentY + 5);
-        doc.text('Description / Work Details', 255, currentY + 5);
-        doc.text('Mode', 380, currentY + 5);
-        doc.text('Status', 430, currentY + 5);
-        doc.text('Amount (₹)', 480, currentY + 5, { width: 73, align: 'right' });
+        doc.text('Category', 90, currentY + 5);
+        doc.text('Paid To / Vendor', 160, currentY + 5);
+        doc.text('Description / Site Details', 255, currentY + 5);
+        doc.text('Mode', 370, currentY + 5);
+        doc.text('Status', 415, currentY + 5);
+        doc.text('Amount (INR)', 465, currentY + 5, { width: 88, align: 'right' });
         currentY += 18;
 
         records.forEach((e: any, idx: number) => {
@@ -460,16 +521,17 @@ export class ReportService {
 
           doc.fillColor(darkText).fontSize(6.5).font('Helvetica');
           doc.text(new Date(e.expenseDate).toLocaleDateString('en-IN'), 42, currentY + 4);
-          doc.text(e.category, 95, currentY + 4);
-          doc.text(e.paidToVendor || 'Site Vendor', 165, currentY + 4, { width: 85, ellipsis: true });
-          doc.text(e.description || '-', 255, currentY + 4, { width: 120, ellipsis: true });
-          doc.text(e.paymentMode || 'CASH', 380, currentY + 4);
-          doc.text(e.status, 430, currentY + 4);
+          doc.text(e.category, 90, currentY + 4, { width: 68, ellipsis: true });
+          doc.text(e.paidToVendor || 'Site Vendor', 160, currentY + 4, { width: 90, ellipsis: true });
+          doc.text(e.description || '-', 255, currentY + 4, { width: 110, ellipsis: true });
+          const modeStr = (e.paymentMode || 'CASH').replace(/_/g, ' ');
+          doc.text(modeStr, 370, currentY + 4, { width: 44, ellipsis: true });
+          doc.text(e.status, 415, currentY + 4, { width: 45, ellipsis: true });
           doc.font('Helvetica-Bold').text(
-            (e.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-            480,
+            formatPdfCurrency(e.amount || 0),
+            465,
             currentY + 4,
-            { width: 73, align: 'right' }
+            { width: 88, align: 'right' }
           );
           currentY += 15;
         });
@@ -483,19 +545,19 @@ export class ReportService {
           46,
           currentY + 6
         );
-        doc.fillColor(primaryBlue).fontSize(9).font('Helvetica-Bold').text(
-          formatInrCurrency(summary.totalAmount ?? 0),
-          420,
+        doc.fillColor(primaryPurple).fontSize(9).font('Helvetica-Bold').text(
+          formatPdfCurrency(summary.totalAmount ?? 0),
+          400,
           currentY + 5,
-          { width: 133, align: 'right' }
+          { width: 153, align: 'right' }
         );
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          amountToEnglishWords(summary.totalAmount ?? 0),
+          'Amount in Words: ' + amountToEnglishWords(summary.totalAmount ?? 0),
           46,
           currentY + 16,
           { width: contentWidth - 20 }
         );
-        currentY += 32;
+        currentY += 34;
 
       } else if (reportType === 'MATERIALS') {
         ensureSpace(40);
@@ -504,10 +566,10 @@ export class ReportService {
         doc.text('Delivery Date', 42, currentY + 5);
         doc.text('Category', 105, currentY + 5);
         doc.text('Material Description', 170, currentY + 5);
-        doc.text('Supplier / Challan No.', 275, currentY + 5);
-        doc.text('Quantity & Unit', 380, currentY + 5);
-        doc.text('Rate (₹)', 445, currentY + 5);
-        doc.text('Cost (₹)', 485, currentY + 5, { width: 68, align: 'right' });
+        doc.text('Supplier / Challan No.', 270, currentY + 5);
+        doc.text('Quantity & Unit', 370, currentY + 5);
+        doc.text('Rate', 435, currentY + 5, { width: 40, align: 'right' });
+        doc.text('Cost (INR)', 480, currentY + 5, { width: 73, align: 'right' });
         currentY += 18;
 
         records.forEach((m: any, idx: number) => {
@@ -517,16 +579,16 @@ export class ReportService {
 
           doc.fillColor(darkText).fontSize(6.5).font('Helvetica');
           doc.text(new Date(m.deliveryDate).toLocaleDateString('en-IN'), 42, currentY + 4);
-          doc.text(m.materialCategory || 'Material', 105, currentY + 4);
-          doc.text(m.materialName, 170, currentY + 4, { width: 100, ellipsis: true });
-          doc.text(`${m.supplierName || 'Supplier'} (${m.billNumber || 'Challan'})`, 275, currentY + 4, { width: 100, ellipsis: true });
-          doc.text(`${m.quantity} ${m.unit}`, 380, currentY + 4);
-          doc.text((m.unitPrice || 0).toLocaleString('en-IN'), 445, currentY + 4);
+          doc.text(m.materialCategory || 'Material', 105, currentY + 4, { width: 62, ellipsis: true });
+          doc.text(m.materialName, 170, currentY + 4, { width: 95, ellipsis: true });
+          doc.text(`${m.supplierName || 'Supplier'} (${m.billNumber || 'Challan'})`, 270, currentY + 4, { width: 95, ellipsis: true });
+          doc.text(`${m.quantity} ${m.unit}`, 370, currentY + 4, { width: 60, ellipsis: true });
+          doc.text(formatPdfCurrency(m.unitPrice || 0).replace('Rs. ', ''), 435, currentY + 4, { width: 40, align: 'right' });
           doc.font('Helvetica-Bold').text(
-            (m.totalCost || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-            485,
+            formatPdfCurrency(m.totalCost || 0),
+            480,
             currentY + 4,
-            { width: 68, align: 'right' }
+            { width: 73, align: 'right' }
           );
           currentY += 15;
         });
@@ -540,19 +602,19 @@ export class ReportService {
           46,
           currentY + 6
         );
-        doc.fillColor(primaryBlue).fontSize(9).font('Helvetica-Bold').text(
-          formatInrCurrency(summary.totalCost ?? 0),
-          420,
+        doc.fillColor(primaryPurple).fontSize(9).font('Helvetica-Bold').text(
+          formatPdfCurrency(summary.totalCost ?? 0),
+          400,
           currentY + 5,
-          { width: 133, align: 'right' }
+          { width: 153, align: 'right' }
         );
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          amountToEnglishWords(summary.totalCost ?? 0),
+          'Amount in Words: ' + amountToEnglishWords(summary.totalCost ?? 0),
           46,
           currentY + 16,
           { width: contentWidth - 20 }
         );
-        currentY += 32;
+        currentY += 34;
 
       } else if (reportType === 'LABOUR') {
         ensureSpace(40);
@@ -560,10 +622,10 @@ export class ReportService {
         doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold');
         doc.text('Work Date', 42, currentY + 5);
         doc.text('Trade / Craft Type', 115, currentY + 5);
-        doc.text('Worker Count', 225, currentY + 5, { width: 65, align: 'center' });
-        doc.text('Shift (Hours)', 295, currentY + 5, { width: 65, align: 'center' });
-        doc.text('Daily Wage Rate', 375, currentY + 5, { width: 80, align: 'right' });
-        doc.text('Total Wages (₹)', 470, currentY + 5, { width: 83, align: 'right' });
+        doc.text('Worker Count', 220, currentY + 5, { width: 65, align: 'center' });
+        doc.text('Shift (Hours)', 290, currentY + 5, { width: 65, align: 'center' });
+        doc.text('Daily Wage Rate', 360, currentY + 5, { width: 85, align: 'right' });
+        doc.text('Total Wages (INR)', 455, currentY + 5, { width: 98, align: 'right' });
         currentY += 18;
 
         records.forEach((l: any, idx: number) => {
@@ -573,15 +635,15 @@ export class ReportService {
 
           doc.fillColor(darkText).fontSize(6.5).font('Helvetica');
           doc.text(new Date(l.workDate).toLocaleDateString('en-IN'), 42, currentY + 4);
-          doc.text(l.tradeType || 'Labour', 115, currentY + 4);
-          doc.text(`${l.workerCount} Workers`, 225, currentY + 4, { width: 65, align: 'center' });
-          doc.text(`${l.totalHours || 8} hrs`, 295, currentY + 4, { width: 65, align: 'center' });
-          doc.text(formatInrCurrency(l.wageRate), 375, currentY + 4, { width: 80, align: 'right' });
+          doc.text(l.tradeType || 'Labour', 115, currentY + 4, { width: 100, ellipsis: true });
+          doc.text(`${l.workerCount} Workers`, 220, currentY + 4, { width: 65, align: 'center' });
+          doc.text(`${l.totalHours || 8} hrs`, 290, currentY + 4, { width: 65, align: 'center' });
+          doc.text(formatPdfCurrency(l.wageRate || 0), 360, currentY + 4, { width: 85, align: 'right' });
           doc.font('Helvetica-Bold').text(
-            (l.totalWage || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-            470,
+            formatPdfCurrency(l.totalWage || 0),
+            455,
             currentY + 4,
-            { width: 83, align: 'right' }
+            { width: 98, align: 'right' }
           );
           currentY += 15;
         });
@@ -595,30 +657,30 @@ export class ReportService {
           46,
           currentY + 6
         );
-        doc.fillColor(primaryBlue).fontSize(9).font('Helvetica-Bold').text(
-          formatInrCurrency(summary.totalWages ?? 0),
-          420,
+        doc.fillColor(primaryPurple).fontSize(9).font('Helvetica-Bold').text(
+          formatPdfCurrency(summary.totalWages ?? 0),
+          400,
           currentY + 5,
-          { width: 133, align: 'right' }
+          { width: 153, align: 'right' }
         );
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          amountToEnglishWords(summary.totalWages ?? 0),
+          'Amount in Words: ' + amountToEnglishWords(summary.totalWages ?? 0),
           46,
           currentY + 16,
           { width: contentWidth - 20 }
         );
-        currentY += 32;
+        currentY += 34;
 
       } else if (reportType === 'CLIENT_PAYMENTS') {
         ensureSpace(40);
         doc.rect(36, currentY, contentWidth, 18).fill(navyColor);
         doc.fillColor('#FFFFFF').fontSize(7.5).font('Helvetica-Bold');
         doc.text('Payment Date', 42, currentY + 5);
-        doc.text('Receipt / Voucher No.', 120, currentY + 5);
-        doc.text('Milestone Description', 215, currentY + 5);
-        doc.text('Mode', 350, currentY + 5);
-        doc.text('Bank / Ref Number', 415, currentY + 5);
-        doc.text('Amount Received (₹)', 480, currentY + 5, { width: 73, align: 'right' });
+        doc.text('Receipt / Voucher No.', 115, currentY + 5);
+        doc.text('Milestone Description', 210, currentY + 5);
+        doc.text('Mode', 345, currentY + 5);
+        doc.text('Bank / Ref Number', 400, currentY + 5);
+        doc.text('Amount Received (INR)', 460, currentY + 5, { width: 93, align: 'right' });
         currentY += 18;
 
         records.forEach((p: any, idx: number) => {
@@ -628,15 +690,15 @@ export class ReportService {
 
           doc.fillColor(darkText).fontSize(6.5).font('Helvetica');
           doc.text(new Date(p.paymentDate).toLocaleDateString('en-IN'), 42, currentY + 4);
-          doc.text(p.receiptNumber || 'VOUCHER', 120, currentY + 4);
-          doc.text(p.milestoneName || 'Milestone Stage', 215, currentY + 4, { width: 130, ellipsis: true });
-          doc.text(p.paymentMode || 'NEFT', 350, currentY + 4);
-          doc.text(p.referenceNumber || 'N/A', 415, currentY + 4, { width: 60, ellipsis: true });
+          doc.text(p.receiptNumber || 'VOUCHER', 115, currentY + 4, { width: 90, ellipsis: true });
+          doc.text(p.milestoneName || 'Milestone Stage', 210, currentY + 4, { width: 130, ellipsis: true });
+          doc.text(p.paymentMode || 'NEFT', 345, currentY + 4, { width: 50, ellipsis: true });
+          doc.text(p.referenceNumber || 'N/A', 400, currentY + 4, { width: 55, ellipsis: true });
           doc.font('Helvetica-Bold').text(
-            (p.amountReceived || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 }),
-            480,
+            formatPdfCurrency(p.amountReceived || 0),
+            460,
             currentY + 4,
-            { width: 73, align: 'right' }
+            { width: 93, align: 'right' }
           );
           currentY += 15;
         });
@@ -647,18 +709,18 @@ export class ReportService {
         doc.rect(36, currentY, contentWidth, 26).fill('#F1F5F9').stroke(tableBorder);
         doc.fillColor(darkText).fontSize(8).font('Helvetica-Bold').text('Total Client Inflow Remitted:', 46, currentY + 6);
         doc.fillColor('#059669').fontSize(9).font('Helvetica-Bold').text(
-          formatInrCurrency(summary.periodCollections ?? 0),
-          420,
+          formatPdfCurrency(summary.periodCollections ?? 0),
+          400,
           currentY + 5,
-          { width: 133, align: 'right' }
+          { width: 153, align: 'right' }
         );
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          amountToEnglishWords(summary.periodCollections ?? 0),
+          'Amount in Words: ' + amountToEnglishWords(summary.periodCollections ?? 0),
           46,
           currentY + 16,
           { width: contentWidth - 20 }
         );
-        currentY += 32;
+        currentY += 34;
 
       } else {
         // FINANCIAL_SUMMARY: Detailed commercial matrix
@@ -684,7 +746,7 @@ export class ReportService {
             value: fin?.allocatedBudget,
             desc: 'Authorized internal spending ceiling for site execution',
             words: amountToEnglishWords(fin?.allocatedBudget || 0),
-            color: primaryBlue,
+            color: primaryPurple,
           },
           {
             label: '3. Actual Verified Site Expenditure',
@@ -743,7 +805,7 @@ export class ReportService {
           doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(r.desc, 44, currentY + 12);
 
           doc.fillColor(r.color).fontSize(8).font('Helvetica-Bold').text(
-            formatInrCurrency(r.value || 0),
+            formatPdfCurrency(r.value || 0),
             390,
             currentY + 4,
             { width: 160, align: 'right' }
@@ -773,7 +835,7 @@ export class ReportService {
 
             doc.fillColor(darkText).fontSize(7).font('Helvetica').text(cat, 46, currentY + 3);
             doc.font('Helvetica-Bold').text(
-              formatInrCurrency(amt),
+              formatPdfCurrency(amt),
               420,
               currentY + 3,
               { width: 130, align: 'right' }
@@ -821,7 +883,7 @@ export class ReportService {
         doc.switchToPage(i);
         drawDivider(792);
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          `JYOTHI BUILDERS  •  Official Certified Project Audit Document  •  ${project.projectCode}`,
+          `JYOTHI BUILDERS ERP • Official Certified Document • Ref: JB-${project.projectCode}`,
           36,
           798
         );

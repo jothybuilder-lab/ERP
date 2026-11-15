@@ -95,11 +95,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         }`}
       >
         {/* Logo mark */}
-        <div className="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-sm flex items-center justify-center flex-shrink-0 ring-1 ring-white/20 shadow-sm">
+        <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm flex items-center justify-center flex-shrink-0 ring-1 ring-white/20 shadow-sm p-1 overflow-hidden">
           <img
-            src="/jothy-builder-logo.png"
-            alt="JB"
-            className="w-6 h-6 object-contain"
+            src="/jothy-builder-mark.png"
+            alt="Jyothi Builders"
+            className="w-full h-full object-contain filter drop-shadow-sm"
             onError={(e) => {
               const t = e.target as HTMLElement;
               t.style.display = 'none';
@@ -112,10 +112,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {!isCollapsed && (
           <div className="flex flex-col leading-tight min-w-0">
-            <span className="text-white font-extrabold text-[13px] tracking-wide truncate">
+            <span className="text-white font-black text-[13px] tracking-wide truncate">
               JYOTHI BUILDERS
             </span>
-            <span className="text-white/50 text-[10px] font-medium tracking-wider uppercase">
+            <span className="text-purple-200/70 text-[10px] font-semibold tracking-wider uppercase">
               Construction ERP
             </span>
           </div>

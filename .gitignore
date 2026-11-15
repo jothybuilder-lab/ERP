@@ -46,3 +46,4 @@ backend/backups/*.sql
 *.db-journal
 *.bak
 *.qa-backup
+.neon

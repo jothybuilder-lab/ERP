@@ -105,11 +105,11 @@ export const LoginPage: React.FC = () => {
         <div>
           <div className="flex items-center justify-between mb-8">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center p-1.5 shadow-xs backdrop-blur-sm">
+              <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center p-1 shadow-sm backdrop-blur-sm overflow-hidden">
                 <img
-                  src="/jothy-builder-logo.png"
+                  src="/jothy-builder-mark.png"
                   alt="Jyothi Builders"
-                  className="w-full h-full object-contain"
+                  className="w-full h-full object-contain filter drop-shadow-sm"
                   onError={(e) => {
                     const target = e.target as HTMLElement;
                     target.style.display = 'none';
