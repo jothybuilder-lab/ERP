@@ -94,6 +94,7 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Modals
   const [isIncreaseBudgetOpen, setIsIncreaseBudgetOpen] = useState(false);
   const [confirmIncreaseOpen, setConfirmIncreaseOpen] = useState(false);
+  const [isUpdatingBudget, setIsUpdatingBudget] = useState(false);
   const [newBudgetVal, setNewBudgetVal] = useState('');
   const [increaseReason, setIncreaseReason] = useState('');
 
@@ -279,34 +280,36 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Handle Budget Increase
   const handleIncreaseBudget = async () => {
     const val = parseFloat(newBudgetVal);
-    if (isNaN(val) || val <= allocatedBudget) {
-      alert('New budget must be greater than current allocated budget.');
+    if (isNaN(val) || val <= 0) {
+      alert('Please enter a valid positive budget amount.');
       return;
     }
-    if (!increaseReason.trim()) {
-      alert('Please specify reason for budget increase.');
-      return;
-    }
+    const cleanReason = increaseReason.trim() || 'Administrative budget revision';
 
+    setIsUpdatingBudget(true);
     try {
       const res = await apiFetch<any>(`/api/projects/${projectId}/budget/increase`, {
         method: 'POST',
         body: JSON.stringify({
           newBudget: val,
-          reason: increaseReason.trim(),
+          reason: cleanReason,
         }),
       });
 
       if (res.success) {
-        showToast('Project allocated budget increased successfully.');
+        showToast('Project allocated budget updated successfully.');
         setIsIncreaseBudgetOpen(false);
         setConfirmIncreaseOpen(false);
         setNewBudgetVal('');
         setIncreaseReason('');
-        loadProjectData();
+        await loadProjectData();
+      } else {
+        alert(res.message || res.error || 'Failed to update budget.');
       }
     } catch (err: any) {
       alert(err.message || 'Failed to update budget.');
+    } finally {
+      setIsUpdatingBudget(false);
     }
   };
 
@@ -1854,12 +1857,9 @@ export const ProjectWorkspacePage: React.FC = () => {
                   variant="primary"
                   size="sm"
                   onClick={() => {
-                    if (!newBudgetVal || parseFloat(newBudgetVal) <= allocatedBudget) {
-                      alert('Please enter a valid increased budget.');
-                      return;
-                    }
-                    if (!increaseReason.trim()) {
-                      alert('Reason is required.');
+                    const val = parseFloat(newBudgetVal);
+                    if (isNaN(val) || val <= 0) {
+                      alert('Please enter a valid budget amount.');
                       return;
                     }
                     setConfirmIncreaseOpen(true);
@@ -1875,10 +1875,11 @@ export const ProjectWorkspacePage: React.FC = () => {
           {/* Confirmation Dialog for Budget Revision */}
           <ConfirmationDialog
             isOpen={confirmIncreaseOpen}
-            onClose={() => setConfirmIncreaseOpen(false)}
+            onClose={() => !isUpdatingBudget && setConfirmIncreaseOpen(false)}
             onConfirm={handleIncreaseBudget}
+            isLoading={isUpdatingBudget}
             title="Confirm Project Budget Modification"
-            message={`Are you sure you want to increase the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
+            message={`Are you sure you want to modify the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
               allocatedBudget
             )} to ${formatIndianCurrency(parseFloat(newBudgetVal || '0'))}? This action will be permanently recorded in the administrative audit history.`}
             confirmText="Yes, Modify Budget"

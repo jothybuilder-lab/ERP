@@ -28,6 +28,14 @@ const createProjectSchema = z.object({
   quotationAmount: z.number().nonnegative().optional(),
   approvedAllocatedBudget: z.number().nonnegative().optional(),
   allocatedBudget: z.number().nonnegative().optional(),
+  financials: z
+    .object({
+      finalAcceptedQuotationAmount: z.number().nonnegative().optional(),
+      quotationAmount: z.number().nonnegative().optional(),
+      approvedAllocatedBudget: z.number().nonnegative().optional(),
+      allocatedBudget: z.number().nonnegative().optional(),
+    })
+    .optional(),
   allocatedMaterialsBudget: z.number().nonnegative().optional(),
   allocatedLabourBudget: z.number().nonnegative().optional(),
   allocatedEquipmentBudget: z.number().nonnegative().optional(),
@@ -36,8 +44,12 @@ const createProjectSchema = z.object({
 });
 
 const increaseBudgetSchema = z.object({
-  newBudget: z.number().positive(),
-  reason: z.string().min(5, 'A clear business or operational reason is required to increase the budget.'),
+  newBudget: z.number().positive('Budget must be a positive number'),
+  reason: z
+    .string()
+    .optional()
+    .default('Administrative budget revision')
+    .transform((r) => (r && r.trim().length >= 3 ? r.trim() : 'Administrative budget revision')),
 });
 
 const createWorkPackageSchema = z.object({
@@ -370,8 +382,20 @@ export class ProjectController {
       }
 
       const data = validation.data;
-      const quotationVal = Number(data.finalAcceptedQuotationAmount ?? data.quotationAmount ?? 0);
-      const budgetVal = Number(data.approvedAllocatedBudget ?? data.allocatedBudget ?? 0);
+      const quotationVal = Number(
+        data.finalAcceptedQuotationAmount ??
+          data.quotationAmount ??
+          data.financials?.finalAcceptedQuotationAmount ??
+          data.financials?.quotationAmount ??
+          0
+      );
+      const budgetVal = Number(
+        data.approvedAllocatedBudget ??
+          data.allocatedBudget ??
+          data.financials?.approvedAllocatedBudget ??
+          data.financials?.allocatedBudget ??
+          0
+      );
 
       const clientObj = data.client;
       const clientBilling = clientObj.billingAddress || data.siteAddress || 'Chennai';
@@ -665,22 +689,23 @@ export class ProjectController {
 
       const { newBudget, reason } = validation.data;
 
-      const budget = await prisma.budget.findUnique({
+      let budget = await prisma.budget.findUnique({
         where: { projectId },
       });
 
       if (!budget) {
-        res.status(404).json({ success: false, error: 'Budget record not found for project.' });
-        return;
-      }
-
-      if (newBudget <= budget.totalAllocatedBudget) {
-        res.status(400).json({
-          success: false,
-          error: 'BadRequest',
-          message: `New budget (₹${newBudget}) must be greater than current allocated budget (₹${budget.totalAllocatedBudget}).`,
+        budget = await prisma.budget.create({
+          data: {
+            projectId,
+            totalAllocatedBudget: 0,
+            allocatedMaterialsBudget: 0,
+            allocatedLabourBudget: 0,
+            allocatedEquipmentBudget: 0,
+            allocatedSubcontractBudget: 0,
+            allocatedOverheadBudget: 0,
+            targetProfitMargin: 0,
+          },
         });
-        return;
       }
 
       const previousBudget = budget.totalAllocatedBudget;
@@ -710,13 +735,13 @@ export class ProjectController {
       ]);
 
       await AuditService.record({
-        action: 'BUDGET_INCREASE',
+        action: increaseAmount >= 0 ? 'BUDGET_INCREASE' : 'BUDGET_REVISION',
         entityType: 'BUDGET',
         entityId: budget.id,
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Budget increased from ₹${previousBudget} to ₹${newBudget} (+₹${increaseAmount}). Reason: "${reason}".`,
+        details: `Budget modified from ₹${previousBudget} to ₹${newBudget} (${increaseAmount >= 0 ? '+' : ''}₹${increaseAmount}). Reason: "${reason}".`,
         previousValues: { totalAllocatedBudget: previousBudget },
         newValues: { totalAllocatedBudget: newBudget },
         reason,
@@ -724,7 +749,7 @@ export class ProjectController {
 
       res.status(200).json({
         success: true,
-        message: `Allocated budget successfully increased by ₹${increaseAmount.toLocaleString('en-IN')}.`,
+        message: `Allocated budget successfully updated to ₹${newBudget.toLocaleString('en-IN')}.`,
         data: {
           budget: updatedBudget,
           revision,

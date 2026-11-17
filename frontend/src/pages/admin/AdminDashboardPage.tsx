@@ -176,9 +176,15 @@ export const AdminDashboardPage: React.FC = () => {
           phone: clientPhone.trim(),
           billingAddress: clientAddress.trim() || siteAddress.trim(),
         },
+        quotationAmount: qVal,
+        finalAcceptedQuotationAmount: qVal,
+        allocatedBudget: bVal,
+        approvedAllocatedBudget: bVal,
         financials: {
           finalAcceptedQuotationAmount: qVal,
+          quotationAmount: qVal,
           allocatedBudget: bVal,
+          approvedAllocatedBudget: bVal,
         },
       };
 

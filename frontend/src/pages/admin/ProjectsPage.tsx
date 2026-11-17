@@ -322,23 +322,42 @@ export const ProjectsPage: React.FC = () => {
     }
   };
 
-  const handleApplyBudgetIncrease = () => {
+  const handleApplyBudgetIncrease = async () => {
     if (!selectedProject) return;
     const nBudget = Number(newBudgetVal);
     const prev = selectedProject.allocatedBudget;
     const diff = nBudget - prev;
+    const cleanReason = increaseReason.trim() || 'Administrative budget revision';
+
+    try {
+      const res = await apiFetch<any>(`/api/projects/${selectedProject.id}/budget/increase`, {
+        method: 'POST',
+        body: JSON.stringify({
+          newBudget: nBudget,
+          reason: cleanReason,
+        }),
+      });
+
+      if (res.success) {
+        loadProjects();
+      } else {
+        alert(res.message || 'Failed to update budget.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to update budget.');
+    }
 
     const revision: BudgetRevisionUI = {
       id: `rev-${Date.now()}`,
       previousBudget: prev,
       newBudget: nBudget,
       increaseAmount: diff,
-      reason: increaseReason,
+      reason: cleanReason,
       changedBy: 'Managing Director (Admin)',
       date: new Date().toISOString().split('T')[0],
     };
 
-    // Update project budget
+    // Update local project budget state
     const updated = projects.map((p) =>
       p.id === selectedProject.id ? { ...p, allocatedBudget: nBudget } : p
     );
