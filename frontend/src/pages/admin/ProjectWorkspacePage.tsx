@@ -98,6 +98,11 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [newBudgetVal, setNewBudgetVal] = useState('');
   const [increaseReason, setIncreaseReason] = useState('');
 
+  // Quotation modification modal
+  const [isEditQuotationOpen, setIsEditQuotationOpen] = useState(false);
+  const [newQuotationVal, setNewQuotationVal] = useState('');
+  const [isUpdatingQuotation, setIsUpdatingQuotation] = useState(false);
+
   // Expense modal
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
   const [expFrequency, setExpFrequency] = useState<'DAILY' | 'WEEKLY'>('DAILY');
@@ -310,6 +315,36 @@ export const ProjectWorkspacePage: React.FC = () => {
       alert(err.message || 'Failed to update budget.');
     } finally {
       setIsUpdatingBudget(false);
+    }
+  };
+
+  // Handle Quotation / Contract Amount Modification
+  const handleUpdateQuotation = async () => {
+    const val = parseFloat(newQuotationVal);
+    if (isNaN(val) || val < 0) {
+      alert('Please enter a valid quotation amount.');
+      return;
+    }
+
+    setIsUpdatingQuotation(true);
+    try {
+      const res = await apiFetch<any>(`/api/projects/${projectId}/contract-amount`, {
+        method: 'PATCH',
+        body: JSON.stringify({ contractAmount: val }),
+      });
+
+      if (res.success) {
+        showToast('Final accepted quotation updated successfully.');
+        setIsEditQuotationOpen(false);
+        setNewQuotationVal('');
+        await loadProjectData();
+      } else {
+        alert(res.message || 'Failed to update quotation.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to update quotation.');
+    } finally {
+      setIsUpdatingQuotation(false);
     }
   };
 
@@ -651,7 +686,21 @@ export const ProjectWorkspacePage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsIncreaseBudgetOpen(true)}
+              onClick={() => {
+                setNewQuotationVal(quotationAmount ? String(quotationAmount) : '');
+                setIsEditQuotationOpen(true);
+              }}
+              className="border-blue-200 hover:bg-blue-50 text-[#184E9C] font-bold"
+            >
+              <FileText className="w-4 h-4 mr-1.5 text-[#184E9C]" /> Modify Quotation
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setNewBudgetVal(allocatedBudget ? String(allocatedBudget) : '');
+                setIsIncreaseBudgetOpen(true);
+              }}
               className="border-indigo-200 hover:bg-indigo-50 text-indigo-900 font-bold"
             >
               <Coins className="w-4 h-4 mr-1.5 text-indigo-600" /> Modify Budget
@@ -1885,6 +1934,53 @@ export const ProjectWorkspacePage: React.FC = () => {
             confirmText="Yes, Modify Budget"
             variant="warning"
           />
+
+          {/* Modify Quotation Modal */}
+          <Modal
+            isOpen={isEditQuotationOpen}
+            onClose={() => setIsEditQuotationOpen(false)}
+            title="Modify Final Accepted Quotation (Contract Value)"
+            maxWidth="sm"
+          >
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl space-y-1">
+                <span className="font-bold text-[#184E9C] block">Current Quotation / Contract Value:</span>
+                <div className="flex justify-between text-blue-900">
+                  <span>Agreed Client Billing:</span>
+                  <strong className="font-mono">{formatIndianCurrency(quotationAmount)}</strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  New Final Accepted Quotation (₹) *
+                </label>
+                <Input
+                  type="number"
+                  showWords={true}
+                  placeholder={`e.g. ${quotationAmount || 5000000}`}
+                  value={newQuotationVal}
+                  onChange={(e) => setNewQuotationVal(e.target.value)}
+                  className="font-mono font-bold"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button variant="outline" size="sm" onClick={() => setIsEditQuotationOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={isUpdatingQuotation}
+                  onClick={handleUpdateQuotation}
+                  className="bg-[#184E9C] hover:bg-[#133e7c]"
+                >
+                  Save New Quotation
+                </Button>
+              </div>
+            </div>
+          </Modal>
         </>
       )}
 
