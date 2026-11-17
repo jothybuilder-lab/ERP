@@ -5,7 +5,6 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     env: {
-      DATABASE_URL: 'file:./test.db',
       NODE_ENV: 'test',
     },
     testTimeout: 20000,

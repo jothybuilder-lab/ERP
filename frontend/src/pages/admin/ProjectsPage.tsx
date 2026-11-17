@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/apiClient';
 import { Project } from '../../types';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
@@ -62,6 +63,7 @@ interface SiteEngineer {
 
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [filter, setFilter] = useState<string>('ALL');
@@ -394,28 +396,32 @@ export const ProjectsPage: React.FC = () => {
           <CardHeader
             action={
               <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                <select
-                  value={project.status === 'COMPLETED' ? 'Completed' : project.status === 'IN_PROGRESS' ? 'Ongoing' : 'Not Started'}
-                  onChange={async (e) => {
-                    const newStatus = e.target.value;
-                    await apiFetch(`/api/projects/${project.id}/status`, {
-                      method: 'PATCH',
-                      body: JSON.stringify({ status: newStatus }),
-                    });
-                    loadProjects();
-                  }}
-                  className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 border transition-all cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#184E9C]/20 ${
-                    project.status === 'COMPLETED'
-                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                      : project.status === 'IN_PROGRESS'
-                      ? 'bg-blue-50 text-[#184E9C] border-blue-200'
-                      : 'bg-amber-50 text-amber-700 border-amber-200'
-                  }`}
-                >
-                  <option value="Not Started">Planned</option>
-                  <option value="Ongoing">Ongoing</option>
-                  <option value="Completed">Completed</option>
-                </select>
+                {isAdmin ? (
+                  <select
+                    value={project.status === 'COMPLETED' ? 'Completed' : project.status === 'IN_PROGRESS' ? 'Ongoing' : 'Not Started'}
+                    onChange={async (e) => {
+                      const newStatus = e.target.value;
+                      await apiFetch(`/api/projects/${project.id}/status`, {
+                        method: 'PATCH',
+                        body: JSON.stringify({ status: newStatus }),
+                      });
+                      loadProjects();
+                    }}
+                    className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 border transition-all cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#184E9C]/20 ${
+                      project.status === 'COMPLETED'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : project.status === 'IN_PROGRESS'
+                        ? 'bg-blue-50 text-[#184E9C] border-blue-200'
+                        : 'bg-amber-50 text-amber-700 border-amber-200'
+                    }`}
+                  >
+                    <option value="Not Started">Planned</option>
+                    <option value="Ongoing">Ongoing</option>
+                    <option value="Completed">Completed</option>
+                  </select>
+                ) : (
+                  <StatusBadge status={project.status === 'COMPLETED' ? 'COMPLETED' : project.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'PLANNED'} />
+                )}
               </div>
             }
           >
@@ -463,28 +469,32 @@ export const ProjectsPage: React.FC = () => {
 
             {/* Financial Baseline: Quotation & Budget with English Words */}
             <div className="space-y-2 pt-1 border-t border-slate-100">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Contract Value:</span>
-                <span className="font-extrabold text-slate-900">
-                  {formatInrCurrency(project.acceptedQuotationAmount)}
-                </span>
-              </div>
+              {isAdmin && (
+                <>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-medium">Contract Value:</span>
+                    <span className="font-extrabold text-slate-900">
+                      {formatInrCurrency(project.acceptedQuotationAmount)}
+                    </span>
+                  </div>
 
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-500 font-medium">Projected Margin:</span>
-                <span className="font-extrabold text-emerald-700">
-                  {formatInrCurrency(estimatedProfit)}
-                </span>
-              </div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-medium">Projected Margin:</span>
+                    <span className="font-extrabold text-emerald-700">
+                      {formatInrCurrency(estimatedProfit)}
+                    </span>
+                  </div>
+                </>
+              )}
 
               <BudgetProgressBar
                 allocated={project.allocatedBudget}
                 spent={project.spentBudget}
-                label="Approved Cost Budget"
+                label={isAdmin ? "Approved Cost Budget" : "Site Spending vs Budget"}
               />
 
               {/* English Version of Budget Amount */}
-              {project.allocatedBudget > 0 && (
+              {isAdmin && project.allocatedBudget > 0 && (
                 <p className="text-[10px] text-slate-500 font-medium italic truncate">
                   Budget: {amountToEnglishWords(project.allocatedBudget)}
                 </p>
@@ -555,14 +565,16 @@ export const ProjectsPage: React.FC = () => {
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          leftIcon={<Plus className="w-4 h-4" />}
-          onClick={openCreateModal}
-          className="shadow-md shadow-blue-900/20"
-        >
-          New Project
-        </Button>
+        {isAdmin && (
+          <Button
+            variant="primary"
+            leftIcon={<Plus className="w-4 h-4" />}
+            onClick={openCreateModal}
+            className="shadow-md shadow-blue-900/20"
+          >
+            New Project
+          </Button>
+        )}
       </div>
 
       {/* Filter Tabs & Financial Year Tabs */}
@@ -756,23 +768,27 @@ export const ProjectsPage: React.FC = () => {
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<TrendingUp className="w-3.5 h-3.5" />}
-                  onClick={() => setIsIncreaseBudgetOpen(true)}
-                >
-                  Increase Cost Budget
-                </Button>
+                {isAdmin && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<TrendingUp className="w-3.5 h-3.5" />}
+                    onClick={() => setIsIncreaseBudgetOpen(true)}
+                  >
+                    Increase Cost Budget
+                  </Button>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                <div className="p-3 bg-slate-50 rounded-xl">
-                  <p className="text-[11px] text-slate-500 font-medium">Contract Value</p>
-                  <p className="font-bold text-sm text-slate-900">
-                    {formatInrCurrency(selectedProject.acceptedQuotationAmount)}
-                  </p>
-                </div>
+              <div className={`grid ${isAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3 text-center`}>
+                {isAdmin && (
+                  <div className="p-3 bg-slate-50 rounded-xl">
+                    <p className="text-[11px] text-slate-500 font-medium">Contract Value</p>
+                    <p className="font-bold text-sm text-slate-900">
+                      {formatInrCurrency(selectedProject.acceptedQuotationAmount)}
+                    </p>
+                  </div>
+                )}
                 <div className="p-3 bg-blue-50 rounded-xl">
                   <p className="text-[11px] text-[#184E9C] font-semibold">Cost Budget</p>
                   <p className="font-bold text-sm text-[#184E9C]">
@@ -785,12 +801,14 @@ export const ProjectsPage: React.FC = () => {
                     {formatInrCurrency(selectedProject.spentBudget)}
                   </p>
                 </div>
-                <div className="p-3 bg-emerald-50 rounded-xl">
-                  <p className="text-[11px] text-emerald-800 font-semibold">Projected Profit</p>
-                  <p className="font-bold text-sm text-emerald-800">
-                    {formatInrCurrency(selectedProject.acceptedQuotationAmount - selectedProject.allocatedBudget)}
-                  </p>
-                </div>
+                {isAdmin && (
+                  <div className="p-3 bg-emerald-50 rounded-xl">
+                    <p className="text-[11px] text-emerald-800 font-semibold">Projected Profit</p>
+                    <p className="font-bold text-sm text-emerald-800">
+                      {formatInrCurrency(selectedProject.acceptedQuotationAmount - selectedProject.allocatedBudget)}
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* English Words in Detailed Modal */}
@@ -801,12 +819,14 @@ export const ProjectsPage: React.FC = () => {
                     {amountToEnglishWords(selectedProject.allocatedBudget)}
                   </span>
                 </p>
-                <p className="text-slate-600 font-medium">
-                  <strong className="text-slate-800">Contract Quotation in Words:</strong>{' '}
-                  <span className="text-slate-800 font-semibold">
-                    {amountToEnglishWords(selectedProject.acceptedQuotationAmount)}
-                  </span>
-                </p>
+                {isAdmin && (
+                  <p className="text-slate-600 font-medium">
+                    <strong className="text-slate-800">Contract Quotation in Words:</strong>{' '}
+                    <span className="text-slate-800 font-semibold">
+                      {amountToEnglishWords(selectedProject.acceptedQuotationAmount)}
+                    </span>
+                  </p>
+                )}
               </div>
 
               <BudgetProgressBar
@@ -816,7 +836,7 @@ export const ProjectsPage: React.FC = () => {
             </div>
 
             {/* Budget Revision History Log */}
-            {budgetRevisions[selectedProject.id]?.length > 0 && (
+            {isAdmin && budgetRevisions[selectedProject.id]?.length > 0 && (
               <div className="space-y-2">
                 <h4 className="font-bold text-xs text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                   <History className="w-3.5 h-3.5 text-slate-500" />
@@ -851,14 +871,16 @@ export const ProjectsPage: React.FC = () => {
                     Scoped sub-projects with standalone budgets, expenses, and status.
                   </p>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={<Plus className="w-3.5 h-3.5" />}
-                  onClick={() => setIsWorkPackageModalOpen(true)}
-                >
-                  Create Work Package
-                </Button>
+                {isAdmin && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={<Plus className="w-3.5 h-3.5" />}
+                    onClick={() => setIsWorkPackageModalOpen(true)}
+                  >
+                    Create Work Package
+                  </Button>
+                )}
               </div>
 
               {(workPackages[selectedProject.id] || []).length === 0 ? (

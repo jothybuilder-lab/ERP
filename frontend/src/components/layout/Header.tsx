@@ -66,6 +66,7 @@ export const Header: React.FC<HeaderProps> = ({
     let isMounted = true;
     const fetchAlerts = async () => {
       try {
+        if (!isAdmin) return;
         const token = localStorage.getItem('jb_token');
         if (!token) return;
         const res = await fetch('/api/dashboard/overview', {

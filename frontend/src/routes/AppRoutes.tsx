@@ -1,74 +1,102 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AppLayout } from '../components/layout/AppLayout';
-import { LoginPage } from '../pages/LoginPage';
-import { AdminDashboardPage } from '../pages/admin/AdminDashboardPage';
-import { FinancialOverviewPage } from '../pages/admin/FinancialOverviewPage';
-import { ProjectsPage } from '../pages/admin/ProjectsPage';
-import { ProjectWorkspacePage } from '../pages/admin/ProjectWorkspacePage';
-import { ExpenseApprovalsPage } from '../pages/admin/ExpenseApprovalsPage';
-import { QuotationGeneratorPage } from '../pages/admin/QuotationGeneratorPage';
-import { ReportsPage } from '../pages/admin/ReportsPage';
-import { DailyUpdatesPage } from '../pages/admin/DailyUpdatesPage';
-import { NotificationsPage } from '../pages/admin/NotificationsPage';
-import { SiteEngineersPage } from '../pages/admin/SiteEngineersPage';
-import { SiteEngineerDashboardPage } from '../pages/siteEngineer/SiteEngineerDashboardPage';
-import { DailyExpenseEntryPage } from '../pages/siteEngineer/DailyExpenseEntryPage';
-import { MaterialDeliveryPage } from '../pages/siteEngineer/MaterialDeliveryPage';
-import { LabourLogPage } from '../pages/siteEngineer/LabourLogPage';
-import { DailyProjectUpdatePage } from '../pages/siteEngineer/DailyProjectUpdatePage';
-import { UIComponentShowcasePage } from '../pages/UIComponentShowcasePage';
+import { LoadingSpinner } from '../components/common/LoadingSpinner';
+
+const PageLoader: React.FC = () => (
+  <div className="flex items-center justify-center min-h-[50vh]">
+    <LoadingSpinner size="lg" label="Loading module..." />
+  </div>
+);
+
+// Route-based Code Splitting (Lazy Loading) for Ultra-Fast Initial Loads
+const LoginPage = lazy(() => import('../pages/LoginPage').then((m) => ({ default: m.LoginPage })));
+const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
+const FinancialOverviewPage = lazy(() => import('../pages/admin/FinancialOverviewPage').then((m) => ({ default: m.FinancialOverviewPage })));
+const ProjectsPage = lazy(() => import('../pages/admin/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
+const ProjectWorkspacePage = lazy(() => import('../pages/admin/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
+const ExpenseApprovalsPage = lazy(() => import('../pages/admin/ExpenseApprovalsPage').then((m) => ({ default: m.ExpenseApprovalsPage })));
+const QuotationGeneratorPage = lazy(() => import('../pages/admin/QuotationGeneratorPage').then((m) => ({ default: m.QuotationGeneratorPage })));
+const ReportsPage = lazy(() => import('../pages/admin/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const DailyUpdatesPage = lazy(() => import('../pages/admin/DailyUpdatesPage').then((m) => ({ default: m.DailyUpdatesPage })));
+const NotificationsPage = lazy(() => import('../pages/admin/NotificationsPage').then((m) => ({ default: m.NotificationsPage })));
+const SiteEngineersPage = lazy(() => import('../pages/admin/SiteEngineersPage').then((m) => ({ default: m.SiteEngineersPage })));
+const SiteEngineerDashboardPage = lazy(() => import('../pages/siteEngineer/SiteEngineerDashboardPage').then((m) => ({ default: m.SiteEngineerDashboardPage })));
+const DailyExpenseEntryPage = lazy(() => import('../pages/siteEngineer/DailyExpenseEntryPage').then((m) => ({ default: m.DailyExpenseEntryPage })));
+const MaterialDeliveryPage = lazy(() => import('../pages/siteEngineer/MaterialDeliveryPage').then((m) => ({ default: m.MaterialDeliveryPage })));
+const LabourLogPage = lazy(() => import('../pages/siteEngineer/LabourLogPage').then((m) => ({ default: m.LabourLogPage })));
+const DailyProjectUpdatePage = lazy(() => import('../pages/siteEngineer/DailyProjectUpdatePage').then((m) => ({ default: m.DailyProjectUpdatePage })));
+const UIComponentShowcasePage = lazy(() => import('../pages/UIComponentShowcasePage').then((m) => ({ default: m.UIComponentShowcasePage })));
 
 export const AppRoutes: React.FC = () => {
   const { isAuthenticated, isAdmin } = useAuth();
 
   if (!isAuthenticated) {
     return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<Navigate to="/login" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
   return (
-    <Routes>
-      <Route element={<AppLayout />}>
-        {/* Dynamic Home Route based on Role */}
-        <Route
-          path="/"
-          element={isAdmin ? <AdminDashboardPage /> : <SiteEngineerDashboardPage />}
-        />
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          {/* Dynamic Home Route based on Role */}
+          <Route
+            path="/"
+            element={isAdmin ? <AdminDashboardPage /> : <SiteEngineerDashboardPage />}
+          />
 
-        {/* Individual Project Workspace - Isolated by Project ID */}
-        <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
+          {/* Individual Project Workspace - Isolated by Project ID */}
+          <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
 
-        {/* Admin Navigation Routes */}
-        <Route path="/projects" element={<ProjectsPage />} />
-        <Route path="/financial-overview" element={<FinancialOverviewPage />} />
-        <Route path="/expenses" element={<ExpenseApprovalsPage />} />
-        <Route path="/labour-log" element={<LabourLogPage />} />
-        <Route path="/materials" element={<MaterialDeliveryPage />} />
-        <Route path="/quotations" element={<QuotationGeneratorPage />} />
-        <Route path="/daily-updates" element={<DailyUpdatesPage />} />
-        <Route path="/engineer-updates" element={<DailyUpdatesPage />} />
-        <Route path="/notifications" element={<NotificationsPage />} />
-        <Route path="/engineers" element={<SiteEngineersPage />} />
-        <Route path="/reports" element={<ReportsPage />} />
+          {/* Admin Navigation Routes - Protected from unauthorized Site Engineer access */}
+          <Route path="/projects" element={<ProjectsPage />} />
+          <Route
+            path="/financial-overview"
+            element={isAdmin ? <FinancialOverviewPage /> : <Navigate to="/" replace />}
+          />
+          <Route
+            path="/expenses"
+            element={isAdmin ? <ExpenseApprovalsPage /> : <Navigate to="/submit-expense" replace />}
+          />
+          <Route path="/labour-log" element={<LabourLogPage />} />
+          <Route path="/materials" element={<MaterialDeliveryPage />} />
+          <Route
+            path="/quotations"
+            element={isAdmin ? <QuotationGeneratorPage /> : <Navigate to="/" replace />}
+          />
+          <Route path="/daily-updates" element={<DailyUpdatesPage />} />
+          <Route path="/engineer-updates" element={<DailyUpdatesPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route
+            path="/engineers"
+            element={isAdmin ? <SiteEngineersPage /> : <Navigate to="/" replace />}
+          />
+          <Route
+            path="/reports"
+            element={isAdmin ? <ReportsPage /> : <Navigate to="/" replace />}
+          />
 
-        {/* Site Engineer Routes */}
-        <Route path="/submit-expense" element={<DailyExpenseEntryPage />} />
-        <Route path="/materials-delivered" element={<MaterialDeliveryPage />} />
-        <Route path="/progress-updates" element={<DailyProjectUpdatePage />} />
-        <Route path="/my-submissions" element={<ExpenseApprovalsPage />} />
+          {/* Site Engineer Routes */}
+          <Route path="/submit-expense" element={<DailyExpenseEntryPage />} />
+          <Route path="/materials-delivered" element={<MaterialDeliveryPage />} />
+          <Route path="/progress-updates" element={<DailyProjectUpdatePage />} />
+          <Route path="/my-submissions" element={<ExpenseApprovalsPage />} />
 
-        {/* Interactive UI Showcase */}
-        <Route path="/showcase" element={<UIComponentShowcasePage />} />
+          {/* Interactive UI Showcase */}
+          <Route path="/showcase" element={<UIComponentShowcasePage />} />
 
-        {/* Fallback */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Route>
-    </Routes>
+          {/* Fallback */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 };

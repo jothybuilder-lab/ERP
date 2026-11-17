@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/apiClient';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { amountToEnglishWords } from '../../utils/numberToWords';
@@ -66,11 +67,19 @@ export type WorkspaceTab =
 export const ProjectWorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('financial');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(isAdmin ? 'financial' : 'expenses');
   const [project, setProject] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // If non-admin accesses an admin-only tab, redirect to field expenses
+  useEffect(() => {
+    if (!isAdmin && ['financial', 'payments', 'quotations', 'reports'].includes(activeTab)) {
+      setActiveTab('expenses');
+    }
+  }, [isAdmin, activeTab]);
 
   // Tab Data States
   const [expenses, setExpenses] = useState<any[]>([]);
@@ -182,6 +191,9 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Load tab-specific records
   const loadTabData = async () => {
     if (!projectId) return;
+    if (!isAdmin && ['financial', 'payments', 'quotations', 'reports'].includes(activeTab)) {
+      return;
+    }
     try {
       if (activeTab === 'expenses') {
         const res = await apiFetch<any>(`/api/expenses?projectId=${projectId}`);
@@ -631,16 +643,18 @@ export const ProjectWorkspacePage: React.FC = () => {
         </div>
 
         {/* Header Actions */}
-        <div className="flex items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsIncreaseBudgetOpen(true)}
-            className="border-indigo-200 hover:bg-indigo-50 text-indigo-900 font-bold"
-          >
-            <Coins className="w-4 h-4 mr-1.5 text-indigo-600" /> Modify Budget
-          </Button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsIncreaseBudgetOpen(true)}
+              className="border-indigo-200 hover:bg-indigo-50 text-indigo-900 font-bold"
+            >
+              <Coins className="w-4 h-4 mr-1.5 text-indigo-600" /> Modify Budget
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Critical Budget / Funding Gap Alerts */}
@@ -660,7 +674,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         </div>
       )}
 
-      {hasFundingGap && fundingGap > 0 && (
+      {isAdmin && hasFundingGap && fundingGap > 0 && (
         <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-3.5 text-amber-950">
           <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
@@ -687,7 +701,14 @@ export const ProjectWorkspacePage: React.FC = () => {
           { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
           { key: 'reports', label: 'Reports & Exports', icon: FileBarChart },
           { key: 'work-packages', label: 'Additional Work Packages', icon: Layers },
-        ].map((tab) => {
+        ]
+          .filter((tab) => {
+            if (!isAdmin) {
+              return !['financial', 'payments', 'quotations', 'reports'].includes(tab.key);
+            }
+            return true;
+          })
+          .map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
           return (
@@ -709,10 +730,10 @@ export const ProjectWorkspacePage: React.FC = () => {
 
       {/* 
         ========================================================================
-        TAB 1: FINANCIAL OVERVIEW
+        TAB 1: FINANCIAL OVERVIEW (Strictly Admin)
         ========================================================================
       */}
-      {activeTab === 'financial' && (
+      {isAdmin && activeTab === 'financial' && (
         <div className="space-y-6">
           {/* Key Metric Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1020,38 +1041,44 @@ export const ProjectWorkspacePage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {exp.status === 'PENDING' && (
-                              <>
+                          {isAdmin ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              {exp.status === 'PENDING' && (
+                                <>
+                                  <button
+                                    onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
+                                    className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {exp.status === 'APPROVED' && (
                                 <button
-                                  onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
-                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
+                                  onClick={() => {
+                                    setEditingExpense(exp);
+                                    setEditExpAmount(exp.amount.toString());
+                                    setEditExpDesc(exp.description);
+                                    setEditExpReason('');
+                                  }}
+                                  className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
+                                  title="Admin Edit Approved Entry"
                                 >
-                                  Approve
+                                  <Edit className="w-3 h-3" /> Edit
                                 </button>
-                                <button
-                                  onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
-                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
-                                >
-                                  Reject
-                                </button>
-                              </>
-                            )}
-                            {exp.status === 'APPROVED' && (
-                              <button
-                                onClick={() => {
-                                  setEditingExpense(exp);
-                                  setEditExpAmount(exp.amount.toString());
-                                  setEditExpDesc(exp.description);
-                                  setEditExpReason('');
-                                }}
-                                className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
-                                title="Admin Edit Approved Entry"
-                              >
-                                <Edit className="w-3 h-3" /> Edit
-                              </button>
-                            )}
-                          </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 font-medium italic">
+                              {exp.status === 'PENDING' ? 'Awaiting Review' : 'Verified'}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -1203,21 +1230,27 @@ export const ProjectWorkspacePage: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {mat.verificationStatus === 'PENDING' && (
-                              <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
-                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
-                                >
-                                  Verify
-                                </button>
-                                <button
-                                  onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
-                                  className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
-                                >
-                                  Reject
-                                </button>
-                              </div>
+                            {isAdmin ? (
+                              mat.verificationStatus === 'PENDING' && (
+                                <div className="flex items-center justify-end gap-1.5">
+                                  <button
+                                    onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
+                                  >
+                                    Verify
+                                  </button>
+                                  <button
+                                    onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
+                                    className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              )
+                            ) : (
+                              <span className="text-[10px] text-slate-400 font-medium italic">
+                                {mat.verificationStatus === 'PENDING' ? 'Awaiting Review' : 'Verified'}
+                              </span>
                             )}
                           </td>
                         </tr>
@@ -1327,10 +1360,10 @@ export const ProjectWorkspacePage: React.FC = () => {
 
       {/* 
         ========================================================================
-        TAB 5: CLIENT PAYMENTS
+        TAB 5: CLIENT PAYMENTS (Strictly Admin)
         ========================================================================
       */}
-      {activeTab === 'payments' && (
+      {isAdmin && activeTab === 'payments' && (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
             <div>
@@ -1425,10 +1458,10 @@ export const ProjectWorkspacePage: React.FC = () => {
 
       {/* 
         ========================================================================
-        TAB 6: QUOTATIONS
+        TAB 6: QUOTATIONS (Strictly Admin)
         ========================================================================
       */}
-      {activeTab === 'quotations' && (
+      {isAdmin && activeTab === 'quotations' && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
             <div>
@@ -1609,10 +1642,10 @@ export const ProjectWorkspacePage: React.FC = () => {
 
       {/* 
         ========================================================================
-        TAB 8: REPORTS & EXPORTS
+        TAB 8: REPORTS & EXPORTS (Strictly Admin)
         ========================================================================
       */}
-      {activeTab === 'reports' && (
+      {isAdmin && activeTab === 'reports' && (
         <div className="space-y-6">
           <div className="bg-white p-5 rounded-2xl border border-slate-200">
             <h3 className="text-base font-bold text-slate-900 mb-1">
@@ -1766,93 +1799,97 @@ export const ProjectWorkspacePage: React.FC = () => {
         ========================================================================
       */}
 
-      {/* 1. Modify Budget Modal */}
-      <Modal
-        isOpen={isIncreaseBudgetOpen}
-        onClose={() => setIsIncreaseBudgetOpen(false)}
-        title="Modify Allocated Project Budget"
-      >
-        <div className="space-y-4 text-xs">
-          <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-1">
-            <span className="font-bold text-indigo-900 block">Current Budget Status:</span>
-            <div className="flex justify-between text-indigo-800">
-              <span>Current Allocated Budget:</span>
-              <strong className="font-mono">{formatIndianCurrency(allocatedBudget)}</strong>
+      {/* 1. Modify Budget Modal (Strictly Admin) */}
+      {isAdmin && (
+        <>
+          <Modal
+            isOpen={isIncreaseBudgetOpen}
+            onClose={() => setIsIncreaseBudgetOpen(false)}
+            title="Modify Allocated Project Budget"
+          >
+            <div className="space-y-4 text-xs">
+              <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-1">
+                <span className="font-bold text-indigo-900 block">Current Budget Status:</span>
+                <div className="flex justify-between text-indigo-800">
+                  <span>Current Allocated Budget:</span>
+                  <strong className="font-mono">{formatIndianCurrency(allocatedBudget)}</strong>
+                </div>
+                <div className="flex justify-between text-indigo-800">
+                  <span>Current Verified Spend:</span>
+                  <strong className="font-mono">{formatIndianCurrency(approvedExpenditure)}</strong>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  New Allocated Budget (₹) *
+                </label>
+                <Input
+                  type="number"
+                  placeholder={`e.g. ${allocatedBudget + 100000}`}
+                  value={newBudgetVal}
+                  onChange={(e) => setNewBudgetVal(e.target.value)}
+                  className="font-mono font-bold"
+                />
+                {parseFloat(newBudgetVal) > 0 && (
+                  <span className="text-[11px] text-slate-500 italic mt-1 block">
+                    {amountToEnglishWords(parseFloat(newBudgetVal))}
+                  </span>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  Reason / Justification for Budget Revision *
+                </label>
+                <Textarea
+                  rows={3}
+                  placeholder="e.g. Client requested structural reinforcement changes, steel rate escalation, foundation soil stabilization..."
+                  value={increaseReason}
+                  onChange={(e) => setIncreaseReason(e.target.value)}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button variant="outline" size="sm" onClick={() => setIsIncreaseBudgetOpen(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    if (!newBudgetVal || parseFloat(newBudgetVal) <= allocatedBudget) {
+                      alert('Please enter a valid increased budget.');
+                      return;
+                    }
+                    if (!increaseReason.trim()) {
+                      alert('Reason is required.');
+                      return;
+                    }
+                    setConfirmIncreaseOpen(true);
+                  }}
+                  className="bg-indigo-900 hover:bg-indigo-800"
+                >
+                  Confirm Revision
+                </Button>
+              </div>
             </div>
-            <div className="flex justify-between text-indigo-800">
-              <span>Current Verified Spend:</span>
-              <strong className="font-mono">{formatIndianCurrency(approvedExpenditure)}</strong>
-            </div>
-          </div>
+          </Modal>
 
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">
-              New Allocated Budget (₹) *
-            </label>
-            <Input
-              type="number"
-              placeholder={`e.g. ${allocatedBudget + 100000}`}
-              value={newBudgetVal}
-              onChange={(e) => setNewBudgetVal(e.target.value)}
-              className="font-mono font-bold"
-            />
-            {parseFloat(newBudgetVal) > 0 && (
-              <span className="text-[11px] text-slate-500 italic mt-1 block">
-                {amountToEnglishWords(parseFloat(newBudgetVal))}
-              </span>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">
-              Reason / Justification for Budget Revision *
-            </label>
-            <Textarea
-              rows={3}
-              placeholder="e.g. Client requested structural reinforcement changes, steel rate escalation, foundation soil stabilization..."
-              value={increaseReason}
-              onChange={(e) => setIncreaseReason(e.target.value)}
-            />
-          </div>
-
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button variant="outline" size="sm" onClick={() => setIsIncreaseBudgetOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                if (!newBudgetVal || parseFloat(newBudgetVal) <= allocatedBudget) {
-                  alert('Please enter a valid increased budget.');
-                  return;
-                }
-                if (!increaseReason.trim()) {
-                  alert('Reason is required.');
-                  return;
-                }
-                setConfirmIncreaseOpen(true);
-              }}
-              className="bg-indigo-900 hover:bg-indigo-800"
-            >
-              Confirm Revision
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Confirmation Dialog for Budget Revision */}
-      <ConfirmationDialog
-        isOpen={confirmIncreaseOpen}
-        onClose={() => setConfirmIncreaseOpen(false)}
-        onConfirm={handleIncreaseBudget}
-        title="Confirm Project Budget Modification"
-        message={`Are you sure you want to increase the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
-          allocatedBudget
-        )} to ${formatIndianCurrency(parseFloat(newBudgetVal || '0'))}? This action will be permanently recorded in the administrative audit history.`}
-        confirmText="Yes, Modify Budget"
-        variant="warning"
-      />
+          {/* Confirmation Dialog for Budget Revision */}
+          <ConfirmationDialog
+            isOpen={confirmIncreaseOpen}
+            onClose={() => setConfirmIncreaseOpen(false)}
+            onConfirm={handleIncreaseBudget}
+            title="Confirm Project Budget Modification"
+            message={`Are you sure you want to increase the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
+              allocatedBudget
+            )} to ${formatIndianCurrency(parseFloat(newBudgetVal || '0'))}? This action will be permanently recorded in the administrative audit history.`}
+            confirmText="Yes, Modify Budget"
+            variant="warning"
+          />
+        </>
+      )}
 
       {/* 2. Submit Expense Modal */}
       <Modal
@@ -2248,89 +2285,91 @@ export const ProjectWorkspacePage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* 5. Record Client Payment Modal */}
-      <Modal
-        isOpen={isAddPaymentOpen}
-        onClose={() => setIsAddPaymentOpen(false)}
-        title="Record Client Inflow / Payment Receipt"
-      >
-        <form onSubmit={handleCreatePayment} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Amount Received (₹) *</label>
-              <Input
-                type="number"
-                step="0.01"
-                required
-                placeholder="e.g. 200000"
-                value={payAmount}
-                onChange={(e) => setPayAmount(e.target.value)}
-                className="font-mono font-bold"
-              />
+      {/* 5. Record Client Payment Modal (Strictly Admin) */}
+      {isAdmin && (
+        <Modal
+          isOpen={isAddPaymentOpen}
+          onClose={() => setIsAddPaymentOpen(false)}
+          title="Record Client Inflow / Payment Receipt"
+        >
+          <form onSubmit={handleCreatePayment} className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Amount Received (₹) *</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  required
+                  placeholder="e.g. 200000"
+                  value={payAmount}
+                  onChange={(e) => setPayAmount(e.target.value)}
+                  className="font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Receipt Date *</label>
+                <Input
+                  type="date"
+                  required
+                  value={payDate}
+                  onChange={(e) => setPayDate(e.target.value)}
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Receipt Date *</label>
-              <Input
-                type="date"
-                required
-                value={payDate}
-                onChange={(e) => setPayDate(e.target.value)}
-              />
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Milestone Name *</label>
-            <Input
-              type="text"
-              required
-              placeholder="e.g. Foundation Level Stage, Plinth Beam Completion"
-              value={payMilestone}
-              onChange={(e) => setPayMilestone(e.target.value)}
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Payment Method</label>
-              <Select value={payMode} onChange={(e) => setPayMode(e.target.value)}>
-                <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS/IMPS)</option>
-                <option value="CHEQUE">Cheque</option>
-                <option value="UPI">UPI Transfer</option>
-                <option value="CASH">Cash</option>
-              </Select>
-            </div>
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Reference / UTR Number</label>
+              <label className="block text-slate-700 font-bold mb-1">Milestone Name *</label>
               <Input
                 type="text"
-                placeholder="e.g. HDFC1092837482"
-                value={payRef}
-                onChange={(e) => setPayRef(e.target.value)}
+                required
+                placeholder="e.g. Foundation Level Stage, Plinth Beam Completion"
+                value={payMilestone}
+                onChange={(e) => setPayMilestone(e.target.value)}
               />
             </div>
-          </div>
 
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Receipt Number</label>
-            <Input
-              type="text"
-              placeholder="Auto-generated if empty"
-              value={payReceipt}
-              onChange={(e) => setPayReceipt(e.target.value)}
-            />
-          </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Payment Method</label>
+                <Select value={payMode} onChange={(e) => setPayMode(e.target.value)}>
+                  <option value="BANK_TRANSFER">Bank Transfer (NEFT/RTGS/IMPS)</option>
+                  <option value="CHEQUE">Cheque</option>
+                  <option value="UPI">UPI Transfer</option>
+                  <option value="CASH">Cash</option>
+                </Select>
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Reference / UTR Number</label>
+                <Input
+                  type="text"
+                  placeholder="e.g. HDFC1092837482"
+                  value={payRef}
+                  onChange={(e) => setPayRef(e.target.value)}
+                />
+              </div>
+            </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddPaymentOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
-              Record Payment
-            </Button>
-          </div>
-        </form>
-      </Modal>
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Receipt Number</label>
+              <Input
+                type="text"
+                placeholder="Auto-generated if empty"
+                value={payReceipt}
+                onChange={(e) => setPayReceipt(e.target.value)}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button variant="outline" size="sm" type="button" onClick={() => setIsAddPaymentOpen(false)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
+                Record Payment
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {/* 6. Daily Progress Update Modal */}
       <Modal
