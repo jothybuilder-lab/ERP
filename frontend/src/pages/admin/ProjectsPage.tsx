@@ -1088,6 +1088,7 @@ export const ProjectsPage: React.FC = () => {
                   label="Final Accepted Quotation (Contract Value ₹) *"
                   type="number"
                   min="0"
+                  showWords={false}
                   placeholder="e.g. 5000000"
                   required
                   value={quotationAmount}
@@ -1121,6 +1122,7 @@ export const ProjectsPage: React.FC = () => {
                   label="Approved Allocated Budget (Cost Cap ₹) *"
                   type="number"
                   min="0"
+                  showWords={false}
                   placeholder="e.g. 4000000"
                   required
                   value={allocatedBudget}
@@ -1286,6 +1288,7 @@ export const ProjectsPage: React.FC = () => {
             type="number"
             min={(selectedProject?.allocatedBudget || 0) + 1}
             required
+            showWords={false}
             value={newBudgetVal}
             onChange={(e) => setNewBudgetVal(e.target.value)}
             helperText={`Must be greater than current ${formatInrCurrency(selectedProject?.allocatedBudget || 0)}`}
@@ -1386,16 +1389,12 @@ export const ProjectsPage: React.FC = () => {
           <Input
             label="Allocated Work Package Budget (₹)"
             type="number"
+            showWords={true}
             placeholder="e.g. 500000"
             required
             value={wpBudget}
             onChange={(e) => setWpBudget(e.target.value)}
           />
-          {wpBudget && Number(wpBudget) > 0 && (
-            <p className="text-xs font-semibold text-[#184E9C] -mt-2">
-              {amountToEnglishWords(wpBudget)}
-            </p>
-          )}
           <Textarea
             label="Scope Description"
             placeholder="Details of the specific trade or contractor assignment..."

@@ -835,12 +835,15 @@ export const AdminDashboardPage: React.FC = () => {
             <span className="font-bold text-indigo-900 block">Financial Baseline Setup:</span>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-indigo-950 font-bold mb-1">
+                <label htmlFor="quotationAmount" className="block text-indigo-950 font-bold mb-1">
                   Final Accepted Quotation (₹) *
                 </label>
                 <Input
+                  id="quotationAmount"
+                  name="quotationAmount"
                   type="number"
                   required
+                  showWords={true}
                   placeholder="e.g. 5000000"
                   value={quotationAmount}
                   onChange={(e) => setQuotationAmount(e.target.value)}
@@ -851,12 +854,15 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
               <div>
-                <label className="block text-indigo-950 font-bold mb-1">
+                <label htmlFor="allocatedBudget" className="block text-indigo-950 font-bold mb-1">
                   Allocated Internal Budget (₹) *
                 </label>
                 <Input
+                  id="allocatedBudget"
+                  name="allocatedBudget"
                   type="number"
                   required
+                  showWords={true}
                   placeholder="e.g. 4000000"
                   value={allocatedBudget}
                   onChange={(e) => setAllocatedBudget(e.target.value)}

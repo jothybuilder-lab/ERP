@@ -618,14 +618,10 @@ export const ExpenseApprovalsPage: React.FC = () => {
             label="Corrected Amount (₹)"
             type="number"
             required
+            showWords={true}
             value={editAmount}
             onChange={(e) => setEditAmount(e.target.value)}
           />
-          {editAmount && Number(editAmount) > 0 && (
-            <p className="text-xs font-semibold text-[#184E9C] -mt-2">
-              {amountToEnglishWords(editAmount)}
-            </p>
-          )}
 
           <Input
             label="Updated Description"

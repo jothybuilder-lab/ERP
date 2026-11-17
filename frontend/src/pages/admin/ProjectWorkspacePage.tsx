@@ -1826,16 +1826,12 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </label>
                 <Input
                   type="number"
+                  showWords={true}
                   placeholder={`e.g. ${allocatedBudget + 100000}`}
                   value={newBudgetVal}
                   onChange={(e) => setNewBudgetVal(e.target.value)}
                   className="font-mono font-bold"
                 />
-                {parseFloat(newBudgetVal) > 0 && (
-                  <span className="text-[11px] text-slate-500 italic mt-1 block">
-                    {amountToEnglishWords(parseFloat(newBudgetVal))}
-                  </span>
-                )}
               </div>
 
               <div>
@@ -1934,6 +1930,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 type="number"
                 step="0.01"
                 required
+                showWords={true}
                 placeholder="e.g. 5000"
                 value={expAmount}
                 onChange={(e) => setExpAmount(e.target.value)}
@@ -2097,6 +2094,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 type="number"
                 step="any"
                 required
+                showWords={true}
                 placeholder="e.g. 420"
                 value={matUnitPrice}
                 onChange={(e) => setMatUnitPrice(e.target.value)}
@@ -2230,6 +2228,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <Input
                   type="number"
                   required
+                  showWords={true}
                   placeholder="e.g. 900"
                   value={labWageRate}
                   onChange={(e) => setLabWageRate(e.target.value)}
@@ -2242,6 +2241,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               <Input
                 type="number"
                 required
+                showWords={true}
                 placeholder="e.g. 15000"
                 value={labManualWage}
                 onChange={(e) => setLabManualWage(e.target.value)}
@@ -2300,6 +2300,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   type="number"
                   step="0.01"
                   required
+                  showWords={true}
                   placeholder="e.g. 200000"
                   value={payAmount}
                   onChange={(e) => setPayAmount(e.target.value)}
