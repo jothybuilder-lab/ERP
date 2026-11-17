@@ -107,10 +107,10 @@ export class DatabaseBackupService {
     const dir = customDir || this.getBackupsDir();
     if (!fs.existsSync(dir)) return [];
 
-    const files = fs.readdirSync(dir);
+    const files: string[] = fs.readdirSync(dir);
     return files
-      .filter((f) => f.endsWith('.db') || f.endsWith('.sql') || f.endsWith('.dump'))
-      .map((f) => {
+      .filter((f: string) => f.endsWith('.db') || f.endsWith('.sql') || f.endsWith('.dump'))
+      .map((f: string) => {
         const fp = path.join(dir, f);
         const st = fs.statSync(fp);
         return {
@@ -119,7 +119,7 @@ export class DatabaseBackupService {
           createdAt: st.birthtime,
         };
       })
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+      .sort((a: { createdAt: Date }, b: { createdAt: Date }) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 }
 
