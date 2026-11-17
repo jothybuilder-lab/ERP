@@ -65,9 +65,20 @@ export class AuthController {
           OR: [
             { email: rawIdentifier },
             { email: `${rawIdentifier}@jyothibuilders.com` },
-            ...(rawIdentifier === 'admin' ? [{ email: 'admin@jyothibuilders.com' }] : []),
-            ...(rawIdentifier === 'rajesh' || rawIdentifier.includes('site') || rawIdentifier.includes('engineer')
-              ? [{ email: 'rajesh.site@jyothibuilders.com' }]
+            ...(rawIdentifier.includes('rajesh')
+              ? [
+                  { email: 'rajesh.site@jyothibuilders.com' },
+                  { email: 'rajesh@jyothibuilders.com' },
+                ]
+              : []),
+            ...(rawIdentifier.includes('anand')
+              ? [
+                  { email: 'anand.site@jyothibuilders.com' },
+                  { email: 'anand@jyothibuilders.com' },
+                ]
+              : []),
+            ...(rawIdentifier === 'admin' || rawIdentifier.includes('admin')
+              ? [{ email: 'admin@jyothibuilders.com' }]
               : []),
           ],
         },
