@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch } from '../../utils/apiClient';
+import { apiFetch, getApiUrl } from '../../utils/apiClient';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
@@ -129,7 +129,7 @@ export const ReportsPage: React.FC = () => {
       const dateParam = selectedPeriod === 'daily' ? `&date=${selectedDate}` : '';
       const url = `/api/reports/${format}?projectId=${selectedProjectId}&reportType=${selectedReportType}&period=${selectedPeriod}${dateParam}`;
 
-      const res = await fetch(url, {
+      const res = await fetch(getApiUrl(url), {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { getApiUrl } from '../utils/apiClient';
 import { LoginShowcaseSlider } from '../components/auth/LoginShowcaseSlider';
 import {
   Shield,
@@ -52,7 +53,7 @@ export const LoginPage: React.FC = () => {
     setErrorMessage(null);
 
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await fetch(getApiUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',

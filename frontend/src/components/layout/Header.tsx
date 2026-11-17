@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { getApiUrl } from '../../utils/apiClient';
 
 interface HeaderProps {
   onOpenMobileMenu: () => void;
@@ -69,7 +70,7 @@ export const Header: React.FC<HeaderProps> = ({
         if (!isAdmin) return;
         const token = localStorage.getItem('jb_token');
         if (!token) return;
-        const res = await fetch('/api/dashboard/overview', {
+        const res = await fetch(getApiUrl('/api/dashboard/overview'), {
           headers: { Authorization: `Bearer ${token}` },
         });
         if (res.ok) {

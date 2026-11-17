@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, UserRole } from '../types';
-import { ensureAuthToken } from '../utils/apiClient';
+import { ensureAuthToken, getApiUrl } from '../utils/apiClient';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -58,7 +58,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const logout = () => {
     localStorage.removeItem('jb_token');
     try {
-      fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+      fetch(getApiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
     } catch {
       // ignore
     }

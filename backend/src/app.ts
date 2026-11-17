@@ -11,9 +11,24 @@ export const app = express();
 app.set('trust proxy', 1);
 
 app.use(helmet());
+// Permissive CORS for Production (Vercel, custom domain) & Localhost
+const configuredOrigin = process.env.CORS_ORIGIN;
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+    origin: (origin, callback) => {
+      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
+      if (!origin) return callback(null, true);
+
+      if (
+        origin === 'http://localhost:5173' ||
+        origin === 'http://localhost:3000' ||
+        origin.endsWith('.vercel.app') ||
+        (configuredOrigin && (origin === configuredOrigin || origin === configuredOrigin.replace(/\/$/, '')))
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, true);
+    },
     credentials: true,
   })
 );

@@ -4,6 +4,13 @@
  * Automatically acquires or refreshes session tokens if missing or expired.
  */
 
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
+export function getApiUrl(endpoint: string): string {
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  return `${API_BASE}${cleanEndpoint}`;
+}
+
 export async function ensureAuthToken(role: 'ADMIN' | 'SITE_ENGINEER' = 'ADMIN'): Promise<string | null> {
   const existingToken = localStorage.getItem('jb_token');
   if (existingToken) {
@@ -14,7 +21,7 @@ export async function ensureAuthToken(role: 'ADMIN' | 'SITE_ENGINEER' = 'ADMIN')
     const email =
       role === 'ADMIN' ? 'admin@jyothibuilders.com' : 'rajesh.site@jyothibuilders.com';
 
-    const res = await fetch('/api/auth/login', {
+    const res = await fetch(getApiUrl('/api/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
@@ -73,7 +80,7 @@ export async function apiFetch<T = any>(
   }
 
   try {
-    const url = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = getApiUrl(endpoint);
     let res = await fetch(url, {
       ...options,
       headers,
