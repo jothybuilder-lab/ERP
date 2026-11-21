@@ -291,6 +291,57 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Prominent Client Funding Gap Alert Banner (Requirement 8) */}
+      {alerts?.fundingGap && alerts.fundingGap.length > 0 && (
+        <div className="space-y-3">
+          {alerts.fundingGap.map((item: any) => {
+            const gap =
+              item.fundingGapAmount ||
+              item.overrunAmount ||
+              Math.max(0, (item.actualExpenditure || 0) - (item.clientPaymentsReceived || 0));
+            return (
+              <div
+                key={`banner-gap-${item.projectId}`}
+                className="p-4 bg-gradient-to-r from-amber-50 via-amber-50/70 to-rose-50 border-2 border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950 shadow-xs animate-in fade-in"
+              >
+                <div className="flex items-start sm:items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center flex-shrink-0">
+                    <AlertTriangle className="w-5 h-5 text-amber-700" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
+                        {item.projectCode}
+                      </span>
+                      <span className="text-xs font-black text-amber-900 uppercase tracking-wide">
+                        Client Funding Gap Alert: {item.projectName}
+                      </span>
+                    </div>
+                    <p className="text-xs text-amber-900 mt-1">
+                      Project expenditure has exceeded the amount received from the client by{' '}
+                      <strong className="font-mono font-bold text-rose-700 text-sm underline">
+                        {formatIndianCurrency(gap)}
+                      </strong>
+                      . Additional client payment is required.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 sm:self-center flex-shrink-0">
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => navigate(`/projects/${item.projectId}`)}
+                    className="bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs"
+                  >
+                    Open Project Workspace
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Server Communication Notice */}
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between text-xs text-rose-900">
@@ -461,12 +512,28 @@ export const AdminDashboardPage: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {projectBreakdown.map((proj: any) => {
-            const quotation = proj.finalAcceptedQuotation || 0;
-            const budget = proj.allocatedBudget || 0;
-            const spend = proj.actualExpenditure || 0;
+            const quotation =
+              proj.finalAcceptedQuotation ??
+              proj.finalAcceptedQuotationAmount ??
+              proj.quotationAmount ??
+              (proj.quotations?.[0]?.grandTotal) ??
+              0;
+            const budget =
+              proj.allocatedBudget ??
+              proj.approvedAllocatedBudget ??
+              proj.totalAllocatedBudget ??
+              (proj.budgets?.[0]?.totalAllocatedBudget) ??
+              0;
+            const spend =
+              proj.actualExpenditure ??
+              proj.totalApprovedExpenses ??
+              proj.totalApprovedExpenditure ??
+              0;
             const remaining = Math.max(0, budget - spend);
             const profit = quotation - spend;
-            const burnPercent = proj.budgetBurnPercent || 0;
+            const burnPercent =
+              proj.budgetBurnPercent ||
+              (budget > 0 ? Math.round((spend / budget) * 100) : 0);
             const isOver = spend > budget;
             const isNearBudget = burnPercent >= 85 && !isOver;
 

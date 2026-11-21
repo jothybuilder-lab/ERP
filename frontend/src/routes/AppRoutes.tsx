@@ -74,7 +74,7 @@ export const AppRoutes: React.FC = () => {
           />
           <Route path="/daily-updates" element={<DailyUpdatesPage />} />
           <Route path="/engineer-updates" element={<DailyUpdatesPage />} />
-          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/notifications" element={<Navigate to="/" replace />} />
           <Route
             path="/engineers"
             element={isAdmin ? <SiteEngineersPage /> : <Navigate to="/" replace />}

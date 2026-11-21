@@ -150,17 +150,25 @@ export class ProjectController {
           client: p.client,
           assignedEngineers: p.assignments.map((a) => a.user),
           workPackagesCount: p.workPackages.length,
+          allocatedBudget: activeBudget,
           approvedAllocatedBudget: activeBudget,
           totalApprovedExpenses: approvedExpensesSum,
+          totalApprovedExpenditure: approvedExpensesSum,
+          actualExpenditure: approvedExpensesSum,
           remainingBudget: Math.max(activeBudget - approvedExpensesSum, 0),
           budgetBurnPercent: activeBudget > 0 ? Math.round((approvedExpensesSum / activeBudget) * 100) : 0,
           budgetRevisionsCount: p.budgets[0]?.revisions?.length || 0,
           // Sensitive fields included only for admin; stripped by sanitizer for engineers
+          finalAcceptedQuotation: quotationAmount,
           finalAcceptedQuotationAmount: quotationAmount,
+          quotationAmount: quotationAmount,
           totalClientPaymentsReceived: paymentsReceivedSum,
+          clientPaymentsReceived: paymentsReceivedSum,
           outstandingClientReceivable: Math.max(quotationAmount - paymentsReceivedSum, 0),
           estimatedProfit: Math.max(quotationAmount - activeBudget, 0),
           realizedProfit: paymentsReceivedSum - approvedExpensesSum,
+          fundingGap: Math.max(0, approvedExpensesSum - paymentsReceivedSum),
+          hasFundingGap: approvedExpensesSum > paymentsReceivedSum,
         };
 
         return base;
@@ -284,6 +292,54 @@ export class ProjectController {
         project.quotations.find((q) => q.status === 'ACCEPTED') || project.quotations[0];
       const quotationAmount = acceptedQuo?.grandTotal || 0.0;
 
+      // Calculate monthly project expenditure across all verified transactions (no double counting)
+      const [approvedExpensesList, verifiedMaterialsList, disbursedLabourList] = await Promise.all([
+        prisma.expense.findMany({
+          where: { projectId: project.id, status: 'APPROVED' },
+          select: { amount: true, expenseDate: true },
+        }),
+        prisma.materialRecord.findMany({
+          where: { projectId: project.id, verificationStatus: 'VERIFIED', expenseId: null },
+          select: { totalCost: true, deliveryDate: true, purchaseDate: true },
+        }),
+        prisma.labourRecord.findMany({
+          where: { projectId: project.id, paymentStatus: 'DISBURSED', expenseId: null },
+          select: { totalWage: true, workDate: true },
+        }),
+      ]);
+
+      const monthlyMap = new Map<string, { monthKey: string; month: string; expenses: number; materials: number; labour: number; totalExpenditure: number }>();
+
+      const addMonthly = (dateVal: Date | string | null, amount: number, type: 'expenses' | 'materials' | 'labour') => {
+        if (!dateVal || isNaN(amount) || amount <= 0) return;
+        const d = new Date(dateVal);
+        if (isNaN(d.getTime())) return;
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const monthKey = `${y}-${m}`;
+        const monthLabel = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+
+        let entry = monthlyMap.get(monthKey);
+        if (!entry) {
+          entry = { monthKey, month: monthLabel, expenses: 0, materials: 0, labour: 0, totalExpenditure: 0 };
+          monthlyMap.set(monthKey, entry);
+        }
+        entry[type] = Number((entry[type] + amount).toFixed(2));
+        entry.totalExpenditure = Number((entry.totalExpenditure + amount).toFixed(2));
+      };
+
+      approvedExpensesList.forEach((e) => addMonthly(e.expenseDate, e.amount, 'expenses'));
+      verifiedMaterialsList.forEach((m) => addMonthly(m.deliveryDate || m.purchaseDate, m.totalCost, 'materials'));
+      disbursedLabourList.forEach((l) => addMonthly(l.workDate, l.totalWage, 'labour'));
+
+      let monthlyExpenditure = Array.from(monthlyMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+      if (monthlyExpenditure.length === 0) {
+        const now = new Date();
+        const curLabel = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
+        const curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        monthlyExpenditure = [{ monthKey: curKey, month: curLabel, expenses: 0, materials: 0, labour: 0, totalExpenditure: 0 }];
+      }
+
       // Format work packages with their individual financial burn
       const formattedWorkPackages = project.workPackages.map((wp) => {
         const wpSpent = wp.expenses.reduce((acc, curr) => acc + curr.amount, 0);
@@ -307,26 +363,42 @@ export class ProjectController {
 
       const responseData = {
         ...project,
+        allocatedBudget: activeBudget,
+        approvedAllocatedBudget: activeBudget,
+        finalAcceptedQuotation: quotationAmount,
+        finalAcceptedQuotationAmount: quotationAmount,
+        quotationAmount: quotationAmount,
         totalApprovedExpenses: approvedExpensesSum,
         totalApprovedExpenditure: approvedExpensesSum,
+        actualExpenditure: approvedExpensesSum,
+        totalClientPaymentsReceived: clientPaymentsSum,
+        clientPaymentsReceived: clientPaymentsSum,
         workPackages: formattedWorkPackages,
+        monthlyExpenditure,
         financialSummary: {
+          allocatedBudget: activeBudget,
           approvedAllocatedBudget: activeBudget,
           totalApprovedExpenses: approvedExpensesSum,
           totalApprovedExpenditure: approvedExpensesSum,
+          actualExpenditure: approvedExpensesSum,
           remainingBudget: Math.max(activeBudget - approvedExpensesSum, 0),
           budgetBurnPercent:
             activeBudget > 0 ? Math.round((approvedExpensesSum / activeBudget) * 100) : 0,
           // Sensitive fields:
+          finalAcceptedQuotation: quotationAmount,
           finalAcceptedQuotationAmount: quotationAmount,
+          quotationAmount: quotationAmount,
           totalClientPaymentsReceived: clientPaymentsSum,
+          clientPaymentsReceived: clientPaymentsSum,
           outstandingClientReceivable: Math.max(quotationAmount - clientPaymentsSum, 0),
           estimatedProfit: quotationAmount - activeBudget,
           projectedMarginPercent: quotationAmount > 0 ? Number((((quotationAmount - activeBudget) / quotationAmount) * 100).toFixed(1)) : 0,
           realizedProfit: clientPaymentsSum - approvedExpensesSum,
           fundingGap: Math.max(0, approvedExpensesSum - clientPaymentsSum),
+          hasFundingGap: approvedExpensesSum > clientPaymentsSum,
           isOverBudget: approvedExpensesSum > activeBudget,
           budgetOverrunAmount: Math.max(0, approvedExpensesSum - activeBudget),
+          monthlyExpenditure,
         },
       };
 

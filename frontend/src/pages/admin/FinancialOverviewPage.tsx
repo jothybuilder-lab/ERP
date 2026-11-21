@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { CrmKpiCard } from '../../components/dashboard/CrmKpiCard';
-import { CrmAlertCenter } from '../../components/dashboard/CrmAlertCenter';
 import { CrmFinancialCharts } from '../../components/dashboard/CrmFinancialCharts';
 import { ProjectDetailModal, ProjectDetailData } from '../../components/dashboard/ProjectDetailModal';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
@@ -516,31 +515,6 @@ export const FinancialOverviewPage: React.FC = () => {
               />
             </div>
           </div>
-
-          {/* Alert & Risk Centre */}
-          <CrmAlertCenter
-            alertsData={data.alerts}
-            onSelectProject={(projectId) => {
-              const p = projectBreakdown.find((proj) => proj.id === projectId);
-              if (p) {
-                setSelectedProject({
-                  id: p.id,
-                  projectCode: p.projectCode,
-                  projectName: p.projectName,
-                  customerName: p.clientName,
-                  customerPhone: p.clientPhone,
-                  location: p.siteAddress,
-                  status: p.status as any,
-                  assignedEngineer: 'Lead Site Engineer',
-                  progressPercent: Math.min(100, Math.round(p.budgetBurnPercent || 0)),
-                  finalContractAmount: p.finalAcceptedQuotation,
-                  allocatedBudget: p.allocatedBudget,
-                  verifiedExpenses: p.actualExpenditure,
-                  clientPaymentsReceived: p.clientPaymentsReceived,
-                });
-              }
-            }}
-          />
 
           {/* 3. Interactive Charts */}
           <div>

@@ -134,7 +134,10 @@ export class ExpenseController {
           countApproved: totalApproved,
           countApprovedUnpaid: totalUnpaid,
         },
-        data: expenses,
+        data: expenses.map((e) => ({
+          ...e,
+          approvalStatus: e.status,
+        })),
       });
     } catch (error) {
       res.status(500).json({

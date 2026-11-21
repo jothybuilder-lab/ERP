@@ -59,12 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Dashboard', path: '/', icon: <LayoutDashboard className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Projects', path: '/projects', icon: <Building2 className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Financial Overview', path: '/financial-overview', icon: <TrendingUp className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Daily Expenses', path: '/expenses', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Labour & Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Materials', path: '/materials', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Quotations', path: '/quotations', icon: <FileSpreadsheet className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Daily Updates', path: '/daily-updates', icon: <CalendarCheck className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'In-App Alerts', path: '/notifications', icon: <Bell className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Site Engineers', path: '/engineers', icon: <UserCheck className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Reports & Exports', path: '/reports', icon: <FileBarChart className="w-4 h-4 flex-shrink-0" /> },
   ];

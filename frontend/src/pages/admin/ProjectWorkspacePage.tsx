@@ -1,10 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch } from '../../utils/apiClient';
+import { apiFetch, getApiUrl } from '../../utils/apiClient';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { amountToEnglishWords } from '../../utils/numberToWords';
-import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
+import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
@@ -51,6 +51,9 @@ import {
   Pie,
   Cell,
   Legend,
+  LineChart,
+  Line,
+  CartesianGrid,
 } from 'recharts';
 
 export type WorkspaceTab =
@@ -61,8 +64,7 @@ export type WorkspaceTab =
   | 'payments'
   | 'quotations'
   | 'updates'
-  | 'reports'
-  | 'work-packages';
+  | 'reports';
 
 export const ProjectWorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -161,12 +163,16 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [updChallenges, setUpdChallenges] = useState('');
   const [updNotes, setUpdNotes] = useState('');
 
-  // Work Package modal
-  const [isAddWpOpen, setIsAddWpOpen] = useState(false);
-  const [wpCode, setWpCode] = useState('');
-  const [wpName, setWpName] = useState('');
-  const [wpBudget, setWpBudget] = useState('');
-  const [wpDesc, setWpDesc] = useState('');
+  // Additional Work Quotation generator state (Strictly Admin)
+  const [isAddQuotationOpen, setIsAddQuotationOpen] = useState(false);
+  const [quoteItems, setQuoteItems] = useState<
+    Array<{ id: string; category: string; description: string; price: string }>
+  >([
+    { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
+  ]);
+  const [quoteGstApplicable, setQuoteGstApplicable] = useState(true);
+  const [quoteGstRate, setQuoteGstRate] = useState(18);
+  const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -219,9 +225,6 @@ export const ProjectWorkspacePage: React.FC = () => {
       } else if (activeTab === 'updates') {
         const res = await apiFetch<any>(`/api/project-updates/${projectId}`);
         if (res.success && res.data) setUpdates(res.data);
-      } else if (activeTab === 'work-packages') {
-        // Project work packages are loaded with project
-        setWorkPackages(project?.workPackages || []);
       }
     } catch {
       // Handled silently
@@ -261,9 +264,25 @@ export const ProjectWorkspacePage: React.FC = () => {
   }
 
   // Financial Calculations
-  const fin = project.financialSummary || {};
-  const quotationAmount = Number(fin.finalAcceptedQuotationAmount || project.finalAcceptedQuotationAmount || 0);
-  const allocatedBudget = Number(fin.approvedAllocatedBudget || project.approvedAllocatedBudget || project.allocatedBudget || 0);
+  const fin = project.financialSummary || project.financials || {};
+  const quotationAmount = Number(
+    fin.finalAcceptedQuotationAmount ??
+    fin.finalAcceptedQuotation ??
+    fin.quotationAmount ??
+    project.finalAcceptedQuotationAmount ??
+    project.finalAcceptedQuotation ??
+    project.quotationAmount ??
+    project.quotations?.[0]?.grandTotal ??
+    0
+  );
+  const allocatedBudget = Number(
+    fin.approvedAllocatedBudget ??
+    fin.allocatedBudget ??
+    project.approvedAllocatedBudget ??
+    project.allocatedBudget ??
+    project.budgets?.[0]?.totalAllocatedBudget ??
+    0
+  );
   const approvedExpenditure = Number(
     fin.totalApprovedExpenses ??
     fin.totalApprovedExpenditure ??
@@ -541,33 +560,90 @@ export const ProjectWorkspacePage: React.FC = () => {
     }
   };
 
-  // Create Work Package
-  const handleCreateWorkPackage = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Authenticated PDF Download (Point 4.G)
+  const handleDownloadQuotationPdf = async (quotationId: string, quoteNum?: string) => {
     try {
-      const res = await apiFetch<any>(`/api/projects/${projectId}/work-packages`, {
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
+      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(getApiUrl(`/api/quotations/${quotationId}/pdf`), { headers });
+      if (!res.ok) {
+        throw new Error('Failed to generate or retrieve quotation PDF');
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Quotation-${quoteNum || quotationId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (err: any) {
+      alert(err.message || 'Error downloading quotation PDF.');
+    }
+  };
+
+  // Create Additional Work Quotation (Point 4)
+  const handleCreateAdditionalQuotation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validItems = quoteItems.filter(
+      (item) => (parseFloat(item.price) || 0) > 0 || item.description.trim().length > 0
+    );
+
+    if (validItems.length === 0) {
+      alert('Please add at least one line item with a valid price.');
+      return;
+    }
+
+    const invalidPrice = validItems.some(
+      (item) => isNaN(parseFloat(item.price)) || parseFloat(item.price) <= 0
+    );
+    if (invalidPrice) {
+      alert('Please enter a valid positive price for all quotation line items.');
+      return;
+    }
+
+    setIsGeneratingQuote(true);
+    try {
+      const quoteNum = `QUO-${project.projectCode}-ADD-${Date.now().toString().slice(-4)}`;
+      const payload = {
+        projectId,
+        quotationNumber: quoteNum,
+        isAdditionalWork: true,
+        isGstApplicable: quoteGstApplicable,
+        taxPercentage: quoteGstApplicable ? quoteGstRate : 0,
+        items: validItems.map((item) => ({
+          category: item.category.trim() || 'Additional Construction Work',
+          itemDescription: item.description.trim() || item.category.trim() || 'Additional Work Item',
+          unit: 'LS',
+          quantity: 1,
+          unitRate: parseFloat(item.price),
+        })),
+      };
+
+      const res = await apiFetch<any>('/api/quotations', {
         method: 'POST',
-        body: JSON.stringify({
-          packageCode: wpCode.trim() || `WP-${Date.now().toString().slice(-4)}`,
-          packageName: wpName.trim(),
-          allocatedBudget: parseFloat(wpBudget || '0'),
-          description: wpDesc.trim() || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
 
-      if (res.success) {
-        showToast('Additional work package created.');
-        setIsAddWpOpen(false);
-        setWpCode('');
-        setWpName('');
-        setWpBudget('');
-        setWpDesc('');
-        loadProjectData();
+      if (res.success && res.data) {
+        showToast(`Additional work quotation "${res.data.quotationNumber}" generated successfully.`);
+        setIsAddQuotationOpen(false);
+        setQuoteItems([
+          { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
+        ]);
+        // Trigger authenticated PDF download immediately
+        await handleDownloadQuotationPdf(res.data.id, res.data.quotationNumber);
+        // Refresh quotations list in tab
+        const qRes = await apiFetch<any>(`/api/quotations?projectId=${projectId}`);
+        if (qRes.success && qRes.data) setQuotations(qRes.data);
       } else {
-        alert(res.message || 'Failed to create work package.');
+        alert(res.message || 'Failed to create quotation.');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to create work package.');
+      alert(err.message || 'Error generating quotation.');
+    } finally {
+      setIsGeneratingQuote(false);
     }
   };
 
@@ -727,16 +803,36 @@ export const ProjectWorkspacePage: React.FC = () => {
       )}
 
       {isAdmin && hasFundingGap && fundingGap > 0 && (
-        <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl flex items-start gap-3.5 text-amber-950">
-          <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
-          <div className="space-y-1 text-xs">
-            <h4 className="font-bold text-amber-900">Client Cash-Flow Funding Gap Warning</h4>
-            <p>
-              Approved contractor expenditure ({formatIndianCurrency(approvedExpenditure)}) exceeds client payments
-              received ({formatIndianCurrency(clientPayments)}) by{' '}
-              <strong>{formatIndianCurrency(fundingGap)}</strong>. Jothy Builder is currently funding this project
-              out of pocket.
-            </p>
+        <div className="p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-amber-950 shadow-xs animate-in fade-in">
+          <div className="flex items-start sm:items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center flex-shrink-0">
+              <AlertTriangle className="w-5 h-5 text-amber-700" />
+            </div>
+            <div className="space-y-0.5 text-xs">
+              <h4 className="font-extrabold text-sm text-amber-900 uppercase tracking-wide">
+                Client Funding Gap Alert
+              </h4>
+              <p className="text-amber-900">
+                Project expenditure has exceeded the amount received from the client by{' '}
+                <strong className="font-mono font-bold text-rose-700 text-sm underline">
+                  {formatIndianCurrency(fundingGap)}
+                </strong>
+                . Additional client payment is required.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <span className="text-[11px] font-bold text-amber-800 bg-amber-100/80 px-2.5 py-1 rounded-lg">
+              Spend: {formatIndianCurrency(approvedExpenditure)} | Received: {formatIndianCurrency(clientPayments)}
+            </span>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIsAddPaymentOpen(true)}
+              className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs"
+            >
+              <CreditCard className="w-3.5 h-3.5 mr-1" /> Record Client Payment
+            </Button>
           </div>
         </div>
       )}
@@ -752,7 +848,6 @@ export const ProjectWorkspacePage: React.FC = () => {
           { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet },
           { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
           { key: 'reports', label: 'Reports & Exports', icon: FileBarChart },
-          { key: 'work-packages', label: 'Additional Work Packages', icon: Layers },
         ]
           .filter((tab) => {
             if (!isAdmin) {
@@ -1000,6 +1095,69 @@ export const ProjectWorkspacePage: React.FC = () => {
               </CardContent>
             </Card>
           </div>
+
+          {/* Monthly Project Expenses Line Chart (Point 7) */}
+          <Card className="p-5">
+            <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-sm font-bold text-slate-900">
+                  Monthly Project Expenses
+                </CardTitle>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Chronological expenditure trajectory for this project (verified expenses, materials, and disbursed labour)
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-xs font-bold text-indigo-900 bg-indigo-50 border border-indigo-200 px-3 py-1.5 rounded-xl">
+                  Total Verified Spend: {formatIndianCurrency(approvedExpenditure)}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent className="px-0 pb-0 pt-4">
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart
+                    data={
+                      project.monthlyExpenditure && project.monthlyExpenditure.length > 0
+                        ? project.monthlyExpenditure
+                        : fin.monthlyExpenditure && fin.monthlyExpenditure.length > 0
+                        ? fin.monthlyExpenditure
+                        : [{ month: 'Current', totalExpenditure: approvedExpenditure }]
+                    }
+                    margin={{ top: 15, right: 30, left: 15, bottom: 5 }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+                    <XAxis dataKey="month" stroke="#64748b" tick={{ fontSize: 11 }} />
+                    <YAxis
+                      stroke="#64748b"
+                      tick={{ fontSize: 11 }}
+                      tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
+                      width={75}
+                    />
+                    <Tooltip
+                      formatter={(value: any) => [formatIndianCurrency(Number(value)), 'Total Spent']}
+                      labelFormatter={(label) => `Month: ${label}`}
+                      contentStyle={{
+                        backgroundColor: '#ffffff',
+                        borderColor: '#e2e8f0',
+                        borderRadius: '0.75rem',
+                        boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)',
+                      }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="totalExpenditure"
+                      name="Monthly Spend"
+                      stroke="#6366F1"
+                      strokeWidth={3}
+                      dot={{ r: 5, fill: '#4338CA', strokeWidth: 2, stroke: '#FFFFFF' }}
+                      activeDot={{ r: 7, fill: '#312E81' }}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
         </div>
       )}
 
@@ -1517,15 +1675,15 @@ export const ProjectWorkspacePage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Contract Quotations</h3>
+              <h3 className="text-base font-bold text-slate-900">Contract & Additional Work Quotations</h3>
               <p className="text-xs text-slate-500">
-                Itemised client quotations. Accepted quotations drive project profitability.
+                Itemised client quotations and additional construction work estimates outside original contract.
               </p>
             </div>
             <Button
               variant="primary"
               size="sm"
-              onClick={() => navigate('/quotations')}
+              onClick={() => setIsAddQuotationOpen(true)}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Generate New Quotation
@@ -1585,14 +1743,13 @@ export const ProjectWorkspacePage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <a
-                            href={`/api/quotations/${q.id}/pdf`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded text-[11px] font-bold transition-colors"
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadQuotationPdf(q.id, q.quotationNumber)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded text-[11px] font-bold transition-colors cursor-pointer border border-indigo-200"
                           >
                             <Download className="w-3 h-3" /> PDF
-                          </a>
+                          </button>
                         </td>
                       </tr>
                     ))
@@ -1769,78 +1926,6 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </div>
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {/* 
-        ========================================================================
-        TAB 9: ADDITIONAL WORK PACKAGES
-        ========================================================================
-      */}
-      {activeTab === 'work-packages' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Additional Work Packages</h3>
-              <p className="text-xs text-slate-500">
-                Scope extensions created under this project (e.g. Interior Design, Landscaping, Additional Floor) with distinct budgets
-              </p>
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setIsAddWpOpen(true)}
-              className="bg-indigo-900 hover:bg-indigo-800"
-            >
-              <Plus className="w-4 h-4 mr-1.5" /> Create Work Package
-            </Button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {workPackages.length === 0 ? (
-              <div className="col-span-2 bg-white p-12 text-center rounded-2xl border border-slate-200 text-slate-400">
-                <Layers className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-                <p className="text-sm font-semibold">No additional work packages created yet.</p>
-                <p className="text-xs text-slate-400 mt-1">
-                  Create a work package to track post-completion works like interior design or extensions separately.
-                </p>
-              </div>
-            ) : (
-              workPackages.map((wp: any) => (
-                <div
-                  key={wp.id}
-                  className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">
-                        {wp.packageCode || 'PACKAGE'}
-                      </span>
-                      <h4 className="font-bold text-sm text-slate-900">{wp.packageName}</h4>
-                    </div>
-                    <span
-                      className={`px-2.5 py-1 text-[10px] font-bold rounded-full ${
-                        wp.status === 'Completed'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-indigo-100 text-indigo-800'
-                      }`}
-                    >
-                      {wp.status}
-                    </span>
-                  </div>
-                  {wp.description && (
-                    <p className="text-xs text-slate-600 leading-relaxed">{wp.description}</p>
-                  )}
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center text-xs">
-                    <span className="font-semibold text-slate-600">Allocated Package Budget:</span>
-                    <span className="font-black text-indigo-950 font-mono">
-                      {formatIndianCurrency(wp.allocatedBudget)}
-                    </span>
-                  </div>
-                </div>
-              ))
-            )}
           </div>
         </div>
       )}
@@ -2535,67 +2620,241 @@ export const ProjectWorkspacePage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* 7. Create Work Package Modal */}
-      <Modal
-        isOpen={isAddWpOpen}
-        onClose={() => setIsAddWpOpen(false)}
-        title="Create Additional Work Package"
-      >
-        <form onSubmit={handleCreateWorkPackage} className="space-y-4 text-xs">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Package Code</label>
-              <Input
-                type="text"
-                placeholder="e.g. WP-INT-01"
-                value={wpCode}
-                onChange={(e) => setWpCode(e.target.value)}
-              />
+      {/* 7. Additional Work Quotation Generator Modal (Requirement 4) */}
+      {isAdmin && (
+        <Modal
+          isOpen={isAddQuotationOpen}
+          onClose={() => setIsAddQuotationOpen(false)}
+          title="Additional Work Quotation Generator"
+          maxWidth="lg"
+        >
+          <form onSubmit={handleCreateAdditionalQuotation} className="space-y-4 text-xs">
+            {/* Company Branding & Letterhead */}
+            <div className="p-3.5 bg-gradient-to-r from-purple-900 via-indigo-900 to-indigo-950 text-white rounded-xl shadow-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] tracking-wider font-extrabold uppercase text-indigo-300">
+                    Official Quotation Document
+                  </span>
+                  <h3 className="text-base font-extrabold tracking-tight">JOTHY BUILDER</h3>
+                  <p className="text-[11px] text-indigo-200 mt-0.5">
+                    ISO 9001:2015 Certified • Civil Engineering & Construction Management
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-amber-950">
+                    Additional Work Scope
+                  </span>
+                  <p className="font-mono text-[10px] text-indigo-200 mt-1">
+                    Date: {new Date().toLocaleDateString('en-IN')}
+                  </p>
+                </div>
+              </div>
             </div>
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Allocated Cost Budget (₹) *</label>
-              <Input
-                type="number"
-                required
-                placeholder="e.g. 350000"
-                value={wpBudget}
-                onChange={(e) => setWpBudget(e.target.value)}
-                className="font-mono font-bold"
-              />
+
+            {/* Auto-populated Project Information */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Project Name</span>
+                <strong className="text-slate-900 font-bold block truncate">{project.projectName}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Project ID</span>
+                <span className="font-mono font-bold text-indigo-900 block">{project.projectCode}</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Location</span>
+                <span className="text-slate-700 block truncate">{project.siteAddress}, {project.city}</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Client Name</span>
+                <strong className="text-slate-900 font-bold block">{project.client?.name || 'Valued Client'}</strong>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Client Contact</span>
+                <span className="text-slate-700 font-mono block">{project.client?.phone || 'N/A'}</span>
+              </div>
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Quotation Number</span>
+                <span className="font-mono text-indigo-700 font-bold block">
+                  QUO-{project.projectCode}-ADD-{Date.now().toString().slice(-4)}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Work Package Name *</label>
-            <Input
-              type="text"
-              required
-              placeholder="e.g. Phase 2 - Interior Woodwork & False Ceiling"
-              value={wpName}
-              onChange={(e) => setWpName(e.target.value)}
-            />
-          </div>
+            {/* Dynamic Manual Expense / Work Entry Table */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                    Quotation Line Items (Additional Scope)
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Enter custom work description/category and price for each item.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQuoteItems([
+                      ...quoteItems,
+                      { id: String(Date.now()), category: '', description: '', price: '' },
+                    ])
+                  }
+                  className="px-2.5 py-1 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded-lg flex items-center gap-1 transition-colors border border-indigo-200"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Work Item
+                </button>
+              </div>
 
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Description / Scope of Work</label>
-            <Textarea
-              rows={3}
-              placeholder="Detail the scope of work included in this additional package..."
-              value={wpDesc}
-              onChange={(e) => setWpDesc(e.target.value)}
-            />
-          </div>
+              <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white">
+                <div className="bg-slate-50 px-3 py-2 grid grid-cols-12 gap-2 text-[10px] font-extrabold uppercase text-slate-500 tracking-wider">
+                  <span className="col-span-1 text-center">#</span>
+                  <span className="col-span-7">Work Description / Category</span>
+                  <span className="col-span-3 text-right">Price (₹)</span>
+                  <span className="col-span-1 text-center">Action</span>
+                </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-            <Button variant="outline" size="sm" type="button" onClick={() => setIsAddWpOpen(false)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" type="submit" className="bg-indigo-900 hover:bg-indigo-800">
-              Create Work Package
-            </Button>
-          </div>
-        </form>
-      </Modal>
+                {quoteItems.map((item, idx) => (
+                  <div key={item.id} className="p-2.5 grid grid-cols-12 gap-2 items-start hover:bg-slate-50/50">
+                    <span className="col-span-1 font-bold text-slate-400 text-center pt-2">
+                      {idx + 1}
+                    </span>
+                    <div className="col-span-7">
+                      <Input
+                        type="text"
+                        placeholder="e.g. Additional Ground Floor Work, Electrical Modifications..."
+                        value={item.description}
+                        onChange={(e) => {
+                          const updated = [...quoteItems];
+                          updated[idx].description = e.target.value;
+                          updated[idx].category = e.target.value;
+                          setQuoteItems(updated);
+                        }}
+                        required
+                        className="text-xs"
+                      />
+                    </div>
+                    <div className="col-span-3">
+                      <Input
+                        type="number"
+                        placeholder="0.00"
+                        value={item.price}
+                        showWords={true}
+                        onChange={(e) => {
+                          const updated = [...quoteItems];
+                          updated[idx].price = e.target.value;
+                          setQuoteItems(updated);
+                        }}
+                        required
+                        min="1"
+                        className="font-mono font-bold text-right text-xs"
+                      />
+                    </div>
+                    <div className="col-span-1 text-center pt-1.5">
+                      {quoteItems.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setQuoteItems(quoteItems.filter((_, i) => i !== idx))}
+                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
+                          title="Remove item"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Calculations & GST Toggle */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-600 font-semibold">Subtotal (Items Total):</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {formatIndianCurrency(
+                    quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0)
+                  )}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={quoteGstApplicable}
+                    onChange={(e) => setQuoteGstApplicable(e.target.checked)}
+                    className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
+                  />
+                  <span className="text-slate-700 font-semibold">
+                    Apply GST (18% Statutory Rate)
+                  </span>
+                </label>
+                <span className="font-mono font-semibold text-slate-600">
+                  {quoteGstApplicable
+                    ? formatIndianCurrency(
+                        (quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0) * quoteGstRate) / 100
+                      )
+                    : '₹0.00'}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between text-sm font-extrabold pt-2 border-t border-slate-300">
+                <span className="text-slate-900">Grand Total:</span>
+                <span className="font-mono text-indigo-950 text-base">
+                  {formatIndianCurrency(
+                    (() => {
+                      const sub = quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0);
+                      const tax = quoteGstApplicable ? (sub * quoteGstRate) / 100 : 0;
+                      return sub + tax;
+                    })()
+                  )}
+                </span>
+              </div>
+
+              {/* Amount in Words */}
+              {(() => {
+                const sub = quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0);
+                const tax = quoteGstApplicable ? (sub * quoteGstRate) / 100 : 0;
+                const total = sub + tax;
+                return total > 0 ? (
+                  <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-950">
+                    <span className="text-[10px] font-bold uppercase tracking-wider block text-emerald-800">
+                      Amount in Words:
+                    </span>
+                    <strong className="text-xs font-bold block mt-0.5">
+                      {amountToEnglishWords(total)}
+                    </strong>
+                  </div>
+                ) : null;
+              })()}
+            </div>
+
+            {/* Actions */}
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={() => setIsAddQuotationOpen(false)}
+                disabled={isGeneratingQuote}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                type="submit"
+                isLoading={isGeneratingQuote}
+                className="bg-indigo-900 hover:bg-indigo-800 font-bold"
+              >
+                <Download className="w-4 h-4 mr-1.5" /> Save & Download Quotation PDF
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };

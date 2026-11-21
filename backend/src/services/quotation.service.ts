@@ -19,6 +19,8 @@ export interface MilestoneStageInput {
 
 export interface CreateQuotationInput {
   projectId: string;
+  quotationNumber?: string;
+  isAdditionalWork?: boolean;
   validityDays?: number; // 15, 30, 45, 60 (defaults to 30)
   isGstApplicable?: boolean; // defaults to true
   taxPercentage?: number; // defaults to 18.0
@@ -149,13 +151,17 @@ export class QuotationService {
     const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
 
     // 5. Version History Management:
-    // Determine new version. If previous accepted quotation exists, increment version and mark previous as SUPERSEDED.
+    // Determine new version. If previous accepted quotation exists, increment version.
     const latestQuotation = project.quotations[0];
     const newVersion = latestQuotation ? latestQuotation.version + 1 : 1;
-    const quotationNumber = `QUO-${project.projectCode}-V${newVersion}`;
+    const quotationNumber = input.quotationNumber
+      ? input.quotationNumber
+      : input.isAdditionalWork
+      ? `QUO-${project.projectCode}-ADD-${newVersion}`
+      : `QUO-${project.projectCode}-V${newVersion}`;
 
-    // Mark previous active/accepted quotations as SUPERSEDED so history is strictly preserved
-    if (latestQuotation) {
+    // Mark previous active/accepted quotations as SUPERSEDED only for main contract revisions, NOT for additional work
+    if (latestQuotation && !input.isAdditionalWork) {
       await prisma.quotation.updateMany({
         where: { projectId: project.id, status: 'ACCEPTED' },
         data: { status: 'SUPERSEDED' },

@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 const createQuotationSchema = z.object({
   projectId: z.string().min(1, 'Project ID is required.'),
+  quotationNumber: z.string().optional(),
+  isAdditionalWork: z.boolean().optional().default(false),
   validityDays: z.number().int().positive().optional().default(30),
   isGstApplicable: z.boolean().optional().default(true),
   taxPercentage: z.number().nonnegative().optional().default(18.0),
@@ -12,11 +14,19 @@ const createQuotationSchema = z.object({
   items: z.array(
     z.object({
       category: z.string().optional().default('General Civil Work'),
-      itemDescription: z.string().min(2, 'Item description is required.'),
-      unit: z.string().min(1, 'Unit is required.'),
-      quantity: z.number().positive('Quantity must be greater than zero.'),
-      unitRate: z.number().positive('Unit rate must be greater than zero.'),
-    })
+      itemDescription: z.string().min(1, 'Item description is required.'),
+      unit: z.string().optional().default('LS'),
+      quantity: z.coerce.number().positive().optional().default(1),
+      unitRate: z.coerce.number().nonnegative().optional().default(0),
+      price: z.coerce.number().nonnegative().optional(),
+      amount: z.coerce.number().nonnegative().optional(),
+    }).transform((item) => ({
+      category: item.category || 'General Civil Work',
+      itemDescription: item.itemDescription,
+      unit: item.unit || 'LS',
+      quantity: item.quantity || 1,
+      unitRate: item.unitRate || item.price || item.amount || 0,
+    }))
   ).min(1, 'At least one construction line item is required.'),
   paymentSchedule: z.array(
     z.object({
