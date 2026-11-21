@@ -734,7 +734,7 @@ export const ProjectWorkspacePage: React.FC = () => {
             <p>
               Approved contractor expenditure ({formatIndianCurrency(approvedExpenditure)}) exceeds client payments
               received ({formatIndianCurrency(clientPayments)}) by{' '}
-              <strong>{formatIndianCurrency(fundingGap)}</strong>. Jyothi Builders is currently funding this project
+              <strong>{formatIndianCurrency(fundingGap)}</strong>. Jothy Builder is currently funding this project
               out of pocket.
             </p>
           </div>
@@ -1911,6 +1911,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                       alert('Please enter a valid budget amount.');
                       return;
                     }
+                    setIsIncreaseBudgetOpen(false);
                     setConfirmIncreaseOpen(true);
                   }}
                   className="bg-indigo-900 hover:bg-indigo-800"
@@ -1924,7 +1925,12 @@ export const ProjectWorkspacePage: React.FC = () => {
           {/* Confirmation Dialog for Budget Revision */}
           <ConfirmationDialog
             isOpen={confirmIncreaseOpen}
-            onClose={() => !isUpdatingBudget && setConfirmIncreaseOpen(false)}
+            onClose={() => {
+              if (!isUpdatingBudget) {
+                setConfirmIncreaseOpen(false);
+                setIsIncreaseBudgetOpen(true);
+              }
+            }}
             onConfirm={handleIncreaseBudget}
             isLoading={isUpdatingBudget}
             title="Confirm Project Budget Modification"

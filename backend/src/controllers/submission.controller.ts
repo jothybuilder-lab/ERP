@@ -1,0 +1,264 @@
+import { Request, Response } from 'express';
+import { prisma } from '../lib/prisma';
+
+export class SubmissionController {
+  /**
+   * Get unified submissions and activities recorded by the logged-in Site Engineer.
+   * Consolidates:
+   * A. Material Deliveries (MaterialRecord)
+   * B. Daily Expenses (Expense)
+   * C. Labour Attendance / Labour Records (LabourRecord)
+   * D. Daily Site Updates / Progress Records (ProjectUpdate)
+   * 
+   * Strictly scopes to the currently authenticated user's records.
+   * Admins can view all or filter by specific engineer.
+   */
+  static async getMySubmissions(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { type, projectId, status, search } = req.query;
+
+      const targetUserId =
+        user.role === 'ADMIN' && typeof req.query.engineerId === 'string'
+          ? req.query.engineerId
+          : user.role === 'SITE_ENGINEER'
+          ? user.id
+          : undefined;
+
+      const projectFilter =
+        projectId && typeof projectId === 'string' && projectId !== 'ALL'
+          ? projectId
+          : undefined;
+
+      // 1. Fetch Expenses
+      const expenseWhere: any = {};
+      if (targetUserId) expenseWhere.submittedById = targetUserId;
+      if (projectFilter) expenseWhere.projectId = projectFilter;
+
+      // 2. Fetch Materials
+      const materialWhere: any = {};
+      if (targetUserId) materialWhere.recordedById = targetUserId;
+      if (projectFilter) materialWhere.projectId = projectFilter;
+
+      // 3. Fetch Labour Records
+      const labourWhere: any = {};
+      if (targetUserId) labourWhere.recordedById = targetUserId;
+      if (projectFilter) labourWhere.projectId = projectFilter;
+
+      // 4. Fetch Project Updates / Progress Logs
+      const updateWhere: any = {};
+      if (targetUserId) updateWhere.submittedById = targetUserId;
+      if (projectFilter) updateWhere.projectId = projectFilter;
+
+      const [expenses, materials, labourRecords, siteUpdates] = await Promise.all([
+        prisma.expense.findMany({
+          where: expenseWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            submittedBy: { select: { id: true, fullName: true, role: true } },
+          },
+          orderBy: { expenseDate: 'desc' },
+        }),
+        prisma.materialRecord.findMany({
+          where: materialWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            recordedBy: { select: { id: true, fullName: true, role: true } },
+          },
+          orderBy: { deliveryDate: 'desc' },
+        }),
+        prisma.labourRecord.findMany({
+          where: labourWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            recordedBy: { select: { id: true, fullName: true, role: true } },
+          },
+          orderBy: { workDate: 'desc' },
+        }),
+        prisma.projectUpdate.findMany({
+          where: updateWhere,
+          include: {
+            project: { select: { id: true, projectCode: true, projectName: true } },
+            submittedBy: { select: { id: true, fullName: true, role: true } },
+          },
+          orderBy: { updateDate: 'desc' },
+        }),
+      ]);
+
+      // Normalize into unified activity items
+      const activities: any[] = [];
+
+      // A. Expenses
+      for (const e of expenses) {
+        const normStatus = e.status === 'APPROVED' ? 'APPROVED' : e.status === 'REJECTED' ? 'REJECTED' : 'PENDING';
+        activities.push({
+          id: e.id,
+          type: 'EXPENSE',
+          typeLabel: 'Daily Expense',
+          projectId: e.projectId,
+          projectCode: e.project?.projectCode || '',
+          projectName: e.project?.projectName || 'Site not linked',
+          category: e.category,
+          amount: Number(e.amount) || 0,
+          date: e.expenseDate ? new Date(e.expenseDate).toISOString().split('T')[0] : '',
+          status: normStatus,
+          rawStatus: e.status,
+          paymentStatus: e.paymentStatus || 'UNPAID',
+          vendorOrPerson: e.paidToVendor || 'Site Staff',
+          paymentMode: e.paymentMode || 'CASH',
+          description: e.description || `${e.category} expense`,
+          invoiceNumber: e.invoiceNumber || '',
+          rejectionReason: e.rejectionReason || '',
+          submittedBy: e.submittedBy?.fullName || user.fullName,
+          createdAt: e.createdAt.toISOString(),
+        });
+      }
+
+      // B. Materials
+      for (const m of materials) {
+        const normStatus =
+          m.verificationStatus === 'VERIFIED'
+            ? 'APPROVED'
+            : m.verificationStatus === 'REJECTED'
+            ? 'REJECTED'
+            : 'PENDING';
+
+        const categoryVal = m.materialCategory || 'Cement';
+
+        activities.push({
+          id: m.id,
+          type: 'MATERIAL',
+          typeLabel: 'Material Delivery',
+          projectId: m.projectId,
+          projectCode: m.project?.projectCode || '',
+          projectName: m.project?.projectName || 'Site not linked',
+          category: categoryVal,
+          materialCategory: categoryVal,
+          materialName: m.materialName,
+          supplier: m.supplierName,
+          supplierContact: m.supplierContact || '',
+          quantity: Number(m.quantity) || 0,
+          unit: m.unit || 'BAGS',
+          unitPrice: Number(m.unitPrice) || 0,
+          amount: Number(m.totalCost) || 0,
+          date: m.deliveryDate ? new Date(m.deliveryDate).toISOString().split('T')[0] : '',
+          status: normStatus,
+          rawStatus: m.verificationStatus,
+          paymentStatus: m.paymentStatus || 'UNPAID',
+          description: `${m.quantity} ${m.unit} of ${m.materialName} (${categoryVal})`,
+          invoiceNumber: m.invoiceNumber || '',
+          notes: m.notes || '',
+          rejectionReason: m.rejectionReason || '',
+          submittedBy: m.recordedBy?.fullName || user.fullName,
+          createdAt: m.createdAt.toISOString(),
+        });
+      }
+
+      // C. Labour Attendance
+      for (const l of labourRecords) {
+        const normStatus = l.paymentStatus === 'DISBURSED' ? 'APPROVED' : 'PENDING';
+        activities.push({
+          id: l.id,
+          type: 'LABOUR',
+          typeLabel: 'Labour Attendance',
+          projectId: l.projectId,
+          projectCode: l.project?.projectCode || '',
+          projectName: l.project?.projectName || 'Site not linked',
+          category: l.tradeType,
+          tradeType: l.tradeType,
+          workerCount: l.workerCount || 1,
+          numberOfDays: l.numberOfDays || 1.0,
+          wageRate: Number(l.wageRate) || 0,
+          amount: Number(l.totalWage) || 0,
+          date: l.workDate ? new Date(l.workDate).toISOString().split('T')[0] : '',
+          status: normStatus,
+          rawStatus: l.paymentStatus,
+          paymentStatus: l.paymentStatus || 'PENDING',
+          description: `${l.workerCount} ${l.tradeType} workers logged on site`,
+          notes: l.notes || '',
+          submittedBy: l.recordedBy?.fullName || user.fullName,
+          createdAt: l.createdAt.toISOString(),
+        });
+      }
+
+      // D. Daily Site Updates / Progress Records
+      for (const u of siteUpdates) {
+        activities.push({
+          id: u.id,
+          type: 'SITE_UPDATE',
+          typeLabel: 'Daily Site Update',
+          projectId: u.projectId,
+          projectCode: u.project?.projectCode || '',
+          projectName: u.project?.projectName || 'Site not linked',
+          category: 'SITE_PROGRESS',
+          amount: 0,
+          date: u.updateDate ? new Date(u.updateDate).toISOString().split('T')[0] : '',
+          status: 'RECORDED',
+          rawStatus: 'RECORDED',
+          workCompleted: u.workCompleted,
+          workInProgress: u.workInProgress,
+          challenges: u.challenges || '',
+          description: `Execution Progress: ${u.workCompleted.slice(0, 100)}...`,
+          notes: u.notes || '',
+          submittedBy: u.submittedBy?.fullName || user.fullName,
+          createdAt: u.createdAt.toISOString(),
+        });
+      }
+
+      // Sort by record/submission date descending
+      activities.sort((a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime());
+
+      // Filter by type if requested
+      let filtered = activities;
+      if (type && typeof type === 'string' && type !== 'ALL') {
+        filtered = filtered.filter((a) => a.type === type.toUpperCase());
+      }
+
+      // Filter by status if requested
+      if (status && typeof status === 'string' && status !== 'ALL') {
+        filtered = filtered.filter((a) => a.status === status.toUpperCase());
+      }
+
+      // Filter by search keyword
+      if (search && typeof search === 'string' && search.trim() !== '') {
+        const q = search.trim().toLowerCase();
+        filtered = filtered.filter(
+          (a) =>
+            a.projectName.toLowerCase().includes(q) ||
+            a.projectCode.toLowerCase().includes(q) ||
+            a.category.toLowerCase().includes(q) ||
+            a.description.toLowerCase().includes(q) ||
+            (a.vendorOrPerson && a.vendorOrPerson.toLowerCase().includes(q)) ||
+            (a.supplier && a.supplier.toLowerCase().includes(q)) ||
+            (a.materialName && a.materialName.toLowerCase().includes(q))
+        );
+      }
+
+      // Compute statistics counts
+      const counts = {
+        total: activities.length,
+        expense: activities.filter((a) => a.type === 'EXPENSE').length,
+        material: activities.filter((a) => a.type === 'MATERIAL').length,
+        labour: activities.filter((a) => a.type === 'LABOUR').length,
+        siteUpdate: activities.filter((a) => a.type === 'SITE_UPDATE').length,
+        pending: activities.filter((a) => a.status === 'PENDING').length,
+        approved: activities.filter((a) => a.status === 'APPROVED' || a.status === 'RECORDED').length,
+        rejected: activities.filter((a) => a.status === 'REJECTED').length,
+      };
+
+      res.status(200).json({
+        success: true,
+        count: filtered.length,
+        counts,
+        data: filtered,
+      });
+    } catch (error: any) {
+      console.error('Failed to retrieve unified submissions:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to retrieve unified submissions history.',
+      });
+    }
+  }
+}

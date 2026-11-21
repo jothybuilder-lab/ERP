@@ -37,15 +37,6 @@ export class ProjectUpdateController {
         if (endDate) whereClause.updateDate.lte = new Date(endDate as string);
       }
 
-      // Restrict Site Engineer to assigned projects
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.project = {
-          assignments: {
-            some: { userId: user.id },
-          },
-        };
-      }
-
       const updates = await prisma.projectUpdate.findMany({
         where: whereClause,
         include: {
@@ -93,25 +84,19 @@ export class ProjectUpdateController {
 
       const { projectId, updateDate, workCompleted, workInProgress, challenges, notes } = validation.data;
 
-      // Site Engineer allocation check
-      if (user.role === 'SITE_ENGINEER') {
-        const assignment = await prisma.projectAssignment.findUnique({
-          where: {
-            projectId_userId: {
-              projectId,
-              userId: user.id,
-            },
-          },
-        });
+      // Verify project exists in database
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, projectName: true, status: true },
+      });
 
-        if (!assignment) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'You can only submit progress updates for projects allocated to you.',
-          });
-          return;
-        }
+      if (!project) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Referenced construction project does not exist.',
+        });
+        return;
       }
 
       const recordDate = updateDate ? new Date(updateDate) : new Date();

@@ -143,7 +143,7 @@ export const ReportsPage: React.FC = () => {
       const blob = await res.blob();
       const ext = format === 'pdf' ? 'pdf' : 'xlsx';
       const cleanProjectCode = activeProject?.projectCode?.replace(/[^a-zA-Z0-9_-]/g, '_') || 'PROJECT';
-      const filename = `JyothiBuilders_${cleanProjectCode}_${selectedReportType}_${selectedPeriod}.${ext}`;
+      const filename = `JothyBuilder_${cleanProjectCode}_${selectedReportType}_${selectedPeriod}.${ext}`;
 
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -690,7 +690,7 @@ export const ReportsPage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between p-3 bg-slate-100 rounded-lg">
             <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-              <FileBarChart className="w-4 h-4 text-[#184E9C]" /> Official Jyothi Builders Report Format
+              <FileBarChart className="w-4 h-4 text-[#184E9C]" /> Official Jothy Builder Report Format
             </span>
             <div className="flex items-center gap-2">
               <Button
@@ -725,7 +725,7 @@ export const ReportsPage: React.FC = () => {
           <div className="p-6 bg-white border border-slate-300 rounded-lg shadow-sm text-slate-800 text-xs space-y-4">
             <div className="border-b-2 border-[#184E9C] pb-3 flex justify-between items-start">
               <div>
-                <h2 className="text-lg font-black text-[#184E9C]">JYOTHI BUILDERS</h2>
+                <h2 className="text-lg font-black text-[#184E9C]">JOTHY BUILDER</h2>
                 <p className="text-[10px] font-bold text-[#F37021] uppercase">Official Project Management Report</p>
                 <p className="text-[10px] text-slate-500 mt-0.5">Site: {activeProject?.siteAddress}</p>
               </div>
@@ -748,7 +748,7 @@ export const ReportsPage: React.FC = () => {
             </div>
 
             <div className="pt-4 border-t border-slate-200 flex justify-between text-[10px] text-slate-500">
-              <span>Jyothi Builders Construction ERP Reporting Engine</span>
+              <span>Jothy Builder Construction ERP Reporting Engine</span>
               <span>Generated for Internal & Client Review</span>
             </div>
           </div>

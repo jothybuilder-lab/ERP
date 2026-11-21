@@ -75,6 +75,7 @@ export interface MaterialRecord {
   projectCode?: string;
   materialName: string;
   category?: string;
+  materialCategory?: string;
   unit: string;
   quantity?: number;
   quantityOrdered?: number;

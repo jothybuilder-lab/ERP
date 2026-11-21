@@ -32,14 +32,6 @@ export class PaymentController {
         whereClause.projectId = projectId;
       }
 
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.project = {
-          assignments: {
-            some: { userId: user.id },
-          },
-        };
-      }
-
       const payments = await prisma.clientPayment.findMany({
         where: whereClause,
         include: {

@@ -12,6 +12,7 @@ import engineerRoutes from './engineer.routes';
 import projectUpdateRoutes from './projectUpdate.routes';
 import dailyUpdateRoutes from './dailyUpdate.routes';
 import notificationRoutes from './notification.routes';
+import submissionRoutes from './submission.routes';
 
 const router = Router();
 
@@ -28,12 +29,13 @@ router.use('/engineers', engineerRoutes);
 router.use('/project-updates', projectUpdateRoutes);
 router.use('/daily-updates', dailyUpdateRoutes);
 router.use('/notifications', notificationRoutes);
+router.use('/submissions', submissionRoutes);
 
 // Health check endpoint
 router.get('/health', (req, res) => {
   res.json({
     status: 'ok',
-    service: 'Jyothi Builders Construction ERP API',
+    service: 'Jothy Builder Construction ERP API',
     timestamp: new Date().toISOString(),
   });
 });

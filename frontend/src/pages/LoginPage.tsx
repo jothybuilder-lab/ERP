@@ -25,7 +25,7 @@ export const LoginPage: React.FC = () => {
 
   // Form State
   const [selectedRole, setSelectedRole] = useState<UserRole>('ADMIN');
-  const [email, setEmail] = useState('admin@jyothibuilders.com');
+  const [email, setEmail] = useState('admin@jothybuilder.com');
   const [password, setPassword] = useState('SecurePass123!');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -38,10 +38,10 @@ export const LoginPage: React.FC = () => {
     setSelectedRole(role);
     setErrorMessage(null);
     if (role === 'ADMIN') {
-      setEmail('admin@jyothibuilders.com');
+      setEmail('admin@jothybuilder.com');
       setPassword('SecurePass123!');
     } else {
-      setEmail('rajesh.site@jyothibuilders.com');
+      setEmail('rajesh.site@jothybuilder.com');
       setPassword('SecurePass123!');
     }
   };
@@ -109,7 +109,7 @@ export const LoginPage: React.FC = () => {
               <div className="w-10 h-10 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center p-1 shadow-sm backdrop-blur-sm overflow-hidden">
                 <img
                   src="/jothy-builder-mark.png"
-                  alt="Jyothi Builders"
+                  alt="Jothy Builder"
                   className="w-full h-full object-contain filter drop-shadow-sm"
                   onError={(e) => {
                     const target = e.target as HTMLElement;
@@ -122,7 +122,7 @@ export const LoginPage: React.FC = () => {
               </div>
               <div className="leading-tight">
                 <h1 className="font-extrabold text-xs sm:text-sm tracking-wider text-white uppercase">
-                  JYOTHI BUILDERS
+                  JOTHY BUILDER
                 </h1>
                 <p className="text-[10px] text-indigo-400 font-bold tracking-wider uppercase">
                   Creating Perfection • ERP
@@ -206,7 +206,7 @@ export const LoginPage: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@jyothibuilders.com"
+                  placeholder="name@jothybuilder.com"
                   className="w-full pl-10 pr-3.5 py-2.5 text-xs bg-slate-900/70 hover:bg-slate-900 focus:bg-slate-900 border border-slate-800 rounded-xl text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/25 focus:border-indigo-500 transition-all font-medium"
                 />
               </div>
@@ -294,7 +294,7 @@ export const LoginPage: React.FC = () => {
           <div className="flex items-center justify-between text-xs text-slate-400">
             <span className="flex items-center gap-1.5 font-medium">
               <Building2 className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Jyothi Builders Head Office</span>
+              <span>Jothy Builder Head Office</span>
             </span>
 
             <button
@@ -332,13 +332,13 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-300 leading-relaxed mb-4">
-              To reset your credentials or request assignment to an active project site, contact the Jyothi Builders Central Administrator:
+              To reset your credentials or request assignment to an active project site, contact the Jothy Builder Central Administrator:
             </p>
 
             <div className="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 text-xs space-y-1 mb-5">
               <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Head Office Contact</p>
               <p className="font-bold text-white">+91 94440 00001</p>
-              <p className="text-indigo-400 font-mono font-medium">admin@jyothibuilders.com</p>
+              <p className="text-indigo-400 font-mono font-medium">admin@jothybuilder.com</p>
             </div>
 
             <button

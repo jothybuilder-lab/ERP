@@ -30,22 +30,24 @@ export function authorizeProjectAccess(paramName: string = 'projectId') {
         return;
       }
 
-      // Verify if the Site Engineer is assigned to this specific project
-      const assignment = await prisma.projectAssignment.findUnique({
-        where: {
-          projectId_userId: {
-            projectId: projectId,
-            userId: req.user.id,
-          },
-        },
+      // Verify project exists in database
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, status: true },
       });
 
-      if (!assignment) {
-        res.status(403).json({
+      if (!project) {
+        res.status(404).json({
           success: false,
-          error: 'Forbidden',
-          message: 'Access denied: You are not allocated to this construction project site.',
+          error: 'NotFound',
+          message: 'Referenced construction project does not exist.',
         });
+        return;
+      }
+
+      // Active Site Engineers have shared organization-wide access to all construction projects
+      if (req.user.role === 'SITE_ENGINEER') {
+        next();
         return;
       }
 

@@ -309,7 +309,7 @@ export const UIComponentShowcasePage: React.FC = () => {
             ? 'Payment Disbursed'
             : 'Information Notice'
         }
-        message="This is a live interactive demonstration of the Jyothi Builders confirmation dialog."
+        message="This is a live interactive demonstration of the Jothy Builder confirmation dialog."
         variant={confirmDialogType || 'warning'}
         confirmText="Confirm Action"
       />

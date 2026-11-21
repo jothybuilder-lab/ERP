@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jyothi-builders-pwa-v2';
+const CACHE_NAME = 'jothy-builder-pwa-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

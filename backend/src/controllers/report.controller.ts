@@ -124,7 +124,7 @@ export class ReportController {
         user.role
       );
 
-      const filename = `JyothiBuilders-${reportType}-${period || 'all'}-${Date.now()}.pdf`;
+      const filename = `JothyBuilder-${reportType}-${period || 'all'}-${Date.now()}.pdf`;
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', buffer.length);
@@ -219,7 +219,7 @@ export class ReportController {
         user.role
       );
 
-      const filename = `JyothiBuilders-${reportType}-${period || 'all'}-${Date.now()}.xlsx`;
+      const filename = `JothyBuilder-${reportType}-${period || 'all'}-${Date.now()}.xlsx`;
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

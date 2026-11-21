@@ -1,5 +1,5 @@
 /**
- * Formal number-to-words currency converter for Jyothi Builders official reports.
+ * Formal number-to-words currency converter for Jothy Builder official reports.
  * Converts numerical currency values into formal Indian English words.
  */
 

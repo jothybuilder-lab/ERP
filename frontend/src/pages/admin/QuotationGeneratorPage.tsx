@@ -978,13 +978,13 @@ export const QuotationGeneratorPage: React.FC = () => {
             {/* Header */}
             <div className="border-b-2 border-[#184E9C] pb-4 flex items-start justify-between">
               <div>
-                <h2 className="text-xl font-black text-[#184E9C] tracking-tight">JYOTHI BUILDERS</h2>
+                <h2 className="text-xl font-black text-[#184E9C] tracking-tight">JOTHY BUILDER</h2>
                 <p className="text-[10px] font-bold text-[#F37021] uppercase tracking-wider">
                   Civil Engineering Contractors & Infrastructure Developers
                 </p>
                 <p className="text-[10px] text-slate-500 mt-1">
                   No. 14, Trunk Road, Poonamallee, Chennai - 600056 | GSTIN: 33AABCJ1234F1Z5<br />
-                  Phone: +91 94440 12345 | Email: contact@jyothibuilders.com
+                  Phone: +91 94440 12345 | Email: contact@jothybuilder.com
                 </p>
               </div>
               <div className="text-right">
@@ -1113,7 +1113,7 @@ export const QuotationGeneratorPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200">
                 <div className="border-t border-slate-400 pt-1 text-center">
-                  <p className="font-bold text-slate-800 text-[11px]">For JYOTHI BUILDERS</p>
+                  <p className="font-bold text-slate-800 text-[11px]">For JOTHY BUILDER</p>
                   <p className="text-[10px] text-slate-500">Authorized Signatory</p>
                 </div>
                 <div className="border-t border-slate-400 pt-1 text-center">

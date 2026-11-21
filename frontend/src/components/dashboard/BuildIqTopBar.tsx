@@ -48,7 +48,7 @@ export const BuildIqTopBar: React.FC<BuildIqTopBarProps> = ({ onOpenAiAssistant 
             Build<span className="text-[#4285F4]">IQ</span>
           </span>
           <span className="text-[10px] text-slate-400 font-medium px-1.5 py-0.5 rounded bg-slate-800/80 hidden xl:inline">
-            Jyothi Builders
+            Jothy Builder
           </span>
         </div>
       </div>

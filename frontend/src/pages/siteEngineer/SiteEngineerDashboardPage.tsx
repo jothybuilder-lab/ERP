@@ -139,18 +139,18 @@ export const SiteEngineerDashboardPage: React.FC = () => {
             </div>
           </Link>
 
-          <Link to="/progress-updates" className="block">
+          <Link to="/my-submissions" className="block">
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 hover:border-indigo-600 shadow-xs hover:shadow-md transition-all flex items-center gap-3.5 group">
               <div className="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition-transform">
                 <ClipboardList className="w-6 h-6" />
               </div>
               <div className="flex-1">
                 <h3 className="font-bold text-sm text-slate-900 group-hover:text-indigo-600 transition-colors">
-                  Daily Progress Log
+                  My Submissions
                 </h3>
-                <p className="text-xs text-slate-500">Submit site execution logs</p>
+                <p className="text-xs text-slate-500">Track all site submissions & approvals</p>
               </div>
-              <PlusCircle className="w-5 h-5 text-slate-300 group-hover:text-indigo-600 transition-colors" />
+              <ArrowRight className="w-5 h-5 text-slate-300 group-hover:text-indigo-600 transition-colors" />
             </div>
           </Link>
         </div>
@@ -159,9 +159,9 @@ export const SiteEngineerDashboardPage: React.FC = () => {
       {/* Assigned Construction Sites */}
       <Card>
         <CardHeader>
-          <CardTitle>My Assigned Construction Sites ({projects.length})</CardTitle>
+          <CardTitle>Active Construction Sites ({projects.length})</CardTitle>
           <CardDescription>
-            Live database records of active projects under your field supervision
+            Live database records of active company projects available for site logging
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -172,9 +172,9 @@ export const SiteEngineerDashboardPage: React.FC = () => {
               <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#184E9C] flex items-center justify-center mb-2">
                 <Building2 className="w-6 h-6" />
               </div>
-              <p className="font-extrabold text-sm text-slate-900">No Construction Sites Assigned</p>
+              <p className="font-extrabold text-sm text-slate-900">No Construction Sites Available</p>
               <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                You currently do not have any active site assignments. Contact the Managing Director to assign you to a registered project.
+                There are currently no active construction projects registered in the company database.
               </p>
             </div>
           ) : (
@@ -226,9 +226,9 @@ export const SiteEngineerDashboardPage: React.FC = () => {
                         + Material
                       </Button>
                     </Link>
-                    <Link to="/progress-updates">
-                      <Button variant="primary" size="sm" fullWidth className="text-[11px] px-1 bg-indigo-600 hover:bg-indigo-700">
-                        + Progress
+                    <Link to="/labour-log">
+                      <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50">
+                        + Labour
                       </Button>
                     </Link>
                   </div>
@@ -274,7 +274,19 @@ export const SiteEngineerDashboardPage: React.FC = () => {
                         })}
                       </span>
                     </div>
-                    <p className="text-sm font-semibold text-slate-900 mt-1">{exp.description || exp.category}</p>
+
+                    {/* Associated Construction Site Name (Requirement 4) */}
+                    <div className="flex items-center gap-1.5 text-xs text-indigo-950 font-bold mt-1">
+                      <Building2 className="w-3.5 h-3.5 text-indigo-600 flex-shrink-0" />
+                      <span>{exp.project?.projectName || 'Site not linked'}</span>
+                      {exp.project?.projectCode && (
+                        <span className="text-[10px] font-mono text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded font-normal">
+                          {exp.project.projectCode}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-sm font-semibold text-slate-900 mt-0.5">{exp.description || exp.category}</p>
                     <p className="text-xs text-slate-500">Paid to: {exp.paidToVendor || 'Site Staff'} ({exp.paymentMode})</p>
                   </div>
 

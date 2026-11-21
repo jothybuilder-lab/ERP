@@ -36,7 +36,7 @@ export const PwaInstallBanner: React.FC = () => {
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-      console.log('User accepted the Jyothi Builders PWA installation');
+      console.log('User accepted the Jothy Builder PWA installation');
     }
     setDeferredPrompt(null);
     setShowBanner(false);
@@ -65,7 +65,7 @@ export const PwaInstallBanner: React.FC = () => {
               <Smartphone className="w-5 h-5 text-amber-400" />
             </div>
             <div>
-              <h4 className="text-xs font-bold leading-tight">Install Jyothi Builders App</h4>
+              <h4 className="text-xs font-bold leading-tight">Install Jothy Builder App</h4>
               <p className="text-[11px] text-slate-300 leading-tight">
                 Add to your home screen for quick site logging and fast performance.
               </p>

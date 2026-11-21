@@ -26,7 +26,7 @@ const SiteEngineerDashboardPage = lazy(() => import('../pages/siteEngineer/SiteE
 const DailyExpenseEntryPage = lazy(() => import('../pages/siteEngineer/DailyExpenseEntryPage').then((m) => ({ default: m.DailyExpenseEntryPage })));
 const MaterialDeliveryPage = lazy(() => import('../pages/siteEngineer/MaterialDeliveryPage').then((m) => ({ default: m.MaterialDeliveryPage })));
 const LabourLogPage = lazy(() => import('../pages/siteEngineer/LabourLogPage').then((m) => ({ default: m.LabourLogPage })));
-const DailyProjectUpdatePage = lazy(() => import('../pages/siteEngineer/DailyProjectUpdatePage').then((m) => ({ default: m.DailyProjectUpdatePage })));
+const MySubmissionsPage = lazy(() => import('../pages/siteEngineer/MySubmissionsPage').then((m) => ({ default: m.MySubmissionsPage })));
 const UIComponentShowcasePage = lazy(() => import('../pages/UIComponentShowcasePage').then((m) => ({ default: m.UIComponentShowcasePage })));
 
 export const AppRoutes: React.FC = () => {
@@ -87,8 +87,9 @@ export const AppRoutes: React.FC = () => {
           {/* Site Engineer Routes */}
           <Route path="/submit-expense" element={<DailyExpenseEntryPage />} />
           <Route path="/materials-delivered" element={<MaterialDeliveryPage />} />
-          <Route path="/progress-updates" element={<DailyProjectUpdatePage />} />
-          <Route path="/my-submissions" element={<ExpenseApprovalsPage />} />
+          <Route path="/labour-log" element={<LabourLogPage />} />
+          <Route path="/my-submissions" element={<MySubmissionsPage />} />
+          <Route path="/progress-updates" element={<Navigate to="/my-submissions" replace />} />
 
           {/* Interactive UI Showcase */}
           <Route path="/showcase" element={<UIComponentShowcasePage />} />

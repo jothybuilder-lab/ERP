@@ -334,7 +334,7 @@ export const SiteEngineersPage: React.FC = () => {
               <Input
                 type="email"
                 required
-                placeholder="rajesh.site@jyothibuilders.com"
+                placeholder="rajesh.site@jothybuilder.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />

@@ -1,5 +1,5 @@
 /**
- * Indian Currency and Number Formatting Utility for Jyothi Builders CRM
+ * Indian Currency and Number Formatting Utility for Jothy Builder CRM
  */
 
 export const formatIndianCurrency = (

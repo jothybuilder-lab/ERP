@@ -13,7 +13,7 @@ interface AuthContextType {
 
 const DEFAULT_ADMIN: User = {
   id: 'usr-admin-1',
-  email: 'admin@jyothibuilders.com',
+  email: 'admin@jothybuilder.com',
   fullName: 'Managing Director (Admin)',
   role: 'ADMIN',
   phone: '+91 94440 00001',
@@ -21,7 +21,7 @@ const DEFAULT_ADMIN: User = {
 
 const DEFAULT_SITE_ENGINEER: User = {
   id: 'usr-se-1',
-  email: 'rajesh.site@jyothibuilders.com',
+  email: 'rajesh.site@jothybuilder.com',
   fullName: 'R. Rajesh (Lead Site Engineer)',
   role: 'SITE_ENGINEER',
   phone: '+91 98401 22334',

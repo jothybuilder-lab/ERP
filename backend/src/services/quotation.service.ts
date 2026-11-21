@@ -327,7 +327,7 @@ export class QuotationService {
         margin: 36, // 0.5 inch margins
         info: {
           Title: `Quotation ${quotation.quotationNumber} - ${project.projectName}`,
-          Author: 'Jyothi Builders',
+          Author: 'Jothy Builder',
           Subject: 'Construction Quotation & Cost Estimate',
         },
       });
@@ -371,10 +371,10 @@ export class QuotationService {
       }
 
       // Company Title & Corporate Info
-      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JYOTHI BUILDERS', 92, 38);
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JOTHY BUILDER', 92, 38);
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(accentGold).text('CREATING PERFECTION  •  CIVIL INFRASTRUCTURE & CONSTRUCTION ENTERPRISE', 92, 57);
       doc.font('Helvetica').fontSize(7).fillColor(mutedText).text(
-        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jyothibuilders.com',
+        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jothybuilder.com',
         92,
         68,
         { lineGap: 1.5 }
@@ -586,7 +586,7 @@ export class QuotationService {
 
       // Company Signature
       doc.rect(36, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
-      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('For JYOTHI BUILDERS', 44, sigY + 6);
+      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('For JOTHY BUILDER', 44, sigY + 6);
       doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Authorized Signatory (Managing Director)', 44, sigY + 36);
 
       // Client Acceptance
@@ -600,7 +600,7 @@ export class QuotationService {
         doc.switchToPage(i);
         drawDivider(792);
         doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text(
-          `JYOTHI BUILDERS ERP • Official Construction Quotation • Ref: ${quotation.quotationNumber}`,
+          `JOTHY BUILDER ERP • Official Construction Quotation • Ref: ${quotation.quotationNumber}`,
           36,
           798
         );

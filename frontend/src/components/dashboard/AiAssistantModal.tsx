@@ -18,7 +18,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
   const [messages, setMessages] = useState<Array<{ sender: 'user' | 'ai'; text: string }>>([
     {
       sender: 'ai',
-      text: 'Hello! I am your Jyothi Builders Construction AI Assistant. I can analyze project budgets, cost variances, materials procurement, labour burn rates, and financial risks. What would you like to examine today?',
+      text: 'Hello! I am your Jothy Builder Construction AI Assistant. I can analyze project budgets, cost variances, materials procurement, labour burn rates, and financial risks. What would you like to examine today?',
     },
   ]);
 
@@ -49,7 +49,7 @@ export const AiAssistantModal: React.FC<AiAssistantModalProps> = ({
 • Verified physical deliveries at site total ₹43.60 Lakhs.
 • Unpaid supplier invoices: ₹12.60L due for Coromandel 53 Grade Cement.`;
       } else {
-        aiReply = `Jyothi Builders Executive Status:
+        aiReply = `Jothy Builder Executive Status:
 All 3 construction projects are synchronized with the database. Realized profit to date stands at ₹${((metrics?.totalRealizedProfit || 1130000) / 100000).toFixed(2)} Lakhs with ₹${((metrics?.totalOutstandingClientReceivables || 13500000) / 100000).toFixed(2)} Lakhs remaining in milestone collections.`;
       }
 
@@ -58,7 +58,7 @@ All 3 construction projects are synchronized with the database. Realized profit 
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Jyothi Builders — AI Construction Assistant" maxWidth="xl">
+    <Modal isOpen={isOpen} onClose={onClose} title="Jothy Builder — AI Construction Assistant" maxWidth="xl">
       <div className="space-y-4">
         {/* Chat History Box */}
         <div className="h-72 overflow-y-auto space-y-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">

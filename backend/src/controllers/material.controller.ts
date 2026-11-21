@@ -64,15 +64,9 @@ export class MaterialController {
         whereClause.paymentStatus = paymentStatus.toUpperCase();
       }
 
-      // Site Engineer restricted to assigned projects
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.project = {
-          assignments: {
-            some: {
-              userId: user.id,
-            },
-          },
-        };
+      const { recordedById } = req.query;
+      if (recordedById && typeof recordedById === 'string') {
+        whereClause.recordedById = recordedById;
       }
 
       const materials = await prisma.materialRecord.findMany({
@@ -86,10 +80,16 @@ export class MaterialController {
         orderBy: { deliveryDate: 'desc' },
       });
 
+      // Ensure both category and materialCategory are present for complete frontend compatibility
+      const formatted = materials.map((m) => ({
+        ...m,
+        category: m.materialCategory,
+      }));
+
       res.status(200).json({
         success: true,
-        count: materials.length,
-        data: materials,
+        count: formatted.length,
+        data: formatted,
       });
     } catch (error) {
       res.status(500).json({
@@ -128,25 +128,19 @@ export class MaterialController {
 
       const data = validation.data;
 
-      // Site Engineer allocation check
-      if (user.role === 'SITE_ENGINEER') {
-        const assignment = await prisma.projectAssignment.findUnique({
-          where: {
-            projectId_userId: {
-              projectId: data.projectId,
-              userId: user.id,
-            },
-          },
-        });
+      // Verify project exists in database
+      const project = await prisma.project.findUnique({
+        where: { id: data.projectId },
+        select: { id: true, projectName: true, status: true },
+      });
 
-        if (!assignment) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'You can only record materials for projects allocated to you.',
-          });
-          return;
-        }
+      if (!project) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Referenced construction project does not exist.',
+        });
+        return;
       }
 
       const computedTotal = data.totalCost ?? Number((data.quantity * data.unitPrice).toFixed(2));
@@ -444,16 +438,6 @@ export class MaterialController {
       let whereClause: any = {};
       if (projectId && typeof projectId === 'string') {
         whereClause.projectId = projectId;
-      }
-
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.project = {
-          assignments: {
-            some: {
-              userId: user.id,
-            },
-          },
-        };
       }
 
       const materials = await prisma.materialRecord.findMany({

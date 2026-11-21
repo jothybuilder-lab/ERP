@@ -83,7 +83,8 @@ export const MaterialDeliveryPage: React.FC = () => {
             projectId: m.projectId,
             projectName: m.project?.projectName || 'Project Site',
             projectCode: m.project?.projectCode || '',
-            category: m.category || 'Cement',
+            category: m.materialCategory || m.category || 'Cement',
+            materialCategory: m.materialCategory || m.category || 'Cement',
             materialName: m.materialName,
             supplierName: m.supplierName || 'Site Supplier',
             supplierContact: m.supplierContact || '',
@@ -91,7 +92,7 @@ export const MaterialDeliveryPage: React.FC = () => {
             unit: m.unit || 'BAGS',
             unitPrice: Number(m.unitPrice) || 0,
             totalCost: Number(m.totalCost) || 0,
-            invoiceNumber: m.billNumber || '',
+            invoiceNumber: m.invoiceNumber || m.billNumber || '',
             purchaseDate: m.purchaseDate ? new Date(m.purchaseDate).toISOString().split('T')[0] : '',
             deliveryDate: m.deliveryDate ? new Date(m.deliveryDate).toISOString().split('T')[0] : '',
             verificationStatus: m.verificationStatus || 'PENDING',
@@ -163,6 +164,7 @@ export const MaterialDeliveryPage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          materialCategory: materialCategory,
           category: materialCategory,
           materialName: resolvedName,
           supplierName,
@@ -171,6 +173,7 @@ export const MaterialDeliveryPage: React.FC = () => {
           unit,
           unitPrice: up,
           totalCost: cost,
+          invoiceNumber: invoiceNumber,
           billNumber: invoiceNumber,
           purchaseDate,
           deliveryDate,
@@ -270,7 +273,7 @@ export const MaterialDeliveryPage: React.FC = () => {
         <div>
           <p className="font-bold text-slate-900">{row.materialName}</p>
           <span className="inline-block mt-0.5 px-2 py-0.5 rounded text-[10px] font-bold bg-blue-100 text-[#184E9C]">
-            {row.category}
+            {row.materialCategory || row.category}
           </span>
         </div>
       ),

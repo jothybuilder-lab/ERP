@@ -1,5 +1,5 @@
 /**
- * Enterprise API Client for Jyothi Builders CRM
+ * Enterprise API Client for Jothy Builder CRM
  * Handles authenticated API calls with Bearer tokens and HTTP-only credentials.
  * Automatically acquires or refreshes session tokens if missing or expired.
  */
@@ -19,7 +19,7 @@ export async function ensureAuthToken(role: 'ADMIN' | 'SITE_ENGINEER' = 'ADMIN')
 
   try {
     const email =
-      role === 'ADMIN' ? 'admin@jyothibuilders.com' : 'rajesh.site@jyothibuilders.com';
+      role === 'ADMIN' ? 'admin@jothybuilder.com' : 'rajesh.site@jothybuilder.com';
 
     const res = await fetch(getApiUrl('/api/auth/login'), {
       method: 'POST',

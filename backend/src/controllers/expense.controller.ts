@@ -71,15 +71,9 @@ export class ExpenseController {
         whereClause.paymentStatus = paymentStatus.toUpperCase();
       }
 
-      // Site Engineer restricted to assigned projects
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.project = {
-          assignments: {
-            some: {
-              userId: user.id,
-            },
-          },
-        };
+      const { submittedById } = req.query;
+      if (submittedById && typeof submittedById === 'string') {
+        whereClause.submittedById = submittedById;
       }
 
       const [expenses, dailyPending, weeklyPending, totalApproved, totalUnpaid] = await Promise.all([
@@ -103,9 +97,6 @@ export class ExpenseController {
             status: 'PENDING',
             submissionFrequency: 'DAILY',
             ...(whereClause.projectId && { projectId: whereClause.projectId }),
-            ...(user.role === 'SITE_ENGINEER' && {
-              project: { assignments: { some: { userId: user.id } } },
-            }),
           },
         }),
         // Queue counter: Weekly pending
@@ -114,9 +105,6 @@ export class ExpenseController {
             status: 'PENDING',
             submissionFrequency: 'WEEKLY',
             ...(whereClause.projectId && { projectId: whereClause.projectId }),
-            ...(user.role === 'SITE_ENGINEER' && {
-              project: { assignments: { some: { userId: user.id } } },
-            }),
           },
         }),
         // Approved count
@@ -124,9 +112,6 @@ export class ExpenseController {
           where: {
             status: 'APPROVED',
             ...(whereClause.projectId && { projectId: whereClause.projectId }),
-            ...(user.role === 'SITE_ENGINEER' && {
-              project: { assignments: { some: { userId: user.id } } },
-            }),
           },
         }),
         // Unpaid count
@@ -135,9 +120,6 @@ export class ExpenseController {
             status: 'APPROVED',
             paymentStatus: 'UNPAID',
             ...(whereClause.projectId && { projectId: whereClause.projectId }),
-            ...(user.role === 'SITE_ENGINEER' && {
-              project: { assignments: { some: { userId: user.id } } },
-            }),
           },
         }),
       ]);
@@ -189,25 +171,19 @@ export class ExpenseController {
 
       const data = validation.data;
 
-      // Site Engineer allocation check
-      if (user.role === 'SITE_ENGINEER') {
-        const assignment = await prisma.projectAssignment.findUnique({
-          where: {
-            projectId_userId: {
-              projectId: data.projectId,
-              userId: user.id,
-            },
-          },
-        });
+      // Verify project exists in database
+      const project = await prisma.project.findUnique({
+        where: { id: data.projectId },
+        select: { id: true, projectName: true, status: true },
+      });
 
-        if (!assignment) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'You can only submit expenses for projects allocated to you.',
-          });
-          return;
-        }
+      if (!project) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Referenced construction project does not exist.',
+        });
+        return;
       }
 
       const targetExpenseDate = new Date(data.expenseDate);

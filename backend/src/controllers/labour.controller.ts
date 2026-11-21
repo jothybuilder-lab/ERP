@@ -32,18 +32,13 @@ export class LabourController {
   static async getLabourRecords(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
-      const { projectId } = req.query;
+      const { projectId, recordedById } = req.query;
       const where: any = {};
       if (projectId && typeof projectId === 'string' && projectId !== 'ALL') {
         where.projectId = projectId;
       }
-
-      if (user.role === 'SITE_ENGINEER') {
-        where.project = {
-          assignments: {
-            some: { userId: user.id },
-          },
-        };
+      if (recordedById && typeof recordedById === 'string') {
+        where.recordedById = recordedById;
       }
 
       const records = await prisma.labourRecord.findMany({
@@ -89,25 +84,19 @@ export class LabourController {
 
       const data = validation.data;
 
-      // Site Engineer allocation check
-      if (user.role === 'SITE_ENGINEER') {
-        const assignment = await prisma.projectAssignment.findUnique({
-          where: {
-            projectId_userId: {
-              projectId: data.projectId,
-              userId: user.id,
-            },
-          },
-        });
+      // Verify project exists in database
+      const project = await prisma.project.findUnique({
+        where: { id: data.projectId },
+        select: { id: true, projectName: true, status: true },
+      });
 
-        if (!assignment) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'You can only record labour attendance for projects allocated to you.',
-          });
-          return;
-        }
+      if (!project) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Referenced construction project does not exist.',
+        });
+        return;
       }
 
       // Calculate total wage based on method

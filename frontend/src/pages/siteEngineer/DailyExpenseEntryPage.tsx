@@ -126,7 +126,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
       <AlertBanner
         type="info"
         title="Zero-Media Policy: Structured Text & Numerical Entries Only"
-        message="Jyothi Builders ERP maintains clean numerical and ledger records. No receipt photos, bills, or document uploads are required or stored."
+        message="Jothy Builder ERP maintains clean numerical and ledger records. No receipt photos, bills, or document uploads are required or stored."
       />
 
       {isSuccess && (

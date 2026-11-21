@@ -9,10 +9,10 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker
       .register('/sw.js')
       .then((reg) => {
-        console.log('Jyothi Builders PWA Service Worker registered:', reg.scope);
+        console.log('Jothy Builder PWA Service Worker registered:', reg.scope);
       })
       .catch((err) => {
-        console.warn('Jyothi Builders PWA Service Worker registration failed:', err);
+        console.warn('Jothy Builder PWA Service Worker registration failed:', err);
       });
   });
 }

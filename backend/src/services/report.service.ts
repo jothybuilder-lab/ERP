@@ -298,8 +298,8 @@ export class ReportService {
         size: 'A4',
         margin: 36,
         info: {
-          Title: `Jyothi Builders - Official ${reportType} Report - ${project.projectName}`,
-          Author: 'Jyothi Builders ERP Reporting System',
+          Title: `Jothy Builder - Official ${reportType} Report - ${project.projectName}`,
+          Author: 'Jothy Builder ERP Reporting System',
           Subject: 'Official Project Management & Commercial Audit Report',
         },
       });
@@ -344,10 +344,10 @@ export class ReportService {
       }
 
       // Company Title & Corporate Info
-      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JYOTHI BUILDERS', 92, 38);
+      doc.font('Helvetica-Bold').fontSize(16).fillColor(navyColor).text('JOTHY BUILDER', 92, 38);
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(accentGold).text('CREATING PERFECTION  •  CIVIL INFRASTRUCTURE & CONSTRUCTION ENTERPRISE', 92, 57);
       doc.font('Helvetica').fontSize(7).fillColor(mutedText).text(
-        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jyothibuilders.com',
+        'Corporate Office: Plot No. 14, OMR IT Expressway, Sholinganallur, Chennai - 600119\nContact: +91 94440 12345, +91 44 2649 1122  •  Email: contact@jothybuilder.com',
         92,
         68,
         { lineGap: 1.5 }
@@ -484,7 +484,7 @@ export class ReportService {
           doc.addPage();
           currentY = 40;
           // Running header on continuation pages
-          doc.fillColor(navyColor).fontSize(7).font('Helvetica-Bold').text(`JYOTHI BUILDERS  •  ${currentHeader.title} (Cont.)  •  Ref: JB-${project.projectCode}`, 36, 25);
+          doc.fillColor(navyColor).fontSize(7).font('Helvetica-Bold').text(`JOTHY BUILDER  •  ${currentHeader.title} (Cont.)  •  Ref: JB-${project.projectCode}`, 36, 25);
           doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(`Site: ${project.siteAddress}`, 350, 25, { align: 'right' });
           drawDivider(35);
         }
@@ -852,7 +852,7 @@ export class ReportService {
       doc.rect(36, currentY, contentWidth, 70).fill(lightBg).stroke(tableBorder);
       doc.fillColor(navyColor).fontSize(7).font('Helvetica-Bold').text('AUDIT CERTIFICATION & MANAGEMENT SIGN-OFF', 46, currentY + 6);
       doc.fillColor(mutedText).fontSize(6).font('Helvetica').text(
-        'This certified corporate audit report is generated directly from Jyothi Builders ERP transactional ledgers. Verified against approved site vouchers, supplier delivery challans, and banking statements.',
+        'This certified corporate audit report is generated directly from Jothy Builder ERP transactional ledgers. Verified against approved site vouchers, supplier delivery challans, and banking statements.',
         46,
         currentY + 16,
         { width: contentWidth - 20 }
@@ -875,7 +875,7 @@ export class ReportService {
       // Box 3: Executive Director / Admin
       doc.strokeColor(tableBorder).lineWidth(0.5).moveTo(46 + 2 * colWidth, sigY + 18).lineTo(46 + contentWidth - 10, sigY + 18).stroke();
       doc.fillColor(darkText).fontSize(6.5).font('Helvetica-Bold').text('AUTHORIZED & APPROVED BY', 46 + 2 * colWidth, sigY + 21);
-      doc.fillColor(mutedText).fontSize(5.5).font('Helvetica').text('Managing Director (Jyothi Builders)', 46 + 2 * colWidth, sigY + 28);
+      doc.fillColor(mutedText).fontSize(5.5).font('Helvetica').text('Managing Director (Jothy Builder)', 46 + 2 * colWidth, sigY + 28);
 
       // 6. RUNNING FOOTER WITH PAGE NUMBERS
       const range = doc.bufferedPageRange();
@@ -883,7 +883,7 @@ export class ReportService {
         doc.switchToPage(i);
         drawDivider(792);
         doc.fillColor(mutedText).fontSize(6.5).font('Helvetica').text(
-          `JYOTHI BUILDERS ERP • Official Certified Document • Ref: JB-${project.projectCode}`,
+          `JOTHY BUILDER ERP • Official Certified Document • Ref: JB-${project.projectCode}`,
           36,
           798
         );
@@ -910,7 +910,7 @@ export class ReportService {
     const fin = data.financials;
 
     const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'Jyothi Builders ERP Reporting System';
+    workbook.creator = 'Jothy Builder ERP Reporting System';
     workbook.created = new Date();
 
     const sheetName = reportType.replace(/_/g, ' ').slice(0, 31);
@@ -944,7 +944,7 @@ export class ReportService {
     // 1. COMPANY BANNER
     sheet.mergeCells('A1:G1');
     const titleCell = sheet.getCell('A1');
-    titleCell.value = 'JYOTHI BUILDERS — OFFICIAL PROJECT MANAGEMENT & AUDIT REPORT';
+    titleCell.value = 'JOTHY BUILDER — OFFICIAL PROJECT MANAGEMENT & AUDIT REPORT';
     titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
     titleCell.fill = navyHeaderFill;
     titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -1247,7 +1247,7 @@ export class ReportService {
 
     sheet.addRow([]);
     sheet.addRow([
-      'OFFICIAL CERTIFICATION: Generated from Jyothi Builders ERP Database. Verified against site vouchers and banking ledgers.',
+      'OFFICIAL CERTIFICATION: Generated from Jothy Builder ERP Database. Verified against site vouchers and banking ledgers.',
     ]);
     sheet.lastRow!.font = { name: 'Calibri', size: 8, italic: true, color: { argb: 'FF64748B' } };
 

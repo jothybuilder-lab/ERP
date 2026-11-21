@@ -75,7 +75,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Daily Expenses', path: '/submit-expense', icon: <Receipt className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Material Deliveries', path: '/materials-delivered', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Labour Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Daily Progress Log', path: '/progress-updates', icon: <FileText className="w-4 h-4 flex-shrink-0" /> },
     { label: 'My Submissions', path: '/my-submissions', icon: <ClipboardList className="w-4 h-4 flex-shrink-0" /> },
   ];
 
@@ -98,7 +97,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm flex items-center justify-center flex-shrink-0 ring-1 ring-white/20 shadow-sm p-1 overflow-hidden">
           <img
             src="/jothy-builder-mark.png"
-            alt="Jyothi Builders"
+            alt="Jothy Builder"
             className="w-full h-full object-contain filter drop-shadow-sm"
             onError={(e) => {
               const t = e.target as HTMLElement;
@@ -113,7 +112,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {!isCollapsed && (
           <div className="flex flex-col leading-tight min-w-0">
             <span className="text-white font-black text-[13px] tracking-wide truncate">
-              JYOTHI BUILDERS
+              JOTHY BUILDER
             </span>
             <span className="text-purple-200/70 text-[10px] font-semibold tracking-wider uppercase">
               Construction ERP
@@ -241,7 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
         {!isCollapsed && (
           <p className="text-center text-[9px] text-white/20 mt-2 font-medium">
-            Jyothi Builders ERP v2.4
+            Jothy Builder ERP v2.4
           </p>
         )}
       </div>

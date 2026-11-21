@@ -145,7 +145,7 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           />
         </div>
-        <span className="font-extrabold text-xs text-content-primary tracking-wide">JYOTHI BUILDERS</span>
+        <span className="font-extrabold text-xs text-content-primary tracking-wide">JOTHY BUILDER</span>
       </Link>
 
       {/* Search — desktop */}
@@ -303,7 +303,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="absolute right-0 mt-2 w-52 bg-white rounded-2xl shadow-elevated border border-border-default py-1.5 z-50 text-xs">
               <div className="px-3.5 py-2 border-b border-border-default">
                 <p className="font-bold text-content-primary">{currentUser?.fullName}</p>
-                <p className="text-[11px] text-content-secondary truncate">{currentUser?.email || 'user@jyothibuilders.com'}</p>
+                <p className="text-[11px] text-content-secondary truncate">{currentUser?.email || 'user@jothybuilder.com'}</p>
                 <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-lavender-light text-purple-primary">
                   {isAdmin ? 'Admin / Owner Portal' : 'Site Engineer'}
                 </span>

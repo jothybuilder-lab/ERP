@@ -57,6 +57,7 @@ export class AuthController {
       }
 
       const rawIdentifier = (validation.data.email || validation.data.username || '').trim().toLowerCase();
+      const baseName = rawIdentifier.replace(/@(jyothibuilders\.com|jothybuilder\.com)$/, '');
       const { password } = validation.data;
 
       // Resolve user by exact email, alias, or username shorthand
@@ -64,21 +65,29 @@ export class AuthController {
         where: {
           OR: [
             { email: rawIdentifier },
-            { email: `${rawIdentifier}@jyothibuilders.com` },
+            { email: `${baseName}@jothybuilder.com` },
+            { email: `${baseName}@jyothibuilders.com` },
             ...(rawIdentifier.includes('rajesh')
               ? [
                   { email: 'rajesh.site@jyothibuilders.com' },
                   { email: 'rajesh@jyothibuilders.com' },
+                  { email: 'rajesh.site@jothybuilder.com' },
+                  { email: 'rajesh@jothybuilder.com' },
                 ]
               : []),
             ...(rawIdentifier.includes('anand')
               ? [
                   { email: 'anand.site@jyothibuilders.com' },
                   { email: 'anand@jyothibuilders.com' },
+                  { email: 'anand.site@jothybuilder.com' },
+                  { email: 'anand@jothybuilder.com' },
                 ]
               : []),
             ...(rawIdentifier === 'admin' || rawIdentifier.includes('admin')
-              ? [{ email: 'admin@jyothibuilders.com' }]
+              ? [
+                  { email: 'admin@jyothibuilders.com' },
+                  { email: 'admin@jothybuilder.com' },
+                ]
               : []),
           ],
         },

@@ -335,7 +335,7 @@ export const ProjectDetailModal: React.FC<ProjectDetailModalProps> = ({
         {/* Modal Footer */}
         <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-between">
           <span className="text-[11px] text-slate-500 font-medium">
-            Confidential construction records of Jyothi Builders
+            Confidential construction records of Jothy Builder
           </span>
           <button
             onClick={onClose}

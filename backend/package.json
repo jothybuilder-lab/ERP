@@ -1,7 +1,7 @@
 {
-  "name": "jyothy-builders-backend",
+  "name": "jothy-builder-backend",
   "version": "1.0.0",
-  "description": "Jyothy Builders Project Finance & Tracking API - Phase 1",
+  "description": "Jothy Builder Project Finance & Tracking API - Phase 1",
   "main": "dist/server.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",

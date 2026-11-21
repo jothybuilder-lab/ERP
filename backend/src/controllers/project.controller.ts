@@ -24,27 +24,27 @@ const createProjectSchema = z.object({
     gstin: z.string().optional().nullable(),
     notes: z.string().optional().nullable(),
   }),
-  finalAcceptedQuotationAmount: z.number().nonnegative().optional(),
-  quotationAmount: z.number().nonnegative().optional(),
-  approvedAllocatedBudget: z.number().nonnegative().optional(),
-  allocatedBudget: z.number().nonnegative().optional(),
+  finalAcceptedQuotationAmount: z.coerce.number().nonnegative().optional(),
+  quotationAmount: z.coerce.number().nonnegative().optional(),
+  approvedAllocatedBudget: z.coerce.number().nonnegative().optional(),
+  allocatedBudget: z.coerce.number().nonnegative().optional(),
   financials: z
     .object({
-      finalAcceptedQuotationAmount: z.number().nonnegative().optional(),
-      quotationAmount: z.number().nonnegative().optional(),
-      approvedAllocatedBudget: z.number().nonnegative().optional(),
-      allocatedBudget: z.number().nonnegative().optional(),
+      finalAcceptedQuotationAmount: z.coerce.number().nonnegative().optional(),
+      quotationAmount: z.coerce.number().nonnegative().optional(),
+      approvedAllocatedBudget: z.coerce.number().nonnegative().optional(),
+      allocatedBudget: z.coerce.number().nonnegative().optional(),
     })
     .optional(),
-  allocatedMaterialsBudget: z.number().nonnegative().optional(),
-  allocatedLabourBudget: z.number().nonnegative().optional(),
-  allocatedEquipmentBudget: z.number().nonnegative().optional(),
-  allocatedSubcontractBudget: z.number().nonnegative().optional(),
-  allocatedOverheadBudget: z.number().nonnegative().optional(),
+  allocatedMaterialsBudget: z.coerce.number().nonnegative().optional(),
+  allocatedLabourBudget: z.coerce.number().nonnegative().optional(),
+  allocatedEquipmentBudget: z.coerce.number().nonnegative().optional(),
+  allocatedSubcontractBudget: z.coerce.number().nonnegative().optional(),
+  allocatedOverheadBudget: z.coerce.number().nonnegative().optional(),
 });
 
 const increaseBudgetSchema = z.object({
-  newBudget: z.number().positive('Budget must be a positive number'),
+  newBudget: z.coerce.number().positive('Budget must be a positive number'),
   reason: z
     .string()
     .optional()
@@ -80,14 +80,7 @@ export class ProjectController {
         whereClause.status = status;
       }
 
-      if (user.role === 'SITE_ENGINEER') {
-        whereClause.assignments = {
-          some: {
-            userId: user.id,
-          },
-        };
-      }
-
+      // Shared project visibility: all active Site Engineers in the organization have access to active projects
       const projects = await prisma.project.findMany({
         where: whereClause,
         include: {
@@ -256,18 +249,8 @@ export class ProjectController {
         return;
       }
 
-      // Check Site Engineer allocation
-      if (user.role === 'SITE_ENGINEER') {
-        const isAssigned = project.assignments.some((a) => a.userId === user.id);
-        if (!isAssigned) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'Access denied: You are not allocated to this project site.',
-          });
-          return;
-        }
-      }
+      // Shared project visibility: all authenticated Site Engineers can access project workspace
+      // Sensitive quotation & profit metrics will be stripped below via sanitizeProjectFinancials
 
       // Accurate database aggregations across ALL records, never truncated by pagination
       const [approvedExpensesAgg, verifiedMaterialsAgg, disbursedLabourAgg, clientPaymentsAgg] = await Promise.all([
