@@ -42,7 +42,7 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.exp@jyothibuilders.com',
+        email: 'admin.exp@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -51,7 +51,7 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'R. Rajesh (Site Engineer)',
-        email: 'rajesh.exp@jyothibuilders.com',
+        email: 'rajesh.exp@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },
@@ -60,7 +60,7 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
     otherEngineer = await prisma.user.create({
       data: {
         fullName: 'S. Suresh (Site Engineer 2)',
-        email: 'suresh.exp@jyothibuilders.com',
+        email: 'suresh.exp@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

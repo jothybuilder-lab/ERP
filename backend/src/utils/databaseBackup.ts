@@ -35,7 +35,7 @@ export class DatabaseBackupService {
   static async createBackup(customDir?: string): Promise<BackupResult> {
     const dir = customDir || this.getBackupsDir();
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const filename = `jyothi_builders_backup_${timestamp}.db`;
+    const filename = `jothy_builder_backup_${timestamp}.db`;
     const targetFile = path.join(dir, filename);
 
     // Normalize forward slashes for SQLite raw query

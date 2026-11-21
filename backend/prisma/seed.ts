@@ -4,7 +4,7 @@ import { hashPassword } from '../src/utils/crypto';
 const prisma = new PrismaClient();
 
 async function main() {
-  console.log('--- Seeding Jyothi Builders Construction ERP Multi-Year Demo Database ---');
+  console.log('--- Seeding Jothy Builder Construction ERP Multi-Year Demo Database ---');
 
   // 1. Safe Clean Existing Records
   await prisma.projectUpdate.deleteMany();
@@ -33,7 +33,7 @@ async function main() {
   const admin = await prisma.user.create({
     data: {
       fullName: 'Managing Director (Admin)',
-      email: 'admin@jyothibuilders.com',
+      email: 'admin@jothybuilder.com',
       passwordHash,
       role: 'ADMIN',
       phone: '+91 94440 00001',
@@ -44,7 +44,7 @@ async function main() {
   const engineer = await prisma.user.create({
     data: {
       fullName: 'R. Rajesh (Lead Site Engineer)',
-      email: 'rajesh.site@jyothibuilders.com',
+      email: 'rajesh.site@jothybuilder.com',
       passwordHash,
       role: 'SITE_ENGINEER',
       phone: '+91 98401 22334',

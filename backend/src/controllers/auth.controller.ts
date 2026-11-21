@@ -21,7 +21,7 @@ async function ensureDefaultUsersExist() {
       data: [
         {
           fullName: 'Managing Director (Admin)',
-          email: 'admin@jyothibuilders.com',
+          email: 'admin@jothybuilder.com',
           passwordHash,
           role: 'ADMIN',
           phone: '+91 94440 00001',
@@ -29,7 +29,7 @@ async function ensureDefaultUsersExist() {
         },
         {
           fullName: 'R. Rajesh (Lead Site Engineer)',
-          email: 'rajesh.site@jyothibuilders.com',
+          email: 'rajesh.site@jothybuilder.com',
           passwordHash,
           role: 'SITE_ENGINEER',
           phone: '+91 98401 22334',
@@ -57,7 +57,7 @@ export class AuthController {
       }
 
       const rawIdentifier = (validation.data.email || validation.data.username || '').trim().toLowerCase();
-      const baseName = rawIdentifier.replace(/@(jyothibuilders\.com|jothybuilder\.com)$/, '');
+      const baseName = rawIdentifier.replace(/@(jothybuilders\.com|jothybuilder\.com)$/, '');
       const { password } = validation.data;
 
       // Resolve user by exact email, alias, or username shorthand
@@ -66,27 +66,27 @@ export class AuthController {
           OR: [
             { email: rawIdentifier },
             { email: `${baseName}@jothybuilder.com` },
-            { email: `${baseName}@jyothibuilders.com` },
+            { email: `${baseName}@jothybuilders.com` },
             ...(rawIdentifier.includes('rajesh')
               ? [
-                  { email: 'rajesh.site@jyothibuilders.com' },
-                  { email: 'rajesh@jyothibuilders.com' },
                   { email: 'rajesh.site@jothybuilder.com' },
                   { email: 'rajesh@jothybuilder.com' },
+                  { email: 'rajesh.site@jothybuilders.com' },
+                  { email: 'rajesh@jothybuilders.com' },
                 ]
               : []),
             ...(rawIdentifier.includes('anand')
               ? [
-                  { email: 'anand.site@jyothibuilders.com' },
-                  { email: 'anand@jyothibuilders.com' },
                   { email: 'anand.site@jothybuilder.com' },
                   { email: 'anand@jothybuilder.com' },
+                  { email: 'anand.site@jothybuilders.com' },
+                  { email: 'anand@jothybuilders.com' },
                 ]
               : []),
             ...(rawIdentifier === 'admin' || rawIdentifier.includes('admin')
               ? [
-                  { email: 'admin@jyothibuilders.com' },
                   { email: 'admin@jothybuilder.com' },
+                  { email: 'admin@jothybuilders.com' },
                 ]
               : []),
           ],

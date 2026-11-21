@@ -36,7 +36,7 @@ describe('Phase 4: Project Management, Work Packages & Budget Rules Test Suite',
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.pm@jyothibuilders.com',
+        email: 'admin.pm@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -45,7 +45,7 @@ describe('Phase 4: Project Management, Work Packages & Budget Rules Test Suite',
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'R. Rajesh (Site Engineer)',
-        email: 'rajesh.pm@jyothibuilders.com',
+        email: 'rajesh.pm@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

@@ -1,7 +1,7 @@
 import { DatabaseBackupService } from '../src/utils/databaseBackup';
 
 async function main() {
-  console.log('--- Starting Jyothi Builders Database Backup Job ---');
+  console.log('--- Starting Jothy Builder Database Backup Job ---');
   try {
     const backup = await DatabaseBackupService.createBackup();
     console.log('✅ Database Snapshot Successfully Created:');

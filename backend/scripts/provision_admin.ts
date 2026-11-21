@@ -6,7 +6,7 @@ async function provision() {
   const passwordHash = await hashPassword('SecurePass123!');
 
   const admin = await prisma.user.upsert({
-    where: { email: 'admin@jyothibuilders.com' },
+    where: { email: 'admin@jothybuilder.com' },
     update: {
       passwordHash,
       role: 'ADMIN',
@@ -14,7 +14,7 @@ async function provision() {
     },
     create: {
       fullName: 'Managing Director (Admin)',
-      email: 'admin@jyothibuilders.com',
+      email: 'admin@jothybuilder.com',
       passwordHash,
       role: 'ADMIN',
       phone: '+91 94440 00001',
@@ -23,7 +23,7 @@ async function provision() {
   });
 
   const engineer = await prisma.user.upsert({
-    where: { email: 'rajesh.site@jyothibuilders.com' },
+    where: { email: 'rajesh.site@jothybuilder.com' },
     update: {
       passwordHash,
       role: 'SITE_ENGINEER',
@@ -31,7 +31,7 @@ async function provision() {
     },
     create: {
       fullName: 'R. Rajesh (Lead Site Engineer)',
-      email: 'rajesh.site@jyothibuilders.com',
+      email: 'rajesh.site@jothybuilder.com',
       passwordHash,
       role: 'SITE_ENGINEER',
       phone: '+91 98401 22334',

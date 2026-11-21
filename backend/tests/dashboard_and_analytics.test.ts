@@ -41,7 +41,7 @@ describe('Phase 9: Admin Dashboard and Analytics Test Suite', () => {
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.dash@jyothibuilders.com',
+        email: 'admin.dash@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -50,7 +50,7 @@ describe('Phase 9: Admin Dashboard and Analytics Test Suite', () => {
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'S. Ramanathan (Site Engineer)',
-        email: 'ramanathan.dash@jyothibuilders.com',
+        email: 'ramanathan.dash@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

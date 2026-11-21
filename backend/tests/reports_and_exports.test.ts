@@ -40,7 +40,7 @@ describe('Phase 11: Reports and PDF/Excel Exports Test Suite', () => {
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.rep@jyothibuilders.com',
+        email: 'admin.rep@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -49,7 +49,7 @@ describe('Phase 11: Reports and PDF/Excel Exports Test Suite', () => {
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'K. Parthiban (Site Engineer)',
-        email: 'parthiban.rep@jyothibuilders.com',
+        email: 'parthiban.rep@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },
@@ -58,7 +58,7 @@ describe('Phase 11: Reports and PDF/Excel Exports Test Suite', () => {
     unassignedEngineer = await prisma.user.create({
       data: {
         fullName: 'M. Manikandan (Unassigned Engineer)',
-        email: 'manikandan.rep@jyothibuilders.com',
+        email: 'manikandan.rep@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

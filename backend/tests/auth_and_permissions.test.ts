@@ -40,7 +40,7 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin@jyothibuilders.com',
+        email: 'admin@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -49,7 +49,7 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
     engineer1 = await prisma.user.create({
       data: {
         fullName: 'R. Rajesh (Site Engineer 1)',
-        email: 'rajesh@jyothibuilders.com',
+        email: 'rajesh@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },
@@ -58,7 +58,7 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
     engineer2 = await prisma.user.create({
       data: {
         fullName: 'M. Anand (Site Engineer 2)',
-        email: 'anand@jyothibuilders.com',
+        email: 'anand@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },
@@ -178,7 +178,7 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
   describe('1. Authentication & Session Flow', () => {
     it('should authenticate Admin successfully with email & password', async () => {
       const res = await request(app).post('/api/auth/login').send({
-        email: 'admin@jyothibuilders.com',
+        email: 'admin@jothybuilder.com',
         password: 'SecurePass123!',
       });
 
@@ -190,7 +190,7 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
 
     it('should authenticate Site Engineer successfully with role SITE_ENGINEER', async () => {
       const res = await request(app).post('/api/auth/login').send({
-        email: 'rajesh@jyothibuilders.com',
+        email: 'rajesh@jothybuilder.com',
         password: 'SecurePass123!',
       });
 

@@ -32,7 +32,7 @@ describe('Phase 10: Construction Quotation Generator Test Suite', () => {
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.quo@jyothibuilders.com',
+        email: 'admin.quo@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -41,7 +41,7 @@ describe('Phase 10: Construction Quotation Generator Test Suite', () => {
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'R. Rajesh (Site Engineer)',
-        email: 'rajesh.quo@jyothibuilders.com',
+        email: 'rajesh.quo@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

@@ -1,7 +1,7 @@
 import argon2 from 'argon2';
 import crypto from 'crypto';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'jyothi_builders_super_secure_jwt_secret_key_2026_xyz987';
+const JWT_SECRET = process.env.JWT_SECRET || 'jothy_builder_super_secure_jwt_secret_key_2026_xyz987';
 
 export async function hashPassword(plainText: string): Promise<string> {
   return await argon2.hash(plainText);

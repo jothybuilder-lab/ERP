@@ -40,7 +40,7 @@ describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () 
     adminUser = await prisma.user.create({
       data: {
         fullName: 'Managing Director (Admin)',
-        email: 'admin.mat@jyothibuilders.com',
+        email: 'admin.mat@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -49,7 +49,7 @@ describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () 
     siteEngineer = await prisma.user.create({
       data: {
         fullName: 'R. Rajesh (Site Engineer)',
-        email: 'rajesh.mat@jyothibuilders.com',
+        email: 'rajesh.mat@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },
@@ -58,7 +58,7 @@ describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () 
     unassignedEngineer = await prisma.user.create({
       data: {
         fullName: 'K. Kumar (Other Engineer)',
-        email: 'kumar.mat@jyothibuilders.com',
+        email: 'kumar.mat@jothybuilder.com',
         passwordHash,
         role: 'SITE_ENGINEER',
       },

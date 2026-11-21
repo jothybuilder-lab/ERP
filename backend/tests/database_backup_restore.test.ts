@@ -21,7 +21,7 @@ describe('Phase 12: Database Backup, Integrity and Restore Test Suite', () => {
     testUser = await prisma.user.create({
       data: {
         fullName: 'Backup Verification Admin',
-        email: 'admin.backup@jyothibuilders.com',
+        email: 'admin.backup@jothybuilder.com',
         passwordHash,
         role: 'ADMIN',
       },
@@ -93,7 +93,7 @@ describe('Phase 12: Database Backup, Integrity and Restore Test Suite', () => {
     const backups = DatabaseBackupService.listBackups(testBackupDir);
 
     expect(backups.length).toBeGreaterThanOrEqual(1);
-    expect(backups[0].filename).toContain('jyothi_builders_backup_');
+    expect(backups[0].filename).toContain('jothy_builder_backup_');
     expect(backups[0].sizeBytes).toBeGreaterThan(0);
     expect(backups[0].createdAt).toBeDefined();
   });

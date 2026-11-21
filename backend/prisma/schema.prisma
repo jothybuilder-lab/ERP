@@ -1,4 +1,4 @@
-// Jyothi Builders Construction ERP - Prisma Schema
+// Jothy Builder Construction ERP - Prisma Schema
 // Phase 7: Materials Management (Purchased & Delivered to Site)
 
 generator client {
