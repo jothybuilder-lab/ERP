@@ -81,7 +81,7 @@ export const AppRoutes: React.FC = () => {
           />
           <Route
             path="/reports"
-            element={isAdmin ? <ReportsPage /> : <Navigate to="/" replace />}
+            element={<ReportsPage />}
           />
 
           {/* Site Engineer Routes */}

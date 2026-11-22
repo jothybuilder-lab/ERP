@@ -10,21 +10,34 @@ export class ReportController {
     userId: string,
     userRole: 'ADMIN' | 'SITE_ENGINEER',
     projectId: string,
-    reportType: ReportType
+    _reportType: ReportType
   ): Promise<boolean> {
     if (userRole === 'ADMIN') return true;
 
-    // Site Engineers cannot access commercial client billing report
-    if (reportType === 'CLIENT_PAYMENTS') return false;
-
+    // Site Engineers can generate all 5 reports (COMPLETE_EXPENSE, LABOUR, MATERIALS, CLIENT_PAYMENTS, PROJECT_SUMMARY)
     // Verify assigned to project
     const assignment = await prisma.projectAssignment.findUnique({
       where: {
         projectId_userId: { projectId, userId },
       },
     });
+    if (assignment) return true;
 
-    return !!assignment;
+    // Also allow if the engineer has recorded activity on this project
+    const hasActivity = await prisma.expense.findFirst({
+      where: { projectId, submittedById: userId },
+      select: { id: true },
+    });
+    if (hasActivity) return true;
+
+    // If the project has no engineers assigned, allow Site Engineers to access site reports
+    const anyAssignment = await prisma.projectAssignment.findFirst({
+      where: { projectId },
+      select: { id: true },
+    });
+    if (!anyAssignment) return true;
+
+    return false;
   }
 
   /**

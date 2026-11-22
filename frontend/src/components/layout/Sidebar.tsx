@@ -71,6 +71,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Material Deliveries', path: '/materials-delivered', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Labour Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
     { label: 'My Submissions', path: '/my-submissions', icon: <ClipboardList className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Reports & Exports', path: '/reports', icon: <FileBarChart className="w-4 h-4 flex-shrink-0" /> },
   ];
 
   const navItems = isAdmin ? adminNavItems : siteEngineerNavItems;

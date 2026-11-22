@@ -22,27 +22,46 @@ import {
   Clock,
   Layers,
   ChevronDown,
+  HardHat,
+  Package,
+  ShieldCheck,
+  CheckCircle2,
+  AlertCircle,
+  FileText,
+  Filter,
 } from 'lucide-react';
 
-export type ReportType = 'FINANCIAL_SUMMARY' | 'EXPENSES' | 'MATERIALS' | 'LABOUR' | 'CLIENT_PAYMENTS';
-export type ReportPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'all';
+export type ReportType =
+  | 'COMPLETE_EXPENSE'
+  | 'LABOUR'
+  | 'MATERIALS'
+  | 'CLIENT_PAYMENTS'
+  | 'PROJECT_SUMMARY';
+
+export type ReportPeriod = 'all' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
 interface ProjectItem {
   id: string;
   projectCode: string;
   projectName: string;
   siteAddress: string;
+  city?: string;
   clientName: string;
+  clientPhone?: string;
+  status: string;
+  allocatedBudget: number;
 }
 
 export const ReportsPage: React.FC = () => {
-  const { isAdmin } = useAuth();
+  const { isAdmin, currentUser } = useAuth();
 
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [selectedReportType, setSelectedReportType] = useState<ReportType>('FINANCIAL_SUMMARY');
+  const [selectedReportType, setSelectedReportType] = useState<ReportType>('COMPLETE_EXPENSE');
   const [selectedPeriod, setSelectedPeriod] = useState<ReportPeriod>('all');
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
 
   const [loading, setLoading] = useState<boolean>(false);
   const [reportData, setReportData] = useState<any | null>(null);
@@ -50,6 +69,7 @@ export const ReportsPage: React.FC = () => {
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
   // Load Projects on Mount
   useEffect(() => {
@@ -59,12 +79,16 @@ export const ReportsPage: React.FC = () => {
         if (res.success && res.data) {
           const list = Array.isArray(res.data) ? res.data : res.data.projects || [];
           if (list.length > 0) {
-            const mapped = list.map((p: any) => ({
+            const mapped: ProjectItem[] = list.map((p: any) => ({
               id: p.id,
               projectCode: p.projectCode,
               projectName: p.projectName,
               siteAddress: p.siteAddress,
+              city: p.city,
               clientName: p.client?.name || 'Client',
+              clientPhone: p.client?.phone,
+              status: p.status || 'Ongoing',
+              allocatedBudget: p.allocatedBudget || 0,
             }));
             setProjects(mapped);
             setSelectedProjectId(mapped[0].id);
@@ -72,9 +96,8 @@ export const ReportsPage: React.FC = () => {
           }
         }
       } catch (err) {
-        console.warn('Error fetching live projects:', err);
+        console.warn('Error fetching projects for reports:', err);
       }
-
       setProjects([]);
       setSelectedProjectId('');
     };
@@ -91,18 +114,25 @@ export const ReportsPage: React.FC = () => {
     }
 
     setLoading(true);
+    setExportError(null);
     try {
-      const dateParam = selectedPeriod === 'daily' ? ('&date=' + selectedDate) : '';
-      const url = '/api/reports/data?projectId=' + selectedProjectId + '&reportType=' + selectedReportType + '&period=' + selectedPeriod + dateParam;
-      const res = await apiFetch<any>(url);
+      let query = `?projectId=${selectedProjectId}&reportType=${selectedReportType}&period=${selectedPeriod}`;
+      if (selectedPeriod === 'daily' && selectedDate) {
+        query += `&date=${selectedDate}`;
+      } else if (selectedPeriod === 'custom' && startDate && endDate) {
+        query += `&startDate=${startDate}&endDate=${endDate}`;
+      }
+
+      const res = await apiFetch<any>(`/api/reports/data${query}`);
       if (res.success && res.data) {
         setReportData(res.data);
       } else {
         setReportData(null);
       }
-    } catch (err) {
-      console.warn('API error fetching live report data:', err);
+    } catch (err: any) {
+      console.warn('API error fetching report data:', err);
       setReportData(null);
+      setExportError(err.message || 'Failed to fetch report data.');
     } finally {
       setLoading(false);
     }
@@ -110,25 +140,34 @@ export const ReportsPage: React.FC = () => {
 
   useEffect(() => {
     fetchReport();
-  }, [selectedProjectId, selectedReportType, selectedPeriod, selectedDate]);
+  }, [selectedProjectId, selectedReportType, selectedPeriod, selectedDate, startDate, endDate]);
 
   const activeProject = projects.find((p) => p.id === selectedProjectId);
 
-  const handleExport = async (format: 'pdf' | 'excel') => {
+  // Handle PDF or Excel export via authenticated blob download
+  const handleExport = async (format: 'pdf' | 'excel', customType?: ReportType) => {
     if (!selectedProjectId) {
-      setExportError('Please select a project before exporting.');
+      setExportError('Please select a project before generating a report.');
       return;
     }
 
+    const typeToExport = customType || selectedReportType;
     setExportError(null);
+    setExportSuccess(null);
+
     if (format === 'pdf') setIsExportingPdf(true);
     else setIsExportingExcel(true);
 
     try {
       const token = localStorage.getItem('jb_token');
-      const dateParam = selectedPeriod === 'daily' ? `&date=${selectedDate}` : '';
-      const url = `/api/reports/${format}?projectId=${selectedProjectId}&reportType=${selectedReportType}&period=${selectedPeriod}${dateParam}`;
+      let query = `?projectId=${selectedProjectId}&reportType=${typeToExport}&period=${selectedPeriod}`;
+      if (selectedPeriod === 'daily' && selectedDate) {
+        query += `&date=${selectedDate}`;
+      } else if (selectedPeriod === 'custom' && startDate && endDate) {
+        query += `&startDate=${startDate}&endDate=${endDate}`;
+      }
 
+      const url = `/api/reports/${format}${query}`;
       const res = await fetch(getApiUrl(url), {
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -143,7 +182,7 @@ export const ReportsPage: React.FC = () => {
       const blob = await res.blob();
       const ext = format === 'pdf' ? 'pdf' : 'xlsx';
       const cleanProjectCode = activeProject?.projectCode?.replace(/[^a-zA-Z0-9_-]/g, '_') || 'PROJECT';
-      const filename = `JothyBuilder_${cleanProjectCode}_${selectedReportType}_${selectedPeriod}.${ext}`;
+      const filename = `JothyBuilder_${cleanProjectCode}_${typeToExport}_${selectedPeriod}.${ext}`;
 
       const blobUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -153,6 +192,9 @@ export const ReportsPage: React.FC = () => {
       link.click();
       document.body.removeChild(link);
       setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+
+      setExportSuccess(`Successfully downloaded ${format.toUpperCase()} report: ${filename}`);
+      setTimeout(() => setExportSuccess(null), 5000);
     } catch (err: any) {
       console.error('Export error:', err);
       setExportError(err.message || 'Failed to generate and download export file.');
@@ -162,326 +204,554 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
+  const reportCards: Array<{
+    type: ReportType;
+    title: string;
+    subtitle: string;
+    badge: string;
+    icon: React.ReactNode;
+    features: string[];
+    colorClass: string;
+  }> = [
+    {
+      type: 'COMPLETE_EXPENSE',
+      title: 'Complete Expense Report',
+      subtitle: 'Labour and Materials in separate tables with combined totals',
+      badge: 'Labour + Materials',
+      icon: <Layers className="w-5 h-5 text-indigo-400" />,
+      features: [
+        'Section A: Labour Expenses & Attendance',
+        'Section B: Material Procurement & Delivery',
+        'Section C: Consolidated Totals with Words',
+      ],
+      colorClass: 'border-indigo-500/40 hover:border-indigo-500',
+    },
+    {
+      type: 'LABOUR',
+      title: 'Labour Expense Report',
+      subtitle: 'Site engineering muster roll, attendance, and wage disbursals',
+      badge: 'Labour Only',
+      icon: <Users className="w-5 h-5 text-purple-400" />,
+      features: [
+        'Daily workforce shift entries & crafts',
+        'Headcount, hours, and daily wage rates',
+        'Calculated total labour expenditure',
+      ],
+      colorClass: 'border-purple-500/40 hover:border-purple-500',
+    },
+    {
+      type: 'MATERIALS',
+      title: 'Material Expense Report',
+      subtitle: 'Delivered materials, category distributions, and supplier invoices',
+      badge: 'Materials Only',
+      icon: <Package className="w-5 h-5 text-amber-400" />,
+      features: [
+        'Delivery dates, categories & suppliers',
+        'Quantities, units, and unit rates',
+        'Verified delivery expenditure total',
+      ],
+      colorClass: 'border-amber-500/40 hover:border-amber-500',
+    },
+    {
+      type: 'CLIENT_PAYMENTS',
+      title: 'Client Payment Report',
+      subtitle: 'Contracted milestone collections, bank references, and receipts',
+      badge: 'Billing & Inflow',
+      icon: <CreditCard className="w-5 h-5 text-emerald-400" />,
+      features: [
+        'Payment history, voucher numbers & modes',
+        'Cumulative collections received',
+        isAdmin ? 'Contract baseline & outstanding due' : 'Verified milestone inflow register',
+      ],
+      colorClass: 'border-emerald-500/40 hover:border-emerald-500',
+    },
+    {
+      type: 'PROJECT_SUMMARY',
+      title: 'Complete Project Summary Report',
+      subtitle: 'Master 360° project operational and financial position audit',
+      badge: 'Master Audit',
+      icon: <FileBarChart className="w-5 h-5 text-blue-400" />,
+      features: [
+        'Particulars, budget execution & burn rate',
+        'Labour, Materials & Client billing sections',
+        isAdmin ? 'Contract baseline & net profit audit' : 'Site operations & budget headroom',
+      ],
+      colorClass: 'border-blue-500/40 hover:border-blue-500',
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Export Notice / Error */}
+      {/* Notifications */}
       {exportError && (
-        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between text-xs text-rose-900">
-          <span>
-            <strong>Export Error:</strong> {exportError}
-          </span>
+        <div className="p-4 bg-rose-950/40 border border-rose-500/50 rounded-2xl flex items-center justify-between text-xs text-rose-200">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-4 h-4 text-rose-400 flex-shrink-0" />
+            <span><strong>Export Error:</strong> {exportError}</span>
+          </div>
           <button
             onClick={() => setExportError(null)}
-            className="font-bold underline text-rose-700 hover:text-rose-900 ml-3"
+            className="font-bold underline text-rose-300 hover:text-white ml-3"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Page Title & Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight font-sans">
-            Project Reports & Official Exports
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500">
-            Generate audit-ready PDF and Excel (.xlsx) reports covering project expenditure, materials, labour, collections, and financial health.
-          </p>
+      {exportSuccess && (
+        <div className="p-4 bg-emerald-950/40 border border-emerald-500/50 rounded-2xl flex items-center justify-between text-xs text-emerald-200">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+            <span>{exportSuccess}</span>
+          </div>
+          <button
+            onClick={() => setExportSuccess(null)}
+            className="font-bold underline text-emerald-300 hover:text-white ml-3"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Header Banner */}
+      <div className="bg-gradient-to-r from-[#1E1A4A] via-[#292260] to-[#1E1A4A] p-6 rounded-3xl border border-white/10 shadow-lg text-white">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-white/10 text-purple-200 border border-white/10">
+                {isAdmin ? 'Corporate Audit & Exports' : 'Field Operations Reporting'}
+              </span>
+              <span className="text-[10px] text-white/50">• Jothy Builder Official Ledger</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white font-sans">
+              Reports & Formatted Exports
+            </h1>
+            <p className="text-xs sm:text-sm text-purple-200/70 max-w-2xl leading-relaxed">
+              Generate audit-ready corporate PDF documents and multi-sheet Excel (.xlsx) workbooks directly from verified transactional ledgers.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsPreviewOpen(true)}
+              disabled={!reportData}
+              className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+            >
+              <Eye className="w-3.5 h-3.5 mr-1.5" /> Live Preview
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleExport('pdf')}
+              disabled={!selectedProjectId || isExportingPdf}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white border-transparent"
+            >
+              <Download className="w-3.5 h-3.5 mr-1.5" />
+              {isExportingPdf ? 'Generating PDF...' : 'Download PDF'}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => handleExport('excel')}
+              disabled={!selectedProjectId || isExportingExcel}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white border-transparent"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
+              {isExportingExcel ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}
+            </Button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setIsPreviewOpen(true)}
-            leftIcon={<Eye className="w-3.5 h-3.5" />}
-          >
-            Live Preview
-          </Button>
+        {/* Global Filter Bar */}
+        <div className="mt-6 pt-5 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          {/* Project Selector */}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+              Select Project Site <span className="text-amber-400">*</span>
+            </label>
+            <select
+              value={selectedProjectId}
+              onChange={(e) => setSelectedProjectId(e.target.value)}
+              className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white font-medium focus:outline-none focus:ring-2 focus:ring-purple-400 [&>option]:text-slate-900 [&>option]:bg-white"
+            >
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.projectCode} — {p.projectName}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => handleExport('pdf')}
-            disabled={!selectedProjectId || isExportingPdf}
-            leftIcon={<Download className="w-3.5 h-3.5" />}
-          >
-            {isExportingPdf ? 'Generating PDF...' : 'Export PDF'}
-          </Button>
+          {/* Report Type Selector */}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+              Active Report Category <span className="text-amber-400">*</span>
+            </label>
+            <select
+              value={selectedReportType}
+              onChange={(e) => setSelectedReportType(e.target.value as ReportType)}
+              className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white font-bold focus:outline-none focus:ring-2 focus:ring-purple-400 [&>option]:text-slate-900 [&>option]:bg-white"
+            >
+              <option value="COMPLETE_EXPENSE">1. Complete Expense Report (Labour + Materials)</option>
+              <option value="LABOUR">2. Labour Expense Report (Only Labour)</option>
+              <option value="MATERIALS">3. Material Expense Report (Only Materials)</option>
+              <option value="CLIENT_PAYMENTS">4. Client Payment Report</option>
+              <option value="PROJECT_SUMMARY">5. Complete Project Summary Report</option>
+            </select>
+          </div>
 
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => handleExport('excel')}
-            disabled={!selectedProjectId || isExportingExcel}
-            leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-          >
-            {isExportingExcel ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}
-          </Button>
-        </div>
-      </div>
+          {/* Reporting Period */}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+              Reporting Timeframe
+            </label>
+            <select
+              value={selectedPeriod}
+              onChange={(e) => setSelectedPeriod(e.target.value as ReportPeriod)}
+              className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white font-medium focus:outline-none focus:ring-2 focus:ring-purple-400 [&>option]:text-slate-900 [&>option]:bg-white"
+            >
+              <option value="all">Lifetime / All-Time Records</option>
+              <option value="daily">Specific Single Day</option>
+              <option value="weekly">This Week (Mon-Sun)</option>
+              <option value="monthly">This Month</option>
+              <option value="yearly">This Financial Year</option>
+              <option value="custom">Custom Date Range</option>
+            </select>
+          </div>
 
-      {/* Filter Ribbon: Project, Report Type, and Period */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Project Selector */}
+          {/* Date Picker or Refresh */}
+          {selectedPeriod === 'daily' ? (
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Project Name <span className="text-red-500">*</span>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+                Audit Date
               </label>
-              <select
-                value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
-                className="w-full text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 font-medium focus:ring-2 focus:ring-[#184E9C]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.projectCode} — {p.projectName}
-                  </option>
-                ))}
-              </select>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-purple-400"
+              />
             </div>
-
-            {/* 2. Report Type Selector */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Report Type <span className="text-red-500">*</span>
-              </label>
-              <select
-                value={selectedReportType}
-                onChange={(e) => setSelectedReportType(e.target.value as ReportType)}
-                className="w-full text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 font-semibold focus:ring-2 focus:ring-[#184E9C]"
-              >
-                <option value="FINANCIAL_SUMMARY">1. Financial Summary & Budget Health</option>
-                <option value="EXPENSES">2. Site Expense & Category Breakdown</option>
-                <option value="MATERIALS">3. Materials Procurement & Delivery Log</option>
-                <option value="LABOUR">4. Labour Wages & Workforce Attendance</option>
-                {isAdmin && <option value="CLIENT_PAYMENTS">5. Client Collections & Receivables</option>}
-              </select>
-            </div>
-
-            {/* 3. Reporting Period */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Reporting Period
-              </label>
-              <select
-                value={selectedPeriod}
-                onChange={(e) => setSelectedPeriod(e.target.value as ReportPeriod)}
-                className="w-full text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 font-medium focus:ring-2 focus:ring-[#184E9C]"
-              >
-                <option value="all">Lifetime / All-Time</option>
-                <option value="daily">Daily Report</option>
-                <option value="weekly">Weekly Report</option>
-                <option value="monthly">Monthly Report</option>
-                <option value="yearly">Yearly Report</option>
-              </select>
-            </div>
-
-            {/* 4. Date Picker for Daily filter */}
-            {selectedPeriod === 'daily' ? (
+          ) : selectedPeriod === 'custom' ? (
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Specific Date
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+                  Start Date
                 </label>
                 <input
                   type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="w-full text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-2 py-2 text-white focus:outline-none"
                 />
               </div>
-            ) : (
-              <div className="flex items-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={fetchReport}
-                  isLoading={loading}
-                  className="w-full"
-                  leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                >
-                  Reload Report Data
-                </Button>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-purple-200/80 mb-1">
+                  End Date
+                </label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-2 py-2 text-white focus:outline-none"
+                />
               </div>
-            )}
-          </div>
-
-          {activeProject && (
-            <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between text-xs text-slate-600 gap-2">
-              <span>
-                Target Project Site: <strong className="text-slate-900">{activeProject.projectName}</strong> ({activeProject.projectCode}) • {activeProject.siteAddress}
-              </span>
-              <span className="text-[#184E9C] font-semibold">
-                Client: {activeProject.clientName}
-              </span>
+            </div>
+          ) : (
+            <div className="flex items-end">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={fetchReport}
+                disabled={loading}
+                className="w-full bg-white/10 border-white/20 text-white hover:bg-white/20"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+                {loading ? 'Reconciling...' : 'Reload Data'}
+              </Button>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      {/* TOP FORMATTED SUMMARY CARDS */}
+      {/* 5 Distinct Report Action Cards (Requirement 8) */}
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+              Available Corporate Reports (Select to Preview & Download)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Generate isolated reports tailored to commercial audits, field labour muster rolls, or material receipts.
+            </p>
+          </div>
+          <span className="text-xs text-slate-500 font-medium">5 Formats Available</span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3.5">
+          {reportCards.map((rc) => {
+            const isSelected = selectedReportType === rc.type;
+            return (
+              <div
+                key={rc.type}
+                onClick={() => setSelectedReportType(rc.type)}
+                className={`cursor-pointer rounded-2xl p-4 transition-all flex flex-col justify-between border-2 bg-white shadow-xs ${
+                  isSelected
+                    ? 'border-indigo-600 ring-2 ring-indigo-600/20 shadow-md'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="w-8 h-8 rounded-xl bg-slate-100 flex items-center justify-center">
+                      {rc.icon}
+                    </div>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                      {rc.badge}
+                    </span>
+                  </div>
+
+                  <h3 className="text-xs font-bold text-slate-900 leading-snug">
+                    {rc.title}
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 leading-relaxed">
+                    {rc.subtitle}
+                  </p>
+
+                  <ul className="mt-3 space-y-1 text-[10px] text-slate-600 border-t border-slate-100 pt-2.5">
+                    {rc.features.map((f, i) => (
+                      <li key={i} className="flex items-center gap-1.5 truncate">
+                        <span className="w-1 h-1 rounded-full bg-indigo-500 flex-shrink-0" />
+                        <span className="truncate">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="pt-3 border-t border-slate-100 mt-3 flex items-center gap-1.5">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleExport('pdf', rc.type);
+                    }}
+                    disabled={isExportingPdf}
+                    className="flex-1 py-1.5 bg-indigo-900 hover:bg-indigo-800 text-white rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors"
+                  >
+                    <Download className="w-3 h-3" /> PDF
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleExport('excel', rc.type);
+                    }}
+                    disabled={isExportingExcel}
+                    className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors border border-slate-200"
+                  >
+                    <FileSpreadsheet className="w-3 h-3" /> Excel
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Realtime KPI Telemetry Cards */}
       {reportData && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {selectedReportType === 'FINANCIAL_SUMMARY' && reportData.financials && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {selectedReportType === 'COMPLETE_EXPENSE' && reportData.summary && (
             <>
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Allocated Budget</span>
-                <p className="text-xl font-bold text-[#184E9C] mt-1">
-                  ₹{((reportData.financials.allocatedBudget || 0) / 100000).toFixed(2)} Lakhs
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Subtotal Labour Expenses</span>
+                <p className="text-xl font-black text-purple-700 mt-1">
+                  ₹{Number(reportData.summary.totalLabourWages || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">Approved site cost ceiling</p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalWorkers || 0} Total workers deployed</p>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Incurred Expenditure</span>
-                <p className="text-xl font-bold text-[#F37021] mt-1">
-                  ₹{((reportData.financials.actualExpenditure || 0) / 100000).toFixed(2)} Lakhs
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Subtotal Material Procurement</span>
+                <p className="text-xl font-black text-amber-700 mt-1">
+                  ₹{Number(reportData.summary.totalMaterialCost || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">{reportData.financials.budgetBurnPercent || 0}% budget burned</p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalMaterialsCount || 0} Deliveries logged</p>
               </div>
 
-              {isAdmin && reportData.financials.clientPaymentsReceived !== undefined && (
-                <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Collections Received</span>
-                  <p className="text-xl font-bold text-emerald-600 mt-1">
-                    ₹{((reportData.financials.clientPaymentsReceived || 0) / 100000).toFixed(2)} Lakhs
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Due: ₹{((reportData.financials.outstandingReceivable || 0) / 100000).toFixed(2)}L
-                  </p>
-                </div>
-              )}
-
-              {isAdmin && reportData.financials.realizedProfit !== undefined && (
-                <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Realized Net Profit</span>
-                  <p className={`text-xl font-bold mt-1 ${reportData.financials.realizedProfit >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
-                    ₹{((reportData.financials.realizedProfit || 0) / 100000).toFixed(2)} Lakhs
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5">Collections minus Actual Spend</p>
-                </div>
-              )}
-            </>
-          )}
-
-          {selectedReportType === 'EXPENSES' && reportData.summary && (
-            <>
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Expenses Incurred</span>
-                <p className="text-xl font-bold text-slate-900 mt-1">
-                  ₹{reportData.summary.totalAmount.toLocaleString('en-IN')}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">General / Petty Cash</span>
+                <p className="text-xl font-black text-slate-700 mt-1">
+                  ₹{Number(reportData.summary.totalGeneralExpenses || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords} Line items recorded</p>
+                <p className="text-xs text-slate-500 mt-0.5">Approved site vouchers</p>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Approved Expenditure</span>
-                <p className="text-xl font-bold text-emerald-600 mt-1">
-                  ₹{reportData.summary.approvedAmount.toLocaleString('en-IN')}
+              <div className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/50 shadow-xs">
+                <span className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">Combined Total Project Expenses</span>
+                <p className="text-xl font-black text-indigo-900 mt-1">
+                  ₹{Number(reportData.summary.combinedTotalExpenses || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">Verified by management</p>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Disbursed Cash Spend</span>
-                <p className="text-xl font-bold text-[#184E9C] mt-1">
-                  ₹{reportData.summary.disbursedAmount.toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">Vendor payments completed</p>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Pending Disbursement</span>
-                <p className="text-xl font-bold text-amber-600 mt-1">
-                  ₹{(reportData.summary.totalAmount - reportData.summary.disbursedAmount).toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">Awaiting cash disbursement</p>
-              </div>
-            </>
-          )}
-
-          {selectedReportType === 'MATERIALS' && reportData.summary && (
-            <>
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Delivered Materials</span>
-                <p className="text-xl font-bold text-slate-900 mt-1">
-                  ₹{reportData.summary.totalCost.toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords} Deliveries logged</p>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Site Verified Deliveries</span>
-                <p className="text-xl font-bold text-emerald-600 mt-1">
-                  ₹{reportData.summary.verifiedCost.toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">Physically inspected on site</p>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Paid Material Supplier Bills</span>
-                <p className="text-xl font-bold text-[#184E9C] mt-1">
-                  ₹{reportData.summary.paidCost.toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">Disbursed supplier payments</p>
-              </div>
-
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Unpaid Material Payables</span>
-                <p className="text-xl font-bold text-amber-600 mt-1">
-                  ₹{(reportData.summary.totalCost - reportData.summary.paidCost).toLocaleString('en-IN')}
-                </p>
-                <p className="text-xs text-slate-500 mt-0.5">Awaiting vendor payment</p>
+                <p className="text-xs text-indigo-700 mt-0.5">Audit verified expenditure</p>
               </div>
             </>
           )}
 
           {selectedReportType === 'LABOUR' && reportData.summary && (
             <>
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Disbursed Wages</span>
-                <p className="text-xl font-bold text-slate-900 mt-1">
-                  ₹{reportData.summary.totalWages.toLocaleString('en-IN')}
+                <p className="text-xl font-black text-purple-700 mt-1">
+                  ₹{Number(reportData.summary.totalWages || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords} Shift entries</p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords || 0} Shift entries recorded</p>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Workers Deployed</span>
-                <p className="text-xl font-bold text-[#184E9C] mt-1">
-                  {reportData.summary.totalWorkers} Worker-Days
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Workforce Deployed</span>
+                <p className="text-xl font-black text-slate-900 mt-1">
+                  {reportData.summary.totalWorkers || 0} Worker-Days
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">Masons, Carpenters, Barbenders</p>
+                <p className="text-xs text-slate-500 mt-0.5">Masons, Carpenters, Barbenders, Helpers</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Allocated Cost Budget</span>
+                <p className="text-xl font-black text-indigo-900 mt-1">
+                  ₹{Number(activeProject?.allocatedBudget || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Approved ceiling</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Labour Share</span>
+                <p className="text-xl font-black text-emerald-700 mt-1">
+                  {activeProject && activeProject.allocatedBudget > 0
+                    ? `${Math.round(((reportData.summary.totalWages || 0) / activeProject.allocatedBudget) * 100)}%`
+                    : '0%'}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Of project cost ceiling</p>
+              </div>
+            </>
+          )}
+
+          {selectedReportType === 'MATERIALS' && reportData.summary && (
+            <>
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Material Procurement</span>
+                <p className="text-xl font-black text-amber-700 mt-1">
+                  ₹{Number(reportData.summary.totalCost || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords || 0} Deliveries received</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Site Verified Deliveries</span>
+                <p className="text-xl font-black text-emerald-700 mt-1">
+                  ₹{Number(reportData.summary.verifiedCost || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Physically inspected on site</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Paid Supplier Invoices</span>
+                <p className="text-xl font-black text-indigo-900 mt-1">
+                  ₹{Number(reportData.summary.paidCost || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Vendor payments disbursed</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Unpaid Vendor Payables</span>
+                <p className="text-xl font-black text-rose-600 mt-1">
+                  ₹{Number((reportData.summary.totalCost || 0) - (reportData.summary.paidCost || 0)).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Awaiting disbursement</p>
               </div>
             </>
           )}
 
           {selectedReportType === 'CLIENT_PAYMENTS' && reportData.summary && (
             <>
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Period Collections</span>
-                <p className="text-xl font-bold text-emerald-600 mt-1">
-                  ₹{reportData.summary.periodCollections.toLocaleString('en-IN')}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Collections Inflow</span>
+                <p className="text-xl font-black text-emerald-700 mt-1">
+                  ₹{Number(reportData.summary.totalReceived || reportData.summary.periodCollections || 0).toLocaleString('en-IN')}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalPaymentsCount} Milestone receipts</p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.totalRecords || 0} Milestone receipts</p>
               </div>
 
-              <div className="p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Remaining Receivable</span>
-                <p className="text-xl font-bold text-amber-600 mt-1">
-                  ₹{(reportData.financials.outstandingReceivable || 0).toLocaleString('en-IN')}
+              {isAdmin && reportData.financials?.finalAcceptedQuotation !== undefined && (
+                <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Contract Quoted Value</span>
+                  <p className="text-xl font-black text-indigo-900 mt-1">
+                    ₹{Number(reportData.financials.finalAcceptedQuotation).toLocaleString('en-IN')}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">Contracted client baseline</p>
+                </div>
+              )}
+
+              {isAdmin && reportData.financials?.outstandingReceivable !== undefined && (
+                <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Remaining Client Receivable</span>
+                  <p className="text-xl font-black text-amber-700 mt-1">
+                    ₹{Number(reportData.financials.outstandingReceivable).toLocaleString('en-IN')}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">Pending milestone stage balance</p>
+                </div>
+              )}
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Project Status</span>
+                <p className="text-xl font-black text-slate-900 mt-1">
+                  {activeProject?.status || 'Active'}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5">Pending client milestone payments</p>
+                <p className="text-xs text-slate-500 mt-0.5">{activeProject?.clientName}</p>
               </div>
+            </>
+          )}
+
+          {selectedReportType === 'PROJECT_SUMMARY' && reportData.summary && (
+            <>
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Allocated Cost Budget</span>
+                <p className="text-xl font-black text-indigo-900 mt-1">
+                  ₹{Number(reportData.summary.allocatedBudget || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Approved site ceiling</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Total Incurred Spend</span>
+                <p className="text-xl font-black text-rose-600 mt-1">
+                  ₹{Number(reportData.summary.totalProjectExpenses || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">{reportData.summary.budgetBurnPercent || 0}% budget burned</p>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Remaining Budget Buffer</span>
+                <p className="text-xl font-black text-emerald-700 mt-1">
+                  ₹{Number(reportData.summary.remainingBudget || 0).toLocaleString('en-IN')}
+                </p>
+                <p className="text-xs text-slate-500 mt-0.5">Safe operating headroom</p>
+              </div>
+
+              {isAdmin && reportData.financials?.realizedProfit !== undefined && (
+                <div className="p-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Realized Net Cash Profit</span>
+                  <p className={`text-xl font-black mt-1 ${reportData.financials.realizedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    ₹{Number(reportData.financials.realizedProfit).toLocaleString('en-IN')}
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">Collections minus Actual Spend</p>
+                </div>
+              )}
             </>
           )}
         </div>
       )}
 
-      {/* ITEMIZED GRANULAR DATA TABLE */}
+      {/* Itemized Audit Ledger Table */}
       <Card>
         <CardHeader
           action={
@@ -490,9 +760,8 @@ export const ReportsPage: React.FC = () => {
                 variant="outline"
                 size="sm"
                 onClick={() => window.print()}
-                leftIcon={<Printer className="w-3.5 h-3.5" />}
               >
-                Print
+                <Printer className="w-3.5 h-3.5 mr-1.5" /> Print
               </Button>
             </div>
           }
@@ -501,50 +770,150 @@ export const ReportsPage: React.FC = () => {
             Itemized Audit Records — {selectedReportType.replace(/_/g, ' ')} ({selectedPeriod.toUpperCase()})
           </CardTitle>
           <CardDescription>
-            Granular table with verification timestamps, vendor details, and status indicators
+            Live database records for Project {activeProject?.projectCode || ''} ({activeProject?.projectName || ''})
           </CardDescription>
         </CardHeader>
 
         <div className="overflow-x-auto">
-          {selectedReportType === 'EXPENSES' && (
+          {/* COMPLETE_EXPENSE VIEW: Shows Labour and Materials in separate tables */}
+          {selectedReportType === 'COMPLETE_EXPENSE' && (
+            <div className="p-4 space-y-6">
+              {/* Table A: Labour */}
+              <div>
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200">
+                  <h4 className="font-extrabold text-xs text-purple-900 uppercase tracking-wider flex items-center gap-2">
+                    <Users className="w-4 h-4 text-purple-600" />
+                    Section A: Labour Expenses & Attendance (Subtotal: ₹{Number(reportData?.summary?.totalLabourWages || 0).toLocaleString('en-IN')})
+                  </h4>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {reportData?.labourRecords?.length || 0} Shift Entries
+                  </span>
+                </div>
+
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                      <th className="p-2.5">Date</th>
+                      <th className="p-2.5">Trade / Craft</th>
+                      <th className="p-2.5 text-center">Headcount</th>
+                      <th className="p-2.5 text-center">Shift Hours</th>
+                      <th className="p-2.5 text-right">Daily Rate (₹)</th>
+                      <th className="p-2.5 text-right">Total Wages (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportData?.labourRecords?.map((l: any) => (
+                      <tr key={l.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-medium text-slate-800">{new Date(l.workDate).toLocaleDateString('en-IN')}</td>
+                        <td className="p-2.5 font-semibold text-slate-900">{l.tradeType}</td>
+                        <td className="p-2.5 text-center font-bold text-indigo-900">{l.workerCount}</td>
+                        <td className="p-2.5 text-center text-slate-600">{l.totalHours || 8} hrs</td>
+                        <td className="p-2.5 text-right text-slate-700">₹{Number(l.wageRate || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5 text-right font-bold text-purple-800">₹{Number(l.totalWage || 0).toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                    {(!reportData?.labourRecords || reportData.labourRecords.length === 0) && (
+                      <tr>
+                        <td colSpan={6} className="p-4 text-center text-slate-400 italic">No labour records logged for this period.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Table B: Materials */}
+              <div>
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200">
+                  <h4 className="font-extrabold text-xs text-amber-900 uppercase tracking-wider flex items-center gap-2">
+                    <Package className="w-4 h-4 text-amber-600" />
+                    Section B: Raw Material Procurement & Deliveries (Subtotal: ₹{Number(reportData?.summary?.totalMaterialCost || 0).toLocaleString('en-IN')})
+                  </h4>
+                  <span className="text-[11px] text-slate-500 font-medium">
+                    {reportData?.materialRecords?.length || 0} Deliveries
+                  </span>
+                </div>
+
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
+                      <th className="p-2.5">Delivery Date</th>
+                      <th className="p-2.5">Category</th>
+                      <th className="p-2.5">Material Description</th>
+                      <th className="p-2.5">Supplier / Challan</th>
+                      <th className="p-2.5 text-right">Quantity</th>
+                      <th className="p-2.5 text-right">Unit Rate (₹)</th>
+                      <th className="p-2.5 text-right">Total Cost (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {reportData?.materialRecords?.map((m: any) => (
+                      <tr key={m.id} className="hover:bg-slate-50">
+                        <td className="p-2.5 font-medium text-slate-800">{new Date(m.deliveryDate).toLocaleDateString('en-IN')}</td>
+                        <td className="p-2.5 font-semibold text-slate-800">{m.materialCategory}</td>
+                        <td className="p-2.5 text-slate-900 font-medium">{m.materialName}</td>
+                        <td className="p-2.5 text-slate-600">{m.supplierName} ({m.billNumber || 'Challan'})</td>
+                        <td className="p-2.5 text-right font-bold text-slate-800">{m.quantity} {m.unit}</td>
+                        <td className="p-2.5 text-right text-slate-600">₹{Number(m.unitPrice || 0).toLocaleString('en-IN')}</td>
+                        <td className="p-2.5 text-right font-bold text-amber-800">₹{Number(m.totalCost || 0).toLocaleString('en-IN')}</td>
+                      </tr>
+                    ))}
+                    {(!reportData?.materialRecords || reportData.materialRecords.length === 0) && (
+                      <tr>
+                        <td colSpan={7} className="p-4 text-center text-slate-400 italic">No material deliveries logged for this period.</td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Combined Box */}
+              <div className="p-4 bg-indigo-50 border border-indigo-200 rounded-2xl flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h4 className="font-extrabold text-xs text-indigo-950 uppercase tracking-wider">
+                    Consolidated Total Project Expenses
+                  </h4>
+                  <p className="text-[11px] text-indigo-700 mt-0.5">
+                    Amount in words: {amountToEnglishWords(reportData?.summary?.combinedTotalExpenses || 0)}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <span className="text-2xl font-black text-indigo-950">
+                    ₹{Number(reportData?.summary?.combinedTotalExpenses || 0).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* LABOUR ONLY VIEW */}
+          {selectedReportType === 'LABOUR' && (
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-                  <th className="p-3">Date</th>
-                  <th className="p-3">Category</th>
-                  <th className="p-3">Vendor / Paid To</th>
-                  <th className="p-3">Description</th>
-                  <th className="p-3">Payment Mode</th>
-                  <th className="p-3 text-right">Amount (₹)</th>
-                  <th className="p-3 text-center">Approval</th>
-                  <th className="p-3 text-center">Payment Status</th>
+                  <th className="p-3">Work Date</th>
+                  <th className="p-3">Trade / Craft Description</th>
+                  <th className="p-3 text-center">Worker Count</th>
+                  <th className="p-3 text-center">Shift Hours</th>
+                  <th className="p-3 text-right">Daily Wage Rate (₹)</th>
+                  <th className="p-3 text-right">Total Daily Wages (₹)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {reportData?.records?.map((r: any) => (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-medium text-slate-800">{new Date(r.expenseDate).toLocaleDateString('en-IN')}</td>
-                    <td className="p-3">
-                      <StatusBadge status={r.category} />
-                    </td>
-                    <td className="p-3 font-semibold text-slate-900">{r.paidToVendor}</td>
-                    <td className="p-3 text-slate-600 max-w-xs truncate">{r.description}</td>
-                    <td className="p-3 text-slate-700">{r.paymentMode}</td>
-                    <td className="p-3 text-right font-bold text-slate-900">₹{r.amount.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-center">
-                      <StatusBadge status={r.status} />
-                    </td>
-                    <td className="p-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${r.paymentStatus === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                        {r.paymentStatus}
-                      </span>
-                    </td>
+                {reportData?.records?.map((l: any) => (
+                  <tr key={l.id} className="hover:bg-slate-50">
+                    <td className="p-3 font-medium text-slate-800">{new Date(l.workDate).toLocaleDateString('en-IN')}</td>
+                    <td className="p-3 font-semibold text-slate-900">{l.tradeType}</td>
+                    <td className="p-3 text-center font-bold text-indigo-900">{l.workerCount}</td>
+                    <td className="p-3 text-center text-slate-600">{l.totalHours || 8} hrs</td>
+                    <td className="p-3 text-right text-slate-700">₹{Number(l.wageRate || 0).toLocaleString('en-IN')}</td>
+                    <td className="p-3 text-right font-bold text-slate-900">₹{Number(l.totalWage || 0).toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
 
+          {/* MATERIALS ONLY VIEW */}
           {selectedReportType === 'MATERIALS' && (
             <table className="w-full text-left text-xs border-collapse">
               <thead>
@@ -557,7 +926,6 @@ export const ReportsPage: React.FC = () => {
                   <th className="p-3 text-right">Unit Rate (₹)</th>
                   <th className="p-3 text-right">Total Cost (₹)</th>
                   <th className="p-3 text-center">Verification</th>
-                  <th className="p-3 text-center">Payment</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -566,60 +934,29 @@ export const ReportsPage: React.FC = () => {
                     <td className="p-3 font-medium text-slate-800">{new Date(m.deliveryDate).toLocaleDateString('en-IN')}</td>
                     <td className="p-3 font-semibold text-slate-800">{m.materialCategory}</td>
                     <td className="p-3 text-slate-900 font-medium">{m.materialName}</td>
-                    <td className="p-3 text-slate-600">{m.supplierName}</td>
+                    <td className="p-3 text-slate-600">{m.supplierName} ({m.billNumber || 'Challan'})</td>
                     <td className="p-3 text-right font-bold text-slate-800">{m.quantity} {m.unit}</td>
-                    <td className="p-3 text-right text-slate-600">₹{m.unitPrice.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-right font-bold text-slate-900">₹{m.totalCost.toLocaleString('en-IN')}</td>
+                    <td className="p-3 text-right text-slate-600">₹{Number(m.unitPrice || 0).toLocaleString('en-IN')}</td>
+                    <td className="p-3 text-right font-bold text-slate-900">₹{Number(m.totalCost || 0).toLocaleString('en-IN')}</td>
                     <td className="p-3 text-center">
                       <StatusBadge status={m.verificationStatus} />
                     </td>
-                    <td className="p-3 text-center">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${m.paymentStatus === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                        {m.paymentStatus}
-                      </span>
-                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
 
-          {selectedReportType === 'LABOUR' && (
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
-                  <th className="p-3">Work Date</th>
-                  <th className="p-3">Trade / Craft</th>
-                  <th className="p-3 text-center">Worker Count</th>
-                  <th className="p-3 text-center">Shift Hours</th>
-                  <th className="p-3 text-right">Daily Wage Rate (₹)</th>
-                  <th className="p-3 text-right">Total Daily Wages (₹)</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {reportData?.records?.map((l: any) => (
-                  <tr key={l.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-medium text-slate-800">{new Date(l.workDate).toLocaleDateString('en-IN')}</td>
-                    <td className="p-3 font-semibold text-slate-900">{l.tradeType}</td>
-                    <td className="p-3 text-center font-bold text-[#184E9C]">{l.workerCount}</td>
-                    <td className="p-3 text-center text-slate-600">{l.totalHours} hrs</td>
-                    <td className="p-3 text-right text-slate-700">₹{l.wageRate.toLocaleString('en-IN')}</td>
-                    <td className="p-3 text-right font-bold text-slate-900">₹{l.totalWage.toLocaleString('en-IN')}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-
+          {/* CLIENT PAYMENTS VIEW */}
           {selectedReportType === 'CLIENT_PAYMENTS' && (
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
                   <th className="p-3">Payment Date</th>
-                  <th className="p-3">Receipt Voucher No</th>
+                  <th className="p-3">Receipt / Voucher No.</th>
                   <th className="p-3">Milestone Description</th>
                   <th className="p-3">Payment Mode</th>
-                  <th className="p-3">Reference No</th>
+                  <th className="p-3">Bank Reference No.</th>
                   <th className="p-3 text-right">Amount Received (₹)</th>
                 </tr>
               </thead>
@@ -627,129 +964,173 @@ export const ReportsPage: React.FC = () => {
                 {reportData?.records?.map((cp: any) => (
                   <tr key={cp.id} className="hover:bg-slate-50">
                     <td className="p-3 font-medium text-slate-800">{new Date(cp.paymentDate).toLocaleDateString('en-IN')}</td>
-                    <td className="p-3 font-mono font-bold text-[#184E9C]">{cp.receiptNumber}</td>
-                    <td className="p-3 font-semibold text-slate-900">{cp.milestoneName}</td>
+                    <td className="p-3 font-mono font-bold text-indigo-900">{cp.receiptNumber || 'VOUCHER'}</td>
+                    <td className="p-3 font-semibold text-slate-900">{cp.milestoneName || 'Milestone Stage'}</td>
                     <td className="p-3 text-slate-700">{cp.paymentMode}</td>
                     <td className="p-3 text-slate-600">{cp.referenceNumber || 'N/A'}</td>
-                    <td className="p-3 text-right font-bold text-emerald-700">₹{cp.amountReceived.toLocaleString('en-IN')}</td>
+                    <td className="p-3 text-right font-bold text-emerald-700">₹{Number(cp.amountReceived || 0).toLocaleString('en-IN')}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
 
-          {selectedReportType === 'FINANCIAL_SUMMARY' && reportData?.financials && (
-            <div className="p-4 space-y-3">
+          {/* PROJECT SUMMARY VIEW */}
+          {selectedReportType === 'PROJECT_SUMMARY' && (
+            <div className="p-4 space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                  <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider text-[#184E9C]">Cost Budget Health</h4>
-                  <div className="flex justify-between text-xs py-1 border-b border-slate-200">
-                    <span className="text-slate-600">Approved Allocated Budget:</span>
-                    <span className="font-bold text-slate-900">₹{(reportData.financials.allocatedBudget || 0).toLocaleString('en-IN')}</span>
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                  <h4 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider text-indigo-900">
+                    Project Cost & Budget Health
+                  </h4>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                    <span className="text-slate-600">Approved Cost Budget:</span>
+                    <strong className="text-slate-900 font-mono">₹{Number(reportData?.summary?.allocatedBudget || 0).toLocaleString('en-IN')}</strong>
                   </div>
-                  <div className="flex justify-between text-xs py-1 border-b border-slate-200">
-                    <span className="text-slate-600">Actual Approved Expenditure:</span>
-                    <span className="font-bold text-[#F37021]">₹{(reportData.financials.actualExpenditure || 0).toLocaleString('en-IN')}</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                    <span className="text-slate-600">Total Labour Disbursals:</span>
+                    <strong className="text-purple-700 font-mono">₹{Number(reportData?.summary?.totalLabourCost || 0).toLocaleString('en-IN')}</strong>
                   </div>
-                  <div className="flex justify-between text-xs py-1">
-                    <span className="text-slate-600">Unspent Budget Remaining:</span>
-                    <span className="font-bold text-emerald-700">₹{(reportData.financials.budgetRemaining || 0).toLocaleString('en-IN')}</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                    <span className="text-slate-600">Total Material Procurement:</span>
+                    <strong className="text-amber-700 font-mono">₹{Number(reportData?.summary?.totalMaterialCost || 0).toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                    <span className="text-slate-600">Total Incurred Spend:</span>
+                    <strong className="text-rose-600 font-mono">₹{Number(reportData?.summary?.totalProjectExpenses || 0).toLocaleString('en-IN')}</strong>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5">
+                    <span className="text-slate-600">Remaining Budget Buffer:</span>
+                    <strong className="text-emerald-700 font-mono">₹{Number(reportData?.summary?.remainingBudget || 0).toLocaleString('en-IN')}</strong>
                   </div>
                 </div>
 
-                {isAdmin && (
-                  <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
-                    <h4 className="font-bold text-slate-900 text-xs uppercase tracking-wider text-[#184E9C]">Commercial & Profit Margins</h4>
-                    <div className="flex justify-between text-xs py-1 border-b border-slate-200">
-                      <span className="text-slate-600">Final Accepted Contract Quotation:</span>
-                      <span className="font-bold text-slate-900">₹{(reportData.financials.finalAcceptedQuotation || 0).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between text-xs py-1 border-b border-slate-200">
-                      <span className="text-slate-600">Client Payments Collected:</span>
-                      <span className="font-bold text-emerald-700">₹{(reportData.financials.clientPaymentsReceived || 0).toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="flex justify-between text-xs py-1">
-                      <span className="text-slate-600">Remaining Client Receivable:</span>
-                      <span className="font-bold text-amber-700">₹{(reportData.financials.outstandingReceivable || 0).toLocaleString('en-IN')}</span>
-                    </div>
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                  <h4 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider text-indigo-900">
+                    Client Inflow & Operational Governance
+                  </h4>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                    <span className="text-slate-600">Total Collections Received:</span>
+                    <strong className="text-emerald-700 font-mono">₹{Number(reportData?.summary?.totalClientPaymentsReceived || 0).toLocaleString('en-IN')}</strong>
                   </div>
-                )}
+                  {isAdmin && reportData?.financials?.finalAcceptedQuotation !== undefined && (
+                    <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                      <span className="text-slate-600">Quoted Contract Baseline:</span>
+                      <strong className="text-slate-900 font-mono">₹{Number(reportData.financials.finalAcceptedQuotation).toLocaleString('en-IN')}</strong>
+                    </div>
+                  )}
+                  {isAdmin && reportData?.financials?.outstandingReceivable !== undefined && (
+                    <div className="flex justify-between text-xs py-1.5 border-b border-slate-200">
+                      <span className="text-slate-600">Remaining Client Receivable:</span>
+                      <strong className="text-amber-700 font-mono">₹{Number(reportData.financials.outstandingReceivable).toLocaleString('en-IN')}</strong>
+                    </div>
+                  )}
+                  {isAdmin && reportData?.financials?.realizedProfit !== undefined && (
+                    <div className="flex justify-between text-xs py-1.5">
+                      <span className="text-slate-600">Net Realized Cash Profit:</span>
+                      <strong className={`font-mono ${reportData.financials.realizedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                        ₹{Number(reportData.financials.realizedProfit).toLocaleString('en-IN')}
+                      </strong>
+                    </div>
+                  )}
+                  {!isAdmin && (
+                    <div className="pt-2 text-[11px] text-slate-500 italic">
+                      Protected commercial contract details are managed by the Head Office Executive Portal.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}
         </div>
       </Card>
 
-      {/* LIVE PDF PREVIEW MODAL */}
+      {/* Live PDF Document Preview Modal */}
       <Modal
         isOpen={isPreviewOpen}
         onClose={() => setIsPreviewOpen(false)}
-        title={`Report Preview: ${selectedReportType.replace(/_/g, ' ')}`}
+        title={`Official Jothy Builder Document Preview: ${selectedReportType.replace(/_/g, ' ')}`}
         maxWidth="2xl"
       >
         <div className="space-y-4">
-          <div className="flex items-center justify-between p-3 bg-slate-100 rounded-lg">
+          <div className="flex items-center justify-between p-3 bg-slate-100 rounded-xl">
             <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-              <FileBarChart className="w-4 h-4 text-[#184E9C]" /> Official Jothy Builder Report Format
+              <FileBarChart className="w-4 h-4 text-indigo-700" />
+              Official Jothy Builder Corporate Format
             </span>
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => window.print()}
-                leftIcon={<Printer className="w-3.5 h-3.5" />}
               >
-                Print
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => handleExport('pdf')}
-                disabled={!selectedProjectId || isExportingPdf}
-                leftIcon={<Download className="w-3.5 h-3.5" />}
-              >
-                {isExportingPdf ? 'Generating...' : 'Download PDF'}
+                <Printer className="w-3.5 h-3.5 mr-1" /> Print
               </Button>
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => handleExport('excel')}
-                disabled={!selectedProjectId || isExportingExcel}
-                leftIcon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+                onClick={() => handleExport('pdf')}
+                disabled={isExportingPdf}
               >
-                {isExportingExcel ? 'Exporting...' : 'Download Excel'}
+                <Download className="w-3.5 h-3.5 mr-1" />
+                {isExportingPdf ? 'Generating...' : 'Download PDF'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleExport('excel')}
+                disabled={isExportingExcel}
+                className="bg-emerald-600 hover:bg-emerald-500 text-white border-transparent"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
+                {isExportingExcel ? 'Exporting...' : 'Export Excel'}
               </Button>
             </div>
           </div>
 
-          <div className="p-6 bg-white border border-slate-300 rounded-lg shadow-sm text-slate-800 text-xs space-y-4">
-            <div className="border-b-2 border-[#184E9C] pb-3 flex justify-between items-start">
+          <div className="p-6 bg-white border border-slate-300 rounded-2xl shadow-sm text-slate-800 text-xs space-y-4">
+            {/* Header */}
+            <div className="border-b-2 border-indigo-900 pb-3 flex justify-between items-start">
               <div>
-                <h2 className="text-lg font-black text-[#184E9C]">JOTHY BUILDER</h2>
-                <p className="text-[10px] font-bold text-[#F37021] uppercase">Official Project Management Report</p>
-                <p className="text-[10px] text-slate-500 mt-0.5">Site: {activeProject?.siteAddress}</p>
+                <h2 className="text-xl font-black text-indigo-950">JOTHY BUILDER</h2>
+                <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wider">
+                  Creating Perfection • Civil Infrastructure Enterprise
+                </p>
+                <p className="text-[10px] text-slate-500 mt-1">
+                  Proprietor: N Vadivelan | Ph: 9841710313 | Email: jothybuilder1981@gmail.com
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Location: 62/1, Swami Naicken Street, Chintadripet, Chennai – 600002
+                </p>
               </div>
               <div className="text-right">
-                <span className="bg-[#184E9C] text-white px-2 py-0.5 rounded text-[10px] font-bold">
+                <span className="bg-indigo-900 text-white px-2.5 py-1 rounded-full text-[10px] font-bold">
                   {selectedReportType}
                 </span>
-                <p className="text-[10px] text-slate-500 mt-1">Period: {selectedPeriod.toUpperCase()}</p>
-                <p className="text-[10px] text-slate-500">Date: {new Date().toLocaleDateString('en-IN')}</p>
+                <p className="text-[10px] text-slate-500 mt-1.5">Period: {selectedPeriod.toUpperCase()}</p>
+                <p className="text-[10px] text-slate-500">Generated: {new Date().toLocaleDateString('en-IN')}</p>
               </div>
             </div>
 
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded">
-              <p className="font-bold text-slate-900">{activeProject?.projectName} ({activeProject?.projectCode})</p>
-              <p className="text-slate-600">Client: {activeProject?.clientName}</p>
+            {/* Project info card */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+              <p className="font-bold text-slate-900 text-sm">
+                {activeProject?.projectName} ({activeProject?.projectCode})
+              </p>
+              <p className="text-slate-600">Site: {activeProject?.siteAddress}, {activeProject?.city || 'Chennai'}</p>
+              <p className="text-slate-600">Client: {activeProject?.clientName} • Status: {activeProject?.status}</p>
             </div>
 
-            <div className="text-center py-6 text-slate-500 text-xs">
-              Itemized database audit records and calculation summaries will print cleanly with exact column widths and zero trailing blank pages.
+            <div className="text-center py-6 text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
+              <p className="font-semibold text-slate-700">Official Document Ready for Generation</p>
+              <p className="text-[11px] text-slate-500 mt-1">
+                Your report includes formatted tabular ledgers, English currency word equivalents, and formal 3-way management certification signatures.
+              </p>
             </div>
 
-            <div className="pt-4 border-t border-slate-200 flex justify-between text-[10px] text-slate-500">
-              <span>Jothy Builder Construction ERP Reporting Engine</span>
-              <span>Generated for Internal & Client Review</span>
+            <div className="pt-3 border-t border-slate-200 flex justify-between text-[10px] text-slate-400">
+              <span>JOTHY BUILDER – CONSTRUCTION ERP</span>
+              <span>Confidential Business Report</span>
             </div>
           </div>
         </div>
@@ -757,4 +1138,3 @@ export const ReportsPage: React.FC = () => {
     </div>
   );
 };
-

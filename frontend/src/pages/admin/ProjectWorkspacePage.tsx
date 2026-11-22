@@ -24,7 +24,6 @@ import {
   CreditCard,
   FileSpreadsheet,
   FileText,
-  FileBarChart,
   Layers,
   AlertCircle,
   AlertTriangle,
@@ -63,8 +62,7 @@ export type WorkspaceTab =
   | 'labour'
   | 'payments'
   | 'quotations'
-  | 'updates'
-  | 'reports';
+  | 'updates';
 
 export const ProjectWorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -78,7 +76,7 @@ export const ProjectWorkspacePage: React.FC = () => {
 
   // If non-admin accesses an admin-only tab, redirect to field expenses
   useEffect(() => {
-    if (!isAdmin && ['financial', 'payments', 'quotations', 'reports'].includes(activeTab)) {
+    if (!isAdmin && ['financial', 'payments', 'quotations'].includes(activeTab)) {
       setActiveTab('expenses');
     }
   }, [isAdmin, activeTab]);
@@ -203,7 +201,7 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Load tab-specific records
   const loadTabData = async () => {
     if (!projectId) return;
-    if (!isAdmin && ['financial', 'payments', 'quotations', 'reports'].includes(activeTab)) {
+    if (!isAdmin && ['financial', 'payments', 'quotations'].includes(activeTab)) {
       return;
     }
     try {
@@ -847,11 +845,10 @@ export const ProjectWorkspacePage: React.FC = () => {
           { key: 'payments', label: 'Client Payments', icon: CreditCard },
           { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet },
           { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
-          { key: 'reports', label: 'Reports & Exports', icon: FileBarChart },
         ]
           .filter((tab) => {
             if (!isAdmin) {
-              return !['financial', 'payments', 'quotations', 'reports'].includes(tab.key);
+              return !['financial', 'payments', 'quotations'].includes(tab.key);
             }
             return true;
           })
@@ -1845,87 +1842,6 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </div>
               ))
             )}
-          </div>
-        </div>
-      )}
-
-      {/* 
-        ========================================================================
-        TAB 8: REPORTS & EXPORTS (Strictly Admin)
-        ========================================================================
-      */}
-      {isAdmin && activeTab === 'reports' && (
-        <div className="space-y-6">
-          <div className="bg-white p-5 rounded-2xl border border-slate-200">
-            <h3 className="text-base font-bold text-slate-900 mb-1">
-              Project Reports & Formatted Exports
-            </h3>
-            <p className="text-xs text-slate-500">
-              Generate isolated project reports strictly scoped to Project {project.projectCode}. Company-wide aggregated financial reports are strictly disabled.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {[
-              {
-                title: 'Financial Summary Report',
-                desc: 'Complete financial overview, quotation baseline, expenditure, remaining budget, and profit margin.',
-                type: 'FINANCIAL_SUMMARY',
-              },
-              {
-                title: 'Expense Audit Report',
-                desc: 'Itemised list of all verified daily & weekly expenses with vendor details and receipt references.',
-                type: 'EXPENSES',
-              },
-              {
-                title: 'Materials Ledger Report',
-                desc: 'Delivered materials categorized by cement, steel, bricks, sand, electrical, and other consumables.',
-                type: 'MATERIALS',
-              },
-              {
-                title: 'Labour & Wage Report',
-                desc: 'Attendance logs, trade distributions, and wage disbursement records.',
-                type: 'LABOUR',
-              },
-              {
-                title: 'Client Payment Report',
-                desc: 'Milestone invoicing history, payment receipts, reference numbers, and outstanding balances.',
-                type: 'CLIENT_PAYMENTS',
-              },
-              {
-                title: 'Comprehensive Master Project Report',
-                desc: 'All project operations, financials, updates, materials, and expenses in one single report document.',
-                type: 'COMPREHENSIVE_PROJECT',
-              },
-            ].map((rep) => (
-              <div
-                key={rep.type}
-                className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs flex flex-col justify-between space-y-4 hover:border-indigo-300 transition-colors"
-              >
-                <div>
-                  <h4 className="font-bold text-sm text-slate-900">{rep.title}</h4>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{rep.desc}</p>
-                </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
-                  <a
-                    href={`/api/reports/pdf?projectId=${projectId}&reportType=${rep.type}&period=all`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 text-center py-2 bg-indigo-900 hover:bg-indigo-800 text-white rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" /> PDF
-                  </a>
-                  <a
-                    href={`/api/reports/excel?projectId=${projectId}&reportType=${rep.type}&period=all`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 text-center py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 border border-slate-200"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Excel / CSV
-                  </a>
-                </div>
-              </div>
-            ))}
           </div>
         </div>
       )}
