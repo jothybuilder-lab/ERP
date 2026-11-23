@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { LabourController } from '../controllers/labour.controller';
-import { authenticate, requireAdmin } from '../middleware/auth';
+import { authenticate, requireAdmin, requireSiteEngineerOrAdmin } from '../middleware/auth';
 
 const router = Router();
 
@@ -15,11 +15,21 @@ router.post('/', LabourController.createLabourRecord);
 // Update/correct labour record: Strictly Admin
 router.put('/:id', requireAdmin, LabourController.updateLabourRecord);
 
-// Delete labour record: Strictly Admin
-router.delete('/:id', requireAdmin, LabourController.deleteLabourRecord);
+// Delete labour record: Admin or Site Engineer pre-disbursement
+router.delete('/:id', requireSiteEngineerOrAdmin, LabourController.deleteLabourRecord);
 
-// Disburse labour wage payout: Strictly Admin
+// Disburse / Approve labour wage payout: Strictly Admin
 router.patch('/:id/disburse', requireAdmin, LabourController.disburseLabourPayment);
 router.post('/:id/disburse', requireAdmin, LabourController.disburseLabourPayment);
+router.patch('/:id/approve', requireAdmin, LabourController.disburseLabourPayment);
+router.post('/:id/approve', requireAdmin, LabourController.disburseLabourPayment);
+
+// Reject labour record: Strictly Admin
+router.patch('/:id/reject', requireAdmin, LabourController.rejectLabourRecord);
+router.post('/:id/reject', requireAdmin, LabourController.rejectLabourRecord);
+
+// Update status (Approve/Reject/Disburse): Strictly Admin
+router.patch('/:id/status', requireAdmin, LabourController.updateLabourStatus);
+router.post('/:id/status', requireAdmin, LabourController.updateLabourStatus);
 
 export default router;

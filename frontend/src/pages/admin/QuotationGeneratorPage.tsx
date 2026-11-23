@@ -1104,24 +1104,30 @@ export const QuotationGeneratorPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Terms and Signatures */}
-            <div className="pt-2 border-t border-slate-200">
-              <p className="font-bold text-[#184E9C] text-[10px] uppercase mb-1">Terms & Conditions</p>
-              <p className="text-[10px] text-slate-600 whitespace-pre-line leading-relaxed">
-                {activeQuotationForPreview?.termsAndConditions || terms}
-              </p>
+            {/* Terms and Signatures (Omitted for Work Package / Additional Quotations) */}
+            {!activeQuotationForPreview?.quotationNumber?.includes('-ADD-') && (
+              <div className="pt-2 border-t border-slate-200">
+                {(activeQuotationForPreview?.termsAndConditions || terms) && (
+                  <>
+                    <p className="font-bold text-[#184E9C] text-[10px] uppercase mb-1">Terms & Conditions</p>
+                    <p className="text-[10px] text-slate-600 whitespace-pre-line leading-relaxed">
+                      {activeQuotationForPreview?.termsAndConditions || terms}
+                    </p>
+                  </>
+                )}
 
-              <div className="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200">
-                <div className="border-t border-slate-400 pt-1 text-center">
-                  <p className="font-bold text-slate-800 text-[11px]">For JOTHY BUILDER</p>
-                  <p className="text-[10px] text-slate-500">Authorized Signatory</p>
-                </div>
-                <div className="border-t border-slate-400 pt-1 text-center">
-                  <p className="font-bold text-slate-800 text-[11px]">CLIENT ACCEPTANCE</p>
-                  <p className="text-[10px] text-slate-500">Signature & Date</p>
+                <div className="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200">
+                  <div className="border-t border-slate-400 pt-1 text-center">
+                    <p className="font-bold text-slate-800 text-[11px]">For JOTHY BUILDER</p>
+                    <p className="text-[10px] text-slate-500">Authorized Signatory</p>
+                  </div>
+                  <div className="border-t border-slate-400 pt-1 text-center">
+                    <p className="font-bold text-slate-800 text-[11px]">CLIENT ACCEPTANCE</p>
+                    <p className="text-[10px] text-slate-500">Signature & Date</p>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </Modal>

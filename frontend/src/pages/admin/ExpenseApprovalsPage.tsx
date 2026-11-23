@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../../utils/apiClient';
+import { useExpensesQuery, useProjectsQuery, invalidateCache } from '../../hooks/useQueries';
 import { ExpenseItem } from '../../types';
 import { DataTable } from '../../components/common/DataTable';
 import { StatusBadge } from '../../components/common/Badge';
@@ -22,6 +23,7 @@ import {
   Building2,
   Receipt,
   Filter,
+  Trash2,
 } from 'lucide-react';
 
 interface ExpenseHistoryEntry {
@@ -33,15 +35,42 @@ interface ExpenseHistoryEntry {
 }
 
 export const ExpenseApprovalsPage: React.FC = () => {
-  const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+  // Smart cached queries: render immediately without full page spinner
+  const { data: expensesQueryData, isLoading: isExpensesLoading } = useExpensesQuery();
+  const { data: rawProjects = [] } = useProjectsQuery();
+
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
   const [frequencyTab, setFrequencyTab] = useState<'ALL' | 'DAILY' | 'WEEKLY'>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
 
+  // Memoized parsed expenses
+  const expenses: ExpenseItem[] = useMemo(() => {
+    const list = expensesQueryData?.expenses || [];
+    return list.map((e: any) => ({
+      id: e.id,
+      projectId: e.projectId,
+      projectName: e.project?.projectName || 'Project Site',
+      projectCode: e.project?.projectCode || '',
+      category: e.category,
+      amount: Number(e.amount) || 0,
+      date: e.expenseDate ? new Date(e.expenseDate).toISOString().split('T')[0] : '',
+      submissionFrequency: (e.submissionFrequency || e.frequency || 'DAILY') as 'DAILY' | 'WEEKLY',
+      paymentMode: e.paymentMode || 'CASH',
+      vendorOrPerson: e.paidToVendor || e.vendorOrPerson || 'Site Vendor',
+      invoiceNumber: e.billNumber || e.invoiceNumber || '',
+      description: e.description || '',
+      submittedBy: e.submittedBy?.fullName || 'Site Engineer',
+      approvalStatus: (e.status || e.approvalStatus || 'PENDING') as 'PENDING' | 'APPROVED' | 'REJECTED',
+      paymentVerified: e.paymentStatus === 'PAID',
+      rejectionReason: e.rejectionReason || '',
+    }));
+  }, [expensesQueryData]);
+
+  const projects = rawProjects;
+  const loading = isExpensesLoading && !expensesQueryData;
+
   const [selectedExpense, setSelectedExpense] = useState<ExpenseItem | null>(null);
-  const [actionType, setActionType] = useState<'approve' | 'reject' | 'verify' | null>(null);
+  const [actionType, setActionType] = useState<'approve' | 'reject' | 'verify' | 'delete' | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
   // Admin Post-Approval Edit Modal State
@@ -55,51 +84,8 @@ export const ExpenseApprovalsPage: React.FC = () => {
   const [historyList, setHistoryList] = useState<ExpenseHistoryEntry[]>([]);
 
   const loadData = async () => {
-    setLoading(true);
-    try {
-      const [expRes, projRes] = await Promise.all([
-        apiFetch<any>('/api/expenses'),
-        apiFetch<any>('/api/projects'),
-      ]);
-
-      if (expRes.success && expRes.data) {
-        const list = Array.isArray(expRes.data) ? expRes.data : expRes.data.expenses || [];
-        setExpenses(
-          list.map((e: any) => ({
-            id: e.id,
-            projectId: e.projectId,
-            projectName: e.project?.projectName || 'Project Site',
-            projectCode: e.project?.projectCode || '',
-            category: e.category,
-            amount: Number(e.amount) || 0,
-            date: e.expenseDate ? new Date(e.expenseDate).toISOString().split('T')[0] : '',
-            submissionFrequency: (e.submissionFrequency || e.frequency || 'DAILY') as 'DAILY' | 'WEEKLY',
-            paymentMode: e.paymentMode || 'CASH',
-            vendorOrPerson: e.paidToVendor || e.vendorOrPerson || 'Site Vendor',
-            invoiceNumber: e.billNumber || e.invoiceNumber || '',
-            description: e.description || '',
-            submittedBy: e.submittedBy?.fullName || 'Site Engineer',
-            approvalStatus: (e.status || e.approvalStatus || 'PENDING') as 'PENDING' | 'APPROVED' | 'REJECTED',
-            paymentVerified: e.paymentStatus === 'PAID',
-            rejectionReason: e.rejectionReason || '',
-          }))
-        );
-      }
-
-      if (projRes.success && projRes.data) {
-        const pList = Array.isArray(projRes.data) ? projRes.data : projRes.data.projects || [];
-        setProjects(pList);
-      }
-    } catch (err) {
-      console.error('Failed to load live expenses or projects:', err);
-    } finally {
-      setLoading(false);
-    }
+    await invalidateCache.afterExpenseChange();
   };
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   // Filter expenses by selected project, frequency, and status
   const filteredExpenses = expenses.filter((e) => {
@@ -127,7 +113,7 @@ export const ExpenseApprovalsPage: React.FC = () => {
 
   const totalFilteredAmount = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
 
-  const handleAction = (exp: ExpenseItem, type: 'approve' | 'reject' | 'verify') => {
+  const handleAction = (exp: ExpenseItem, type: 'approve' | 'reject' | 'verify' | 'delete') => {
     setSelectedExpense(exp);
     setActionType(type);
     setRejectionReason('');
@@ -143,11 +129,9 @@ export const ExpenseApprovalsPage: React.FC = () => {
           body: JSON.stringify({ remarks: 'Verified by Admin' }),
         });
         if (res.success) {
-          setExpenses(
-            expenses.map((e) =>
-              e.id === selectedExpense.id ? { ...e, approvalStatus: 'APPROVED' } : e
-            )
-          );
+          await invalidateCache.afterExpenseChange(selectedExpense.projectId);
+        } else {
+          alert(res.message || 'Failed to approve expense.');
         }
       } else if (actionType === 'reject') {
         const res = await apiFetch(`/api/expenses/${selectedExpense.id}/reject`, {
@@ -155,24 +139,27 @@ export const ExpenseApprovalsPage: React.FC = () => {
           body: JSON.stringify({ reason: rejectionReason }),
         });
         if (res.success) {
-          setExpenses(
-            expenses.map((e) =>
-              e.id === selectedExpense.id
-                ? { ...e, approvalStatus: 'REJECTED', rejectionReason }
-                : e
-            )
-          );
+          await invalidateCache.afterExpenseChange(selectedExpense.projectId);
+        } else {
+          alert(res.message || 'Failed to reject expense.');
         }
       } else if (actionType === 'verify') {
         const res = await apiFetch(`/api/expenses/${selectedExpense.id}/verify-payment`, {
           method: 'POST',
         });
         if (res.success) {
-          setExpenses(
-            expenses.map((e) =>
-              e.id === selectedExpense.id ? { ...e, paymentVerified: true, paymentStatus: 'PAID' } : e
-            )
-          );
+          await invalidateCache.afterExpenseChange(selectedExpense.projectId);
+        } else {
+          alert(res.message || 'Failed to verify payment.');
+        }
+      } else if (actionType === 'delete') {
+        const res = await apiFetch(`/api/expenses/${selectedExpense.id}`, {
+          method: 'DELETE',
+        });
+        if (res.success) {
+          await invalidateCache.afterExpenseChange(selectedExpense.projectId);
+        } else {
+          alert(res.message || 'Failed to delete expense entry.');
         }
       }
     } catch (err) {
@@ -206,13 +193,9 @@ export const ExpenseApprovalsPage: React.FC = () => {
       });
 
       if (res.success) {
-        setExpenses(
-          expenses.map((e) =>
-            e.id === selectedExpense.id
-              ? { ...e, amount: nAmount, description: editDescription }
-              : e
-          )
-        );
+        await invalidateCache.afterExpenseChange(selectedExpense.projectId);
+      } else {
+        alert(res.message || 'Failed to update expense.');
       }
     } catch (err) {
       console.error('Failed to update expense:', err);
@@ -372,6 +355,17 @@ export const ExpenseApprovalsPage: React.FC = () => {
               </Button>
             </>
           )}
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => handleAction(row, 'delete')}
+            leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-500" />}
+            className="hover:border-rose-300 hover:bg-rose-50 text-rose-600 font-bold"
+            title="Delete Expense Entry"
+          >
+            Delete
+          </Button>
         </div>
       ),
     },
@@ -555,6 +549,8 @@ export const ExpenseApprovalsPage: React.FC = () => {
             ? 'Authorize Expense Sign-off'
             : actionType === 'reject'
             ? 'Decline Expense Submission'
+            : actionType === 'delete'
+            ? 'Delete Duplicate / Incorrect Expense'
             : 'Confirm Outflow Settlement'
         }
         message={
@@ -580,6 +576,20 @@ export const ExpenseApprovalsPage: React.FC = () => {
                 This permanently updates the verified cash outflow for this site.
               </p>
             </div>
+          ) : actionType === 'delete' ? (
+            <div>
+              <p className="text-slate-800 font-medium">
+                Are you sure you want to delete this expense entry of{' '}
+                <strong className="text-rose-700">{formatInrCurrency(selectedExpense?.amount || 0)}</strong> for{' '}
+                <strong>{selectedExpense?.projectName}</strong>?
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                Vendor: {selectedExpense?.vendorOrPerson} • Category: {selectedExpense?.category} • Description: {selectedExpense?.description}
+              </p>
+              <p className="mt-2 text-xs text-rose-600 font-bold">
+                This action is permanent and cannot be undone.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3">
               <p>
@@ -595,12 +605,14 @@ export const ExpenseApprovalsPage: React.FC = () => {
             </div>
           )
         }
-        variant={actionType === 'reject' ? 'danger' : 'info'}
+        variant={actionType === 'reject' || actionType === 'delete' ? 'danger' : 'info'}
         confirmText={
           actionType === 'approve'
             ? 'Sign-off & Approve'
             : actionType === 'reject'
             ? 'Reject Expense'
+            : actionType === 'delete'
+            ? 'Yes, Delete Record'
             : 'Confirm Outflow Settled'
         }
       />

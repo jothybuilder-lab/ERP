@@ -34,7 +34,7 @@ const createQuotationSchema = z.object({
       percentage: z.number().positive().max(100),
     })
   ).optional(),
-  termsAndConditions: z.string().optional(),
+  termsAndConditions: z.string().nullable().optional(),
   notes: z.string().optional(),
 });
 

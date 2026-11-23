@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useProjectsQuery, useExpensesQuery } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
@@ -21,42 +22,12 @@ import {
 
 export const SiteEngineerDashboardPage: React.FC = () => {
   const { currentUser } = useAuth();
-  const [projects, setProjects] = useState<any[]>([]);
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchLiveFieldData = async () => {
-      setLoading(true);
-      try {
-        const [projRes, expRes] = await Promise.all([
-          apiFetch<{ projects: any[] }>('/api/projects'),
-          apiFetch<{ expenses: any[] }>('/api/expenses'),
-        ]);
-
-        if (isMounted) {
-          if (projRes.success && projRes.data) {
-            const list = Array.isArray(projRes.data) ? projRes.data : (projRes.data as any).projects || [];
-            setProjects(list);
-          }
-          if (expRes.success && expRes.data) {
-            const list = Array.isArray(expRes.data) ? expRes.data : (expRes.data as any).expenses || [];
-            setExpenses(list);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load site engineer live data:', err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    fetchLiveFieldData();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const { data: expData, isLoading: isExpLoading } = useExpensesQuery();
+  const expenses = Array.isArray(expData) ? expData : expData?.expenses || [];
+  const loading = (isProjectsLoading || isExpLoading) && projects.length === 0 && expenses.length === 0;
 
   return (
     <div className="space-y-6 pb-8 select-none">

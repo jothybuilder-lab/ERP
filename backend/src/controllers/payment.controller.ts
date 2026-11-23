@@ -188,7 +188,7 @@ export class PaymentController {
     try {
       const user = req.user!;
       const { id } = req.params;
-      const { reason } = req.body;
+      const { reason } = req.body || {};
 
       const payment = await prisma.clientPayment.findUnique({
         where: { id },

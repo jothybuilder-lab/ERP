@@ -1,6 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { apiFetch, ensureAuthToken } from '../../utils/apiClient';
+import {
+  useDashboardOverviewQuery,
+  useExpensesQuery,
+  useMaterialsQuery,
+  useEngineersQuery,
+  invalidateCache,
+} from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -43,11 +50,47 @@ import {
 export const AdminDashboardPage: React.FC = () => {
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [dashboardData, setDashboardData] = useState<any>(null);
-  const [pendingSubmissions, setPendingSubmissions] = useState<any[]>([]);
-  const [engineers, setEngineers] = useState<any[]>([]);
+  // Smart cached query: renders valid cached dashboard data immediately without waiting
+  const { data: dashboardData, isLoading: isDashLoading, error: dashError } = useDashboardOverviewQuery();
+  const { data: pendingExpensesData } = useExpensesQuery({ status: 'PENDING' });
+  const { data: pendingMaterialsData } = useMaterialsQuery({ verificationStatus: 'PENDING' });
+  const { data: engineers = [] } = useEngineersQuery();
+
+  const loading = isDashLoading && !dashboardData;
+  const error = dashError ? (dashError as any).message || 'Unable to load dashboard.' : null;
+
+  // Memoized Pending Submissions Queue
+  const pendingSubmissions = useMemo(() => {
+    const pending: any[] = [];
+    const expList = pendingExpensesData?.expenses || [];
+    expList.forEach((e: any) => {
+      pending.push({
+        id: e.id,
+        type: 'EXPENSE',
+        title: `${e.submissionFrequency || 'Daily'} Expense: ${e.category}`,
+        engineer: e.submittedBy?.fullName || 'Site Engineer',
+        project: e.project?.projectName || 'Project Site',
+        projectCode: e.project?.projectCode || '',
+        amount: e.amount,
+        date: e.expenseDate,
+      });
+    });
+
+    const matList = Array.isArray(pendingMaterialsData) ? pendingMaterialsData : [];
+    matList.forEach((m: any) => {
+      pending.push({
+        id: m.id,
+        type: 'MATERIAL',
+        title: `Material Delivery: ${m.materialName} (${m.materialCategory || m.category})`,
+        engineer: m.recordedBy?.fullName || 'Site Engineer',
+        project: m.project?.projectName || 'Project Site',
+        projectCode: m.project?.projectCode || '',
+        amount: m.totalCost,
+        date: m.deliveryDate,
+      });
+    });
+    return pending;
+  }, [pendingExpensesData, pendingMaterialsData]);
 
   // Create Project Modal
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -79,69 +122,8 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const fetchRealData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      await ensureAuthToken('ADMIN');
-
-      const [dashRes, expRes, matRes, engRes] = await Promise.all([
-        apiFetch<any>('/api/dashboard/overview'),
-        apiFetch<any>('/api/expenses?status=PENDING'),
-        apiFetch<any>('/api/materials?verificationStatus=PENDING'),
-        apiFetch<any>('/api/engineers'),
-      ]);
-
-      if (dashRes.success && dashRes.data) {
-        setDashboardData(dashRes.data);
-      } else {
-        setError(dashRes.message || 'Unable to load live dashboard statistics.');
-      }
-
-      if (engRes.success && engRes.data) {
-        setEngineers(engRes.data);
-      }
-
-      // Collect pending submissions
-      const pending: any[] = [];
-      if (expRes.success && expRes.data?.expenses) {
-        expRes.data.expenses.forEach((e: any) => {
-          pending.push({
-            id: e.id,
-            type: 'EXPENSE',
-            title: `${e.submissionFrequency} Expense: ${e.category}`,
-            engineer: e.submittedBy?.fullName || 'Site Engineer',
-            project: e.project?.projectName || 'Project',
-            projectCode: e.project?.projectCode || '',
-            amount: e.amount,
-            date: e.expenseDate,
-          });
-        });
-      }
-      if (matRes.success && matRes.data?.materials) {
-        matRes.data.materials.forEach((m: any) => {
-          pending.push({
-            id: m.id,
-            type: 'MATERIAL',
-            title: `Material Delivery: ${m.materialName} (${m.materialCategory})`,
-            engineer: m.recordedBy?.fullName || 'Site Engineer',
-            project: m.project?.projectName || 'Project',
-            projectCode: m.project?.projectCode || '',
-            amount: m.totalCost,
-            date: m.deliveryDate,
-          });
-        });
-      }
-      setPendingSubmissions(pending);
-    } catch (err: any) {
-      setError(err.message || 'Network error communicating with the ERP server.');
-    } finally {
-      setLoading(false);
-    }
+    await invalidateCache.afterProjectChange();
   };
-
-  useEffect(() => {
-    fetchRealData();
-  }, []);
 
   const handleCreateProject = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -291,57 +273,6 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Prominent Client Funding Gap Alert Banner (Requirement 8) */}
-      {alerts?.fundingGap && alerts.fundingGap.length > 0 && (
-        <div className="space-y-3">
-          {alerts.fundingGap.map((item: any) => {
-            const gap =
-              item.fundingGapAmount ||
-              item.overrunAmount ||
-              Math.max(0, (item.actualExpenditure || 0) - (item.clientPaymentsReceived || 0));
-            return (
-              <div
-                key={`banner-gap-${item.projectId}`}
-                className="p-4 bg-gradient-to-r from-amber-50 via-amber-50/70 to-rose-50 border-2 border-amber-300 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950 shadow-xs animate-in fade-in"
-              >
-                <div className="flex items-start sm:items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-amber-100 border border-amber-300 flex items-center justify-center flex-shrink-0">
-                    <AlertTriangle className="w-5 h-5 text-amber-700" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded">
-                        {item.projectCode}
-                      </span>
-                      <span className="text-xs font-black text-amber-900 uppercase tracking-wide">
-                        Client Funding Gap Alert: {item.projectName}
-                      </span>
-                    </div>
-                    <p className="text-xs text-amber-900 mt-1">
-                      Project expenditure has exceeded the amount received from the client by{' '}
-                      <strong className="font-mono font-bold text-rose-700 text-sm underline">
-                        {formatIndianCurrency(gap)}
-                      </strong>
-                      . Additional client payment is required.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 sm:self-center flex-shrink-0">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => navigate(`/projects/${item.projectId}`)}
-                    className="bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs"
-                  >
-                    Open Project Workspace
-                  </Button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
       {/* Server Communication Notice */}
       {error && (
         <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between text-xs text-rose-900">
@@ -468,7 +399,7 @@ export const AdminDashboardPage: React.FC = () => {
                   <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold text-amber-900 block">
-                      [{item.projectCode}] Client Funding Gap
+                      [{item.projectCode}] {item.projectName ? `${item.projectName} • ` : ''}Client Funding Gap
                     </span>
                     <p className="text-amber-800 text-[11px] mt-0.5">
                       Spend ({formatIndianCurrency(item.actualExpenditure)}) exceeds collections (
@@ -999,7 +930,7 @@ export const AdminDashboardPage: React.FC = () => {
               onChange={(e) => setAssignedEngineerId(e.target.value)}
             >
               <option value="">No Engineer Allocated (Unassigned)</option>
-              {engineers.map((eng) => (
+              {engineers.map((eng: any) => (
                 <option key={eng.id} value={eng.id}>
                   {eng.fullName} ({eng.email})
                 </option>

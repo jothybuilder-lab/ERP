@@ -19,13 +19,18 @@ declare global {
 
 export async function authenticate(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    let token = req.cookies?.token;
+    let token: string | undefined;
 
-    if (!token && req.headers.authorization) {
+    // Explicit Authorization header takes highest precedence over cookies
+    if (req.headers.authorization) {
       const parts = req.headers.authorization.split(' ');
       if (parts.length === 2 && parts[0] === 'Bearer') {
         token = parts[1];
       }
+    }
+
+    if (!token && req.cookies?.token) {
+      token = req.cookies.token;
     }
 
     if (!token && typeof req.query.token === 'string') {
@@ -51,11 +56,18 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       return;
     }
 
-    // Verify user is still active in database
-    const user = await prisma.user.findUnique({
+    // Verify user is still active in database (lookup by id, fallback to email if reseeded)
+    let user = await prisma.user.findUnique({
       where: { id: payload.userId },
       select: { id: true, email: true, fullName: true, role: true, isActive: true },
     });
+
+    if (!user && payload.email) {
+      user = await prisma.user.findUnique({
+        where: { email: payload.email },
+        select: { id: true, email: true, fullName: true, role: true, isActive: true },
+      });
+    }
 
     if (!user || !user.isActive) {
       res.status(401).json({
@@ -66,11 +78,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
       return;
     }
 
+    const effectiveRole = (user.role?.toUpperCase() || payload.role?.toUpperCase() || 'SITE_ENGINEER') as 'ADMIN' | 'SITE_ENGINEER';
+
     req.user = {
       id: user.id,
       email: user.email,
       fullName: user.fullName,
-      role: user.role as 'ADMIN' | 'SITE_ENGINEER',
+      role: effectiveRole,
     };
 
     next();
@@ -96,7 +110,7 @@ export function requireAdmin(req: Request, res: Response, next: NextFunction): v
     return;
   }
 
-  if (req.user.role !== 'ADMIN') {
+  if (req.user.role?.toUpperCase() !== 'ADMIN') {
     res.status(403).json({
       success: false,
       error: 'Forbidden',
@@ -121,7 +135,8 @@ export function requireSiteEngineerOrAdmin(req: Request, res: Response, next: Ne
     return;
   }
 
-  if (req.user.role !== 'SITE_ENGINEER' && req.user.role !== 'ADMIN') {
+  const role = req.user.role?.toUpperCase();
+  if (role !== 'SITE_ENGINEER' && role !== 'ADMIN') {
     res.status(403).json({
       success: false,
       error: 'Forbidden',

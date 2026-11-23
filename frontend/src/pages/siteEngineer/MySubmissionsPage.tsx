@@ -1,8 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../../utils/apiClient';
+import { useMySubmissionsQuery, useProjectsQuery, invalidateCache } from '../../hooks/useQueries';
+import { queryClient } from '../../lib/queryClient';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { StatusBadge } from '../../components/common/Badge';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import {
@@ -21,6 +24,7 @@ import {
   Calendar,
   AlertCircle,
   FileText,
+  Trash2,
 } from 'lucide-react';
 
 interface SubmissionItem {
@@ -47,63 +51,82 @@ interface SubmissionStats {
 }
 
 export const MySubmissionsPage: React.FC = () => {
-  const [submissions, setSubmissions] = useState<SubmissionItem[]>([]);
-  const [stats, setStats] = useState<SubmissionStats>({ total: 0, pending: 0, approved: 0, rejected: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
   // Filters
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedProject, setSelectedProject] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [projectsList, setProjectsList] = useState<{ id: string; name: string; code: string }[]>([]);
 
   // Selected Item Modal
   const [selectedItem, setSelectedItem] = useState<SubmissionItem | null>(null);
 
-  const loadSubmissions = async () => {
-    setLoading(true);
-    setError(null);
+  // TanStack Query: Load-Once & Smart Cache
+  const submissionFilters = useMemo(
+    () => ({
+      type: selectedType,
+      status: selectedStatus,
+      projectId: selectedProject,
+      search: searchQuery.trim(),
+    }),
+    [selectedType, selectedStatus, selectedProject, searchQuery]
+  );
+
+  const { data: queryData, isLoading, error: queryError } = useMySubmissionsQuery(submissionFilters);
+  const { data: rawProjects = [] } = useProjectsQuery();
+
+  const submissions = queryData?.submissions || [];
+  const stats = queryData?.stats || { total: 0, pending: 0, approved: 0, rejected: 0 };
+  const loading = isLoading && submissions.length === 0;
+  const error = queryError ? (queryError as any).message || 'Failed to retrieve site activity submissions.' : null;
+
+  const projectsList = useMemo(() => {
+    return rawProjects.map((p: any) => ({
+      id: p.id,
+      name: p.projectName,
+      code: p.projectCode,
+    }));
+  }, [rawProjects]);
+
+  // Delete confirmation dialog state (Site Engineer can only delete unapproved entries)
+  const [deleteConfirm, setDeleteConfirm] = useState<{ isOpen: boolean; sub: SubmissionItem | null }>({
+    isOpen: false,
+    sub: null,
+  });
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm.sub) return;
+    setIsDeleting(true);
     try {
-      const params = new URLSearchParams();
-      if (selectedType !== 'ALL') params.set('type', selectedType);
-      if (selectedStatus !== 'ALL') params.set('status', selectedStatus);
-      if (selectedProject !== 'ALL') params.set('projectId', selectedProject);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      let endpoint = '';
+      if (deleteConfirm.sub.activityType === 'EXPENSE') {
+        endpoint = `/api/expenses/${deleteConfirm.sub.id}`;
+      } else if (deleteConfirm.sub.activityType === 'MATERIAL') {
+        endpoint = `/api/materials/${deleteConfirm.sub.id}`;
+      }
 
-      const res = await apiFetch<any>(`/api/submissions/my?${params.toString()}`);
-      if (res.success && res.data) {
-        setSubmissions(res.data.submissions || []);
-        setStats(res.data.stats || { total: 0, pending: 0, approved: 0, rejected: 0 });
-
-        // Extract distinct projects for filter dropdown
-        const distinctProjects = new Map<string, { id: string; name: string; code: string }>();
-        (res.data.submissions || []).forEach((s: SubmissionItem) => {
-          if (s.projectId && !distinctProjects.has(s.projectId)) {
-            distinctProjects.set(s.projectId, { id: s.projectId, name: s.projectName, code: s.projectCode });
+      if (endpoint) {
+        const res = await apiFetch<any>(endpoint, { method: 'DELETE' });
+        if (res.success) {
+          if (deleteConfirm.sub.activityType === 'EXPENSE') {
+            await invalidateCache.afterExpenseChange(deleteConfirm.sub.projectId);
+          } else if (deleteConfirm.sub.activityType === 'MATERIAL') {
+            await invalidateCache.afterMaterialChange(deleteConfirm.sub.projectId);
           }
-        });
-        if (projectsList.length === 0) {
-          setProjectsList(Array.from(distinctProjects.values()));
+          setDeleteConfirm({ isOpen: false, sub: null });
+        } else {
+          alert(res.message || 'Failed to delete submission entry.');
         }
-      } else {
-        setError(res.message || 'Failed to retrieve site activity submissions.');
       }
     } catch (err: any) {
-      setError(err.message || 'Error communicating with ERP server.');
+      alert(err.message || 'Failed to delete submission entry.');
     } finally {
-      setLoading(false);
+      setIsDeleting(false);
     }
   };
 
-  useEffect(() => {
-    loadSubmissions();
-  }, [selectedType, selectedStatus, selectedProject]);
-
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    loadSubmissions();
   };
 
   const getActivityTypeMeta = (type: string) => {
@@ -155,7 +178,7 @@ export const MySubmissionsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadSubmissions}
+            onClick={() => queryClient.invalidateQueries({ queryKey: ['submissions'] })}
             className="border-slate-200 text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
@@ -415,17 +438,45 @@ export const MySubmissionsPage: React.FC = () => {
                           )}
                         </td>
 
-                        {/* Action - Pure View Modal (NO Approve/Reject) */}
+                        {/* Action - View Details & Delete (Pre-approval only) */}
                         <td className="py-3 px-4 text-center">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setSelectedItem(sub)}
-                            className="text-xs px-2.5 py-1 text-indigo-700 border-indigo-200 hover:bg-indigo-50 font-bold"
-                          >
-                            <Eye className="w-3.5 h-3.5 mr-1" />
-                            Details
-                          </Button>
+                          <div className="flex items-center justify-center gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setSelectedItem(sub)}
+                              className="text-xs px-2.5 py-1 text-indigo-700 border-indigo-200 hover:bg-indigo-50 font-bold"
+                            >
+                              <Eye className="w-3.5 h-3.5 mr-1" />
+                              Details
+                            </Button>
+
+                            {/* Delete button: Only allowed for unapproved records */}
+                            {(sub.activityType === 'EXPENSE' || sub.activityType === 'MATERIAL') && (
+                              (() => {
+                                const isApproved = sub.status === 'APPROVED' || sub.status === 'VERIFIED';
+                                if (!isApproved) {
+                                  return (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setDeleteConfirm({ isOpen: true, sub })}
+                                      className="text-xs px-2.5 py-1 text-rose-600 border-rose-200 hover:bg-rose-50 font-bold"
+                                      title="Delete Unapproved Entry"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5 mr-1" />
+                                      Delete
+                                    </Button>
+                                  );
+                                }
+                                return (
+                                  <span className="text-[10px] text-slate-400 font-medium italic">
+                                    Locked
+                                  </span>
+                                );
+                              })()
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -611,6 +662,21 @@ export const MySubmissionsPage: React.FC = () => {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* Delete Confirmation Dialog */}
+      {deleteConfirm.isOpen && deleteConfirm.sub && (
+        <ConfirmationDialog
+          isOpen={deleteConfirm.isOpen}
+          onClose={() => setDeleteConfirm({ isOpen: false, sub: null })}
+          onConfirm={handleConfirmDelete}
+          title={`Delete ${deleteConfirm.sub.activityType === 'EXPENSE' ? 'Expense' : 'Material'} Submission`}
+          message={`Are you sure you want to delete this unapproved submission (${deleteConfirm.sub.projectName} - ${deleteConfirm.sub.amount ? formatIndianCurrency(deleteConfirm.sub.amount) : ''})? This action cannot be undone.`}
+          confirmText="Yes, Delete Submission"
+          cancelText="Cancel"
+          variant="danger"
+          isLoading={isDeleting}
+        />
       )}
     </div>
   );

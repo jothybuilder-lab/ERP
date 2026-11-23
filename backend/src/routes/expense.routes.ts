@@ -13,6 +13,9 @@ router.post('/', authenticate, requireSiteEngineerOrAdmin, ExpenseController.sub
 // Get full change history of an expense
 router.get('/:expenseId/history', authenticate, ExpenseController.getExpenseHistory);
 
+// Delete expense (Site Engineer pre-approval only; Admin pre- or post-approval)
+router.delete('/:expenseId', authenticate, ExpenseController.deleteExpense);
+
 // Edit expense (Site Engineer pre-approval; Admin pre- or post-approval)
 router.put('/:expenseId', authenticate, ExpenseController.updateExpense);
 

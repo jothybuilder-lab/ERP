@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch } from '../../utils/apiClient';
+import { useProjectsQuery, useEngineersQuery, invalidateCache } from '../../hooks/useQueries';
 import { Project } from '../../types';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -64,14 +65,77 @@ interface SiteEngineer {
 export const ProjectsPage: React.FC = () => {
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+
+  // Smart cached query: renders valid cached data immediately without waiting
+  const { data: rawProjects = [], isLoading: isProjectsLoading, isFetching } = useProjectsQuery();
+  const { data: rawEngineers = [] } = useEngineersQuery();
+
   const [filter, setFilter] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState<string>('ALL');
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
-  // Available Site Engineers for assignment
-  const [engineers, setEngineers] = useState<SiteEngineer[]>([]);
+  // Available Site Engineers for assignment (from query cache or fallback)
+  const engineers: SiteEngineer[] = useMemo(() => {
+    return rawEngineers.map((eng: any) => ({
+      id: eng.id,
+      fullName: eng.fullName,
+      email: eng.email,
+      phone: eng.phone,
+    }));
+  }, [rawEngineers]);
+
+  // Derived Projects List with smart fallback memoization
+  const projects: Project[] = useMemo(() => {
+    return rawProjects.map((p: any) => ({
+      id: p.id,
+      code: p.projectCode,
+      name: p.projectName,
+      siteAddress: p.siteAddress || 'Site Address',
+      city: p.city || 'Chennai',
+      projectType: p.projectType || 'RESIDENTIAL',
+      status: p.status === 'Completed' ? 'COMPLETED' : p.status === 'Ongoing' ? 'IN_PROGRESS' : 'PLANNED',
+      startDate: p.plannedStartDate ? new Date(p.plannedStartDate).toISOString().split('T')[0] : '',
+      estimatedEndDate: p.plannedEndDate ? new Date(p.plannedEndDate).toISOString().split('T')[0] : '',
+      client: {
+        id: p.client?.id || p.id,
+        name: p.client?.name || 'Client',
+        phone: p.client?.phone || '',
+        billingAddress: p.client?.billingAddress || '',
+        gstinOrPan: p.client?.gstinOrPan || p.client?.gstin || '',
+      },
+      assignedEngineers: (p.assignedEngineers || p.assignments || []).map((a: any) => ({
+        id: a.id || a.user?.id,
+        name: a.fullName || a.user?.fullName || 'Assigned Engineer',
+      })),
+      allocatedBudget: Number(
+        p.approvedAllocatedBudget ??
+        p.budgets?.[0]?.totalAllocatedBudget ??
+        p.budget?.totalAllocatedBudget ??
+        0
+      ),
+      spentBudget: Number(
+        p.totalApprovedExpenses ??
+        p.budgets?.[0]?.actualExpenditure ??
+        p.budget?.actualExpenditure ??
+        0
+      ),
+      acceptedQuotationAmount: Number(
+        p.finalAcceptedQuotationAmount ??
+        p.quotations?.[0]?.grandTotal ??
+        p.quotations?.[0]?.totalQuotationAmount ??
+        0
+      ),
+      totalCollected: Number(
+        p.totalClientPaymentsReceived ??
+        p.budgets?.[0]?.clientPaymentsReceived ??
+        p.budget?.clientPaymentsReceived ??
+        0
+      ),
+    }));
+  }, [rawProjects]);
+
+  // Loading state only active if there is no cached data at all
+  const loading = isProjectsLoading && rawProjects.length === 0;
 
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -119,82 +183,12 @@ export const ProjectsPage: React.FC = () => {
   const [budgetRevisions, setBudgetRevisions] = useState<Record<string, BudgetRevisionUI[]>>({});
 
   const loadProjects = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<any>('/api/projects');
-      if (res.success && res.data) {
-        const list = Array.isArray(res.data) ? res.data : res.data.projects || [];
-        setProjects(
-          list.map((p: any) => ({
-            id: p.id,
-            code: p.projectCode,
-            name: p.projectName,
-            siteAddress: p.siteAddress || 'Site Address',
-            city: p.city || 'Chennai',
-            projectType: p.projectType || 'RESIDENTIAL',
-            status: p.status === 'Completed' ? 'COMPLETED' : p.status === 'Ongoing' ? 'IN_PROGRESS' : 'PLANNED',
-            startDate: p.plannedStartDate ? new Date(p.plannedStartDate).toISOString().split('T')[0] : '',
-            estimatedEndDate: p.plannedEndDate ? new Date(p.plannedEndDate).toISOString().split('T')[0] : '',
-            client: {
-              id: p.client?.id || p.id,
-              name: p.client?.name || 'Client',
-              phone: p.client?.phone || '',
-              billingAddress: p.client?.billingAddress || '',
-              gstinOrPan: p.client?.gstinOrPan || p.client?.gstin || '',
-            },
-            assignedEngineers: (p.assignedEngineers || p.assignments || []).map((a: any) => ({
-              id: a.id || a.user?.id,
-              name: a.fullName || a.user?.fullName || 'Assigned Engineer',
-            })),
-            allocatedBudget: Number(
-              p.approvedAllocatedBudget ??
-              p.budgets?.[0]?.totalAllocatedBudget ??
-              p.budget?.totalAllocatedBudget ??
-              0
-            ),
-            spentBudget: Number(
-              p.totalApprovedExpenses ??
-              p.budgets?.[0]?.actualExpenditure ??
-              p.budget?.actualExpenditure ??
-              0
-            ),
-            acceptedQuotationAmount: Number(
-              p.finalAcceptedQuotationAmount ??
-              p.quotations?.[0]?.grandTotal ??
-              p.quotations?.[0]?.totalQuotationAmount ??
-              0
-            ),
-            totalCollected: Number(
-              p.totalClientPaymentsReceived ??
-              p.budgets?.[0]?.clientPaymentsReceived ??
-              p.budget?.clientPaymentsReceived ??
-              0
-            ),
-          }))
-        );
-      }
-    } catch (e) {
-      console.error('Failed to load live projects:', e);
-    } finally {
-      setLoading(false);
-    }
+    await invalidateCache.afterProjectChange();
   };
 
   const loadEngineers = async () => {
-    try {
-      const res = await apiFetch<any>('/api/projects/engineers/list');
-      if (res.success && res.data) {
-        setEngineers(res.data);
-      }
-    } catch (e) {
-      console.warn('Could not load site engineers list:', e);
-    }
+    // Managed automatically by useEngineersQuery
   };
-
-  useEffect(() => {
-    loadProjects();
-    loadEngineers();
-  }, []);
 
   const openCreateModal = () => {
     // Auto-generate project code suggestion if empty
@@ -357,11 +351,8 @@ export const ProjectsPage: React.FC = () => {
       date: new Date().toISOString().split('T')[0],
     };
 
-    // Update local project budget state
-    const updated = projects.map((p) =>
-      p.id === selectedProject.id ? { ...p, allocatedBudget: nBudget } : p
-    );
-    setProjects(updated);
+    // Invalidate project cache to refresh data from server
+    await invalidateCache.afterProjectChange(selectedProject.id);
     setSelectedProject({ ...selectedProject, allocatedBudget: nBudget });
 
     // Append revision

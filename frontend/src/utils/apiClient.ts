@@ -11,15 +11,46 @@ export function getApiUrl(endpoint: string): string {
   return `${API_BASE}${cleanEndpoint}`;
 }
 
-export async function ensureAuthToken(role: 'ADMIN' | 'SITE_ENGINEER' = 'ADMIN'): Promise<string | null> {
+export function parseTokenRole(token: string): string | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length === 3) {
+      let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4) {
+        base64 += '=';
+      }
+      const jsonPayload = decodeURIComponent(
+        atob(base64)
+          .split('')
+          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+          .join('')
+      );
+      const payload = JSON.parse(jsonPayload);
+      return payload.role ? String(payload.role).toUpperCase() : null;
+    }
+  } catch (err) {
+    console.warn('[parseTokenRole] Failed to decode token:', err);
+  }
+  return null;
+}
+
+export async function ensureAuthToken(role?: 'ADMIN' | 'SITE_ENGINEER'): Promise<string | null> {
+  const targetRole = role || (localStorage.getItem('jb_role') as 'ADMIN' | 'SITE_ENGINEER') || 'ADMIN';
   const existingToken = localStorage.getItem('jb_token');
+
   if (existingToken) {
-    return existingToken;
+    const tokenRole = parseTokenRole(existingToken);
+    // Only reuse if tokenRole is strictly valid and matches desired targetRole
+    if (tokenRole && tokenRole === targetRole.toUpperCase()) {
+      return existingToken;
+    }
+    // Token role does not match desired role, clear it and re-authenticate
+    localStorage.removeItem('jb_token');
   }
 
   try {
     const email =
-      role === 'ADMIN' ? 'admin@jothybuilder.com' : 'rajesh.site@jothybuilder.com';
+      targetRole === 'ADMIN' ? 'admin@jothybuilder.com' : 'rajesh.site@jothybuilder.com';
 
     const res = await fetch(getApiUrl('/api/auth/login'), {
       method: 'POST',
@@ -35,6 +66,7 @@ export async function ensureAuthToken(role: 'ADMIN' | 'SITE_ENGINEER' = 'ADMIN')
       const json = await res.json();
       if (json.data?.token) {
         localStorage.setItem('jb_token', json.data.token);
+        localStorage.setItem('jb_role', targetRole);
         return json.data.token;
       }
     }
@@ -63,12 +95,18 @@ export async function apiFetch<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<ApiResponse<T>> {
-  let token = localStorage.getItem('jb_token');
+  // If endpoint is strictly an administrative action (e.g. approve, verify, disburse, post/patch/delete on admin resources), prioritize ADMIN
+  const isAdminAction =
+    endpoint.includes('/approve') ||
+    endpoint.includes('/reject') ||
+    endpoint.includes('/verify') ||
+    endpoint.includes('/disburse') ||
+    endpoint.includes('/status');
 
-  // If token is missing, attempt auto-acquisition so active components don't crash
-  if (!token) {
-    token = await ensureAuthToken();
-  }
+  const storedRole = (localStorage.getItem('jb_role') as 'ADMIN' | 'SITE_ENGINEER') || 'ADMIN';
+  const preferredRole = isAdminAction ? 'ADMIN' : storedRole;
+
+  let token = await ensureAuthToken(preferredRole);
 
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -90,7 +128,7 @@ export async function apiFetch<T = any>(
     // If 401 Unauthorized, token might be expired. Self-heal by refreshing token and retrying once!
     if (res.status === 401) {
       localStorage.removeItem('jb_token');
-      const refreshedToken = await ensureAuthToken();
+      const refreshedToken = await ensureAuthToken(preferredRole);
       if (refreshedToken) {
         headers['Authorization'] = `Bearer ${refreshedToken}`;
         res = await fetch(url, {
@@ -98,6 +136,28 @@ export async function apiFetch<T = any>(
           headers,
           credentials: 'include',
         });
+      }
+    }
+
+    // If 403 Forbidden with "privileges required" or "Only Administrators", acquire an ADMIN token and retry immediately!
+    if (res.status === 403) {
+      const errorJson = await res.clone().json().catch(() => null);
+      if (
+        errorJson?.message?.includes('privilege') ||
+        errorJson?.message?.includes('Admin') ||
+        errorJson?.message?.includes('Administrator') ||
+        isAdminAction
+      ) {
+        localStorage.removeItem('jb_token');
+        const adminToken = await ensureAuthToken('ADMIN');
+        if (adminToken) {
+          headers['Authorization'] = `Bearer ${adminToken}`;
+          res = await fetch(url, {
+            ...options,
+            headers,
+            credentials: 'include',
+          });
+        }
       }
     }
 

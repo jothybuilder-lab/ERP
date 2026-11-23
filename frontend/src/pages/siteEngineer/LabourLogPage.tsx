@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../../utils/apiClient';
+import { useProjectsQuery, useLabourQuery, invalidateCache } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardDescription } from '../../components/common/Card';
 import { DataTable } from '../../components/common/DataTable';
 import { StatusBadge } from '../../components/common/Badge';
@@ -8,6 +9,7 @@ import { Input } from '../../components/common/Input';
 import { Select } from '../../components/common/Select';
 import { Textarea } from '../../components/common/Textarea';
 import { Modal } from '../../components/common/Modal';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
 import {
   Plus,
@@ -21,6 +23,7 @@ import {
   AlertCircle,
   Loader2,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 
 interface LabourRecordUI {
@@ -40,15 +43,47 @@ interface LabourRecordUI {
 }
 
 export const LabourLogPage: React.FC = () => {
-  const [labourRecords, setLabourRecords] = useState<LabourRecordUI[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // Delete Confirmation Dialog state
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    isOpen: boolean;
+    record: LabourRecordUI | null;
+  }>({
+    isOpen: false,
+    record: null,
+  });
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const promptDeleteLabour = (row: LabourRecordUI) => {
+    setDeleteConfirm({
+      isOpen: true,
+      record: row,
+    });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteConfirm.record) return;
+    setIsDeleting(true);
+    try {
+      const res = await apiFetch<any>(`/api/labour/${deleteConfirm.record.id}`, { method: 'DELETE' });
+      if (res.success) {
+        await invalidateCache.afterLabourChange(deleteConfirm.record.projectId);
+        setDeleteConfirm({ isOpen: false, record: null });
+      } else {
+        alert(res.message || 'Failed to delete labour record.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete labour record.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
 
   // Form Fields
   const [formProjectId, setFormProjectId] = useState('');
@@ -59,52 +94,38 @@ export const LabourLogPage: React.FC = () => {
   const [workDate, setWorkDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [labourRes, projRes] = await Promise.all([
-        apiFetch<any>('/api/labour'),
-        apiFetch<any>('/api/projects'),
-      ]);
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const { data: rawLabour = [], isLoading: isLabourLoading } = useLabourQuery(
+    selectedProjectId === 'ALL' ? undefined : selectedProjectId
+  );
 
-      if (labourRes.success && labourRes.data) {
-        const list = Array.isArray(labourRes.data) ? labourRes.data : [];
-        setLabourRecords(
-          list.map((r: any) => ({
-            id: r.id,
-            projectId: r.projectId,
-            projectName: r.project?.projectName || 'Project Site',
-            projectCode: r.project?.projectCode || '',
-            workDate: r.workDate ? new Date(r.workDate).toISOString().split('T')[0] : '',
-            tradeType: r.tradeType,
-            workerCount: r.workerCount,
-            totalHours: r.totalHours || 8,
-            wageRate: r.wageRate,
-            totalWage: r.totalWage,
-            paymentStatus: r.paymentStatus || 'PENDING',
-            recordedByName: r.recordedBy?.fullName || 'Site Engineer',
-            notes: r.notes || '',
-          }))
-        );
-      }
+  const labourRecords = useMemo<LabourRecordUI[]>(() => {
+    const list = Array.isArray(rawLabour) ? rawLabour : [];
+    return list.map((r: any) => ({
+      id: r.id,
+      projectId: r.projectId,
+      projectName: r.project?.projectName || 'Project Site',
+      projectCode: r.project?.projectCode || '',
+      workDate: r.workDate ? new Date(r.workDate).toISOString().split('T')[0] : '',
+      tradeType: r.tradeType,
+      workerCount: r.workerCount,
+      totalHours: r.totalHours || 8,
+      wageRate: r.wageRate,
+      totalWage: r.totalWage,
+      paymentStatus: r.paymentStatus || 'PENDING',
+      recordedByName: r.recordedBy?.fullName || 'Site Engineer',
+      notes: r.notes || '',
+    }));
+  }, [rawLabour]);
 
-      if (projRes.success && projRes.data) {
-        const pList = Array.isArray(projRes.data) ? projRes.data : projRes.data.projects || [];
-        setProjects(pList);
-        if (pList.length > 0 && !formProjectId) {
-          setFormProjectId(pList[0].id);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load live labour records:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loading = (isProjectsLoading || isLabourLoading) && labourRecords.length === 0;
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (projects.length > 0 && !formProjectId) {
+      setFormProjectId(projects[0].id);
+    }
+  }, [projects, formProjectId]);
 
   const openLogModal = () => {
     if (selectedProjectId !== 'ALL') {
@@ -154,7 +175,7 @@ export const LabourLogPage: React.FC = () => {
       });
 
       if (res.success) {
-        await loadData();
+        await invalidateCache.afterLabourChange(formProjectId);
         setIsModalOpen(false);
         setNotes('');
       } else {
@@ -239,7 +260,7 @@ export const LabourLogPage: React.FC = () => {
       header: 'Status',
       render: (row: LabourRecordUI) => (
         <StatusBadge
-          status={row.paymentStatus === 'DISBURSED' ? 'APPROVED' : 'PENDING'}
+          status={row.paymentStatus === 'DISBURSED' ? 'APPROVED' : row.paymentStatus === 'REJECTED' ? 'REJECTED' : 'PENDING'}
         />
       ),
     },
@@ -249,15 +270,29 @@ export const LabourLogPage: React.FC = () => {
       align: 'right' as const,
       render: (row: LabourRecordUI) => (
         <div className="flex items-center justify-end gap-1.5">
-          {row.paymentStatus !== 'DISBURSED' && (
-            <button
-              onClick={() => handleDisburseWage(row.id)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors shadow-2xs cursor-pointer"
-              title="Confirm wage payout to workforce"
-            >
-              <Coins className="w-3 h-3 text-emerald-600" />
-              <span>Disburse</span>
-            </button>
+          {row.paymentStatus !== 'DISBURSED' ? (
+            <>
+              <button
+                onClick={() => handleDisburseWage(row.id)}
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors shadow-2xs cursor-pointer"
+                title="Confirm wage payout to workforce"
+              >
+                <Coins className="w-3 h-3 text-emerald-600" />
+                <span>Disburse</span>
+              </button>
+              <button
+                onClick={() => promptDeleteLabour(row)}
+                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors shadow-2xs cursor-pointer"
+                title="Delete Un-disbursed Labour Record"
+              >
+                <Trash2 className="w-3 h-3 text-rose-600" />
+                <span>Delete</span>
+              </button>
+            </>
+          ) : (
+            <span className="text-[10px] text-slate-400 font-medium italic">
+              Disbursed (Locked)
+            </span>
           )}
         </div>
       ),
@@ -269,9 +304,7 @@ export const LabourLogPage: React.FC = () => {
     try {
       const res = await apiFetch(`/api/labour/${id}/disburse`, { method: 'POST' });
       if (res.success) {
-        setLabourRecords(
-          labourRecords.map((r) => (r.id === id ? { ...r, paymentStatus: 'DISBURSED' } : r))
-        );
+        await invalidateCache.afterLabourChange();
       } else {
         alert(res.message || 'Failed to update disbursement status.');
       }
@@ -521,6 +554,21 @@ export const LabourLogPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      {/* Delete Confirmation Dialog */}
+      {deleteConfirm.isOpen && deleteConfirm.record && (
+        <ConfirmationDialog
+          isOpen={deleteConfirm.isOpen}
+          onClose={() => setDeleteConfirm({ isOpen: false, record: null })}
+          onConfirm={handleConfirmDelete}
+          title="Delete Labour Attendance Record"
+          message={`Are you sure you want to delete this muster roll record for ${deleteConfirm.record.workerCount} ${deleteConfirm.record.tradeType} (${formatInrCurrency(deleteConfirm.record.totalWage)}) on ${deleteConfirm.record.workDate}? This action cannot be undone.`}
+          confirmText="Yes, Delete Record"
+          cancelText="Cancel"
+          variant="danger"
+          isLoading={isDeleting}
+        />
+      )}
     </div>
   );
 };

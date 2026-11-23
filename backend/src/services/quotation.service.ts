@@ -28,7 +28,7 @@ export interface CreateQuotationInput {
   discountAmount?: number; // optional lumpsum ₹
   items: QuotationItemInput[];
   paymentSchedule?: MilestoneStageInput[];
-  termsAndConditions?: string;
+  termsAndConditions?: string | null;
   notes?: string;
   createdByAdminId: string;
 }
@@ -150,18 +150,23 @@ export class QuotationService {
     // 4. Grand Final Quotation Total
     const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
 
+    const isAdditional = Boolean(
+      input.isAdditionalWork ||
+      (input.quotationNumber && input.quotationNumber.includes('-ADD-'))
+    );
+
     // 5. Version History Management:
     // Determine new version. If previous accepted quotation exists, increment version.
     const latestQuotation = project.quotations[0];
     const newVersion = latestQuotation ? latestQuotation.version + 1 : 1;
     const quotationNumber = input.quotationNumber
       ? input.quotationNumber
-      : input.isAdditionalWork
+      : isAdditional
       ? `QUO-${project.projectCode}-ADD-${newVersion}`
       : `QUO-${project.projectCode}-V${newVersion}`;
 
     // Mark previous active/accepted quotations as SUPERSEDED only for main contract revisions, NOT for additional work
-    if (latestQuotation && !input.isAdditionalWork) {
+    if (latestQuotation && !isAdditional) {
       await prisma.quotation.updateMany({
         where: { projectId: project.id, status: 'ACCEPTED' },
         data: { status: 'SUPERSEDED' },
@@ -173,13 +178,19 @@ export class QuotationService {
     const validUntil = new Date();
     validUntil.setDate(validUntil.getDate() + validityDays);
 
-    // 7. Payment Milestone Schedule
+    // 7. Payment Milestone Schedule (Omitted for Work Package / Additional quotations)
     const paymentSchedule = input.paymentSchedule && input.paymentSchedule.length > 0
       ? input.paymentSchedule
+      : isAdditional
+      ? []
       : DEFAULT_PAYMENT_SCHEDULE;
 
-    // 8. Terms and Conditions
-    const termsAndConditions = input.termsAndConditions || DEFAULT_TERMS_AND_CONDITIONS;
+    // 8. Terms and Conditions (Omitted for Work Package / Additional quotations unless explicitly provided)
+    const termsAndConditions = input.termsAndConditions !== undefined
+      ? input.termsAndConditions
+      : isAdditional
+      ? null
+      : DEFAULT_TERMS_AND_CONDITIONS;
 
     // Create the Quotation record with its items in database
     const createdQuotation = await prisma.quotation.create({
@@ -402,11 +413,30 @@ export class QuotationService {
       doc.rect(36, currentY, contentWidth, 32).fill(navyColor);
       doc.rect(36, currentY + 30, contentWidth, 2).fill(primaryPurple);
 
-      doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text('CONSTRUCTION WORK ESTIMATE & OFFICIAL QUOTATION', 48, currentY + 7);
-      doc.font('Helvetica').fontSize(6.5).fillColor('#CBD5E1').text('Itemized Rate Analysis, Milestone Disbursement Schedule & Scope of Work', 48, currentY + 20);
+      const isAdditionalWork = quotation.quotationNumber.includes('-ADD-');
+
+      doc.font('Helvetica-Bold').fontSize(10.5).fillColor('#FFFFFF').text(
+        isAdditionalWork
+          ? 'WORK PACKAGE ESTIMATE & COMMERCIAL QUOTATION'
+          : 'CONSTRUCTION WORK ESTIMATE & OFFICIAL QUOTATION',
+        48,
+        currentY + 7
+      );
+      doc.font('Helvetica').fontSize(6.5).fillColor('#CBD5E1').text(
+        isAdditionalWork
+          ? 'Itemized Work Package Scope Analysis & Commercial Quotation'
+          : 'Itemized Rate Analysis, Milestone Disbursement Schedule & Scope of Work',
+        48,
+        currentY + 20
+      );
 
       // Badges on Title Banner
-      doc.font('Helvetica-Bold').fontSize(7).fillColor(accentGold).text(`VERSION: ${quotation.version || '1.0'}`, 380, currentY + 7, { align: 'right', width: 167 });
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(accentGold).text(
+        isAdditionalWork ? 'WORK PACKAGE' : `VERSION: ${quotation.version || '1.0'}`,
+        380,
+        currentY + 7,
+        { align: 'right', width: 167 }
+      );
       doc.font('Helvetica').fontSize(6.5).fillColor('#94A3B8').text(`Quote No: ${quotation.quotationNumber}`, 380, currentY + 18, { align: 'right', width: 167 });
 
       currentY += 40;
@@ -540,65 +570,73 @@ export class QuotationService {
         { width: 228, lineGap: 1.5 }
       );
 
-      // 6. PAYMENT MILESTONE SCHEDULE
-      let milestoneY = currentSumY + 30;
-      if (milestoneY > 660) {
-        doc.addPage();
-        milestoneY = 40;
+      // 6. PAYMENT MILESTONE SCHEDULE & 7. TERMS & CONDITIONS & 8. SIGNATURES SECTION
+      // (For Work Package / Additional Work Quotations, exclude Milestones, Terms & Conditions, and Signatures completely)
+      if (!isAdditionalWork) {
+        let milestoneY = currentSumY + 30;
+        if (milestoneY > 660) {
+          doc.addPage();
+          milestoneY = 40;
+        }
+
+        if (paymentSchedule && paymentSchedule.length > 0) {
+          doc.font('Helvetica-Bold').fontSize(8).fillColor(navyColor).text('APPROVED PAYMENT DISBURSEMENT SCHEDULE', 36, milestoneY);
+          milestoneY += 12;
+
+          doc.rect(36, milestoneY, contentWidth, 16).fill(navyColor);
+          doc.font('Helvetica-Bold').fontSize(7).fillColor('#FFFFFF');
+          doc.text('Milestone Stage', 42, milestoneY + 4);
+          doc.text('Percentage', 380, milestoneY + 4, { width: 60, align: 'center' });
+          doc.text('Disbursement Amount (INR)', 445, milestoneY + 4, { width: 105, align: 'right' });
+          milestoneY += 16;
+
+          paymentSchedule.forEach((ms, i) => {
+            const msAmount = Number(((quotation.grandTotal * ms.percentage) / 100).toFixed(2));
+            doc.rect(36, milestoneY, contentWidth, 14).stroke(tableBorder);
+            doc.font('Helvetica').fontSize(6.5).fillColor(darkText);
+            doc.text(`${i + 1}. ${ms.stageName}`, 42, milestoneY + 3);
+            doc.text(`${ms.percentage}%`, 380, milestoneY + 3, { width: 60, align: 'center' });
+            doc.font('Helvetica-Bold').text(formatPdfCurrency(msAmount), 445, milestoneY + 3, { width: 105, align: 'right' });
+            milestoneY += 14;
+          });
+        }
+
+        // 7. TERMS & CONDITIONS
+        let termsY = milestoneY + 12;
+        if (termsY > 660) {
+          doc.addPage();
+          termsY = 40;
+        }
+
+        const termsText = quotation.termsAndConditions || DEFAULT_TERMS_AND_CONDITIONS;
+        if (termsText && termsText.trim().length > 0) {
+          doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('TERMS & CONDITIONS', 36, termsY);
+          termsY += 10;
+          doc.font('Helvetica').fontSize(6).fillColor(darkText).text(
+            termsText,
+            36,
+            termsY,
+            { width: contentWidth, lineGap: 1.5 }
+          );
+        }
+
+        // 8. SIGNATURES SECTION
+        let sigY = termsY + 60;
+        if (sigY > 730) {
+          doc.addPage();
+          sigY = 50;
+        }
+
+        // Company Signature
+        doc.rect(36, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
+        doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('For JOTHY BUILDER', 44, sigY + 6);
+        doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Authorized Signatory (Managing Director)', 44, sigY + 36);
+
+        // Client Acceptance
+        doc.rect(319, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
+        doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('CLIENT ACCEPTANCE & CONFIRMATION', 327, sigY + 6);
+        doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Client Signature & Date of Acceptance', 327, sigY + 36);
       }
-
-      doc.font('Helvetica-Bold').fontSize(8).fillColor(navyColor).text('APPROVED PAYMENT DISBURSEMENT SCHEDULE', 36, milestoneY);
-      milestoneY += 12;
-
-      doc.rect(36, milestoneY, contentWidth, 16).fill(navyColor);
-      doc.font('Helvetica-Bold').fontSize(7).fillColor('#FFFFFF');
-      doc.text('Milestone Stage', 42, milestoneY + 4);
-      doc.text('Percentage', 380, milestoneY + 4, { width: 60, align: 'center' });
-      doc.text('Disbursement Amount (INR)', 445, milestoneY + 4, { width: 105, align: 'right' });
-      milestoneY += 16;
-
-      paymentSchedule.forEach((ms, i) => {
-        const msAmount = Number(((quotation.grandTotal * ms.percentage) / 100).toFixed(2));
-        doc.rect(36, milestoneY, contentWidth, 14).stroke(tableBorder);
-        doc.font('Helvetica').fontSize(6.5).fillColor(darkText);
-        doc.text(`${i + 1}. ${ms.stageName}`, 42, milestoneY + 3);
-        doc.text(`${ms.percentage}%`, 380, milestoneY + 3, { width: 60, align: 'center' });
-        doc.font('Helvetica-Bold').text(formatPdfCurrency(msAmount), 445, milestoneY + 3, { width: 105, align: 'right' });
-        milestoneY += 14;
-      });
-
-      // 7. TERMS & CONDITIONS
-      let termsY = milestoneY + 12;
-      if (termsY > 660) {
-        doc.addPage();
-        termsY = 40;
-      }
-
-      doc.font('Helvetica-Bold').fontSize(7.5).fillColor(navyColor).text('TERMS & CONDITIONS', 36, termsY);
-      termsY += 10;
-      doc.font('Helvetica').fontSize(6).fillColor(darkText).text(
-        quotation.termsAndConditions || DEFAULT_TERMS_AND_CONDITIONS,
-        36,
-        termsY,
-        { width: contentWidth, lineGap: 1.5 }
-      );
-
-      // 8. SIGNATURES SECTION
-      let sigY = termsY + 60;
-      if (sigY > 730) {
-        doc.addPage();
-        sigY = 50;
-      }
-
-      // Company Signature
-      doc.rect(36, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
-      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('For JOTHY BUILDER', 44, sigY + 6);
-      doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Authorized Signatory (Managing Director)', 44, sigY + 36);
-
-      // Client Acceptance
-      doc.rect(319, sigY, 240, 50).fill(lightBg).stroke(tableBorder);
-      doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text('CLIENT ACCEPTANCE & CONFIRMATION', 327, sigY + 6);
-      doc.font('Helvetica-Bold').fontSize(7).fillColor(darkText).text('Client Signature & Date of Acceptance', 327, sigY + 36);
 
       // 9. RUNNING FOOTER WITH PAGE NUMBERS
       const range = doc.bufferedPageRange();
@@ -606,7 +644,9 @@ export class QuotationService {
         doc.switchToPage(i);
         drawDivider(792);
         doc.font('Helvetica').fontSize(6.5).fillColor(mutedText).text(
-          `JOTHY BUILDER ERP • Official Construction Quotation • Ref: ${quotation.quotationNumber}`,
+          isAdditionalWork
+            ? `JOTHY BUILDER ERP • Work Package Quotation • Ref: ${quotation.quotationNumber}`
+            : `JOTHY BUILDER ERP • Official Construction Quotation • Ref: ${quotation.quotationNumber}`,
           36,
           798
         );

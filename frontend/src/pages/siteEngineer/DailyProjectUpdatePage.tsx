@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { apiFetch } from '../../utils/apiClient';
+import { useProjectsQuery, useProjectUpdatesQuery, invalidateCache } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
@@ -8,11 +9,17 @@ import { Textarea } from '../../components/common/Textarea';
 import { FileText, CheckCircle2, AlertCircle, Clock, Send } from 'lucide-react';
 
 export const DailyProjectUpdatePage: React.FC = () => {
-  const [assignedProjects, setAssignedProjects] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [updatesHistory, setUpdatesHistory] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: assignedProjects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const { data: updatesHistory = [], isLoading: isUpdatesLoading } = useProjectUpdatesQuery(
+    selectedProjectId,
+    Boolean(selectedProjectId)
+  );
+
+  const loading = isProjectsLoading && assignedProjects.length === 0;
 
   // Form Fields
   const [updateDate, setUpdateDate] = useState(new Date().toISOString().split('T')[0]);
@@ -29,44 +36,11 @@ export const DailyProjectUpdatePage: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const loadProjects = async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<any>('/api/projects');
-      if (res.success && res.data) {
-        setAssignedProjects(res.data);
-        if (res.data.length > 0) {
-          setSelectedProjectId(res.data[0].id);
-        }
-      }
-    } catch {
-      // Handled silently
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadUpdates = async () => {
-    if (!selectedProjectId) return;
-    try {
-      const res = await apiFetch<any>(`/api/project-updates/${selectedProjectId}`);
-      if (res.success && res.data) {
-        setUpdatesHistory(res.data);
-      }
-    } catch {
-      // Handled silently
-    }
-  };
-
   useEffect(() => {
-    loadProjects();
-  }, []);
-
-  useEffect(() => {
-    if (selectedProjectId) {
-      loadUpdates();
+    if (assignedProjects.length > 0 && !selectedProjectId) {
+      setSelectedProjectId(assignedProjects[0].id);
     }
-  }, [selectedProjectId]);
+  }, [assignedProjects, selectedProjectId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,7 +68,7 @@ export const DailyProjectUpdatePage: React.FC = () => {
         setWorkInProgress('');
         setChallenges('');
         setNotes('');
-        loadUpdates();
+        await invalidateCache.afterUpdateChange(selectedProjectId);
       }
     } catch (err: any) {
       alert(err.message || 'Failed to submit progress update.');

@@ -662,4 +662,86 @@ export class ExpenseController {
       });
     }
   }
+
+  /**
+   * Delete Expense Record
+   * - Admin: Can delete any expense record (PENDING, APPROVED, REJECTED)
+   * - Site Engineer: Can ONLY delete entries that are not approved by Admin (PENDING, REJECTED)
+   */
+  static async deleteExpense(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { expenseId } = req.params;
+
+      const expense = await prisma.expense.findUnique({
+        where: { id: expenseId },
+        include: {
+          project: { select: { id: true, projectName: true, projectCode: true } },
+        },
+      });
+
+      if (!expense) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Expense entry not found.',
+        });
+        return;
+      }
+
+      // Authorization check: Site Engineer cannot delete approved records
+      if (user.role !== 'ADMIN') {
+        if (expense.status === 'APPROVED') {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'Access denied: Approved expenses are locked and cannot be deleted by Site Engineers. Contact Administrator to remove approved records.',
+          });
+          return;
+        }
+
+        if (expense.submittedById && expense.submittedById !== user.id) {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'You can only delete expense entries submitted by yourself.',
+          });
+          return;
+        }
+      }
+
+      // Delete associated history log entries first
+      await prisma.expenseHistory.deleteMany({
+        where: { expenseId },
+      });
+
+      // Delete the expense entry
+      await prisma.expense.delete({
+        where: { id: expenseId },
+      });
+
+      // Record audit event
+      await AuditService.record({
+        action: 'EXPENSE_DELETE',
+        entityType: 'EXPENSE',
+        entityId: expenseId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Expense of ₹${expense.amount} for "${expense.description}" (${expense.category}, Vendor: ${expense.paidToVendor}, Project: ${expense.project?.projectName || expense.projectId}) deleted by ${user.role} ${user.fullName}.`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Expense entry deleted successfully.',
+      });
+    } catch (error) {
+      console.error('[ExpenseController.deleteExpense error]:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to delete expense entry.',
+      });
+    }
+  }
 }

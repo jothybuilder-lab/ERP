@@ -16,6 +16,9 @@ router.post('/', authenticate, requireSiteEngineerOrAdmin, MaterialController.cr
 // Get lifecycle history
 router.get('/:materialId/history', authenticate, MaterialController.getMaterialHistory);
 
+// Delete material record: Site Engineer pre-verification only; Admin any status
+router.delete('/:materialId', authenticate, MaterialController.deleteMaterial);
+
 // Verify material delivery: Strictly Admin
 router.post('/:materialId/verify', authenticate, requireAdmin, MaterialController.verifyMaterial);
 router.patch('/:materialId/verify', authenticate, requireAdmin, MaterialController.verifyMaterial);

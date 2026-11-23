@@ -513,5 +513,87 @@ export class MaterialController {
       });
     }
   }
+
+  /**
+   * Delete Material Delivery Record
+   * - Admin: Can delete any material record (PENDING, VERIFIED, REJECTED)
+   * - Site Engineer: Can ONLY delete entries that are not verified/approved by Admin (PENDING, REJECTED)
+   */
+  static async deleteMaterial(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { materialId } = req.params;
+
+      const record = await prisma.materialRecord.findUnique({
+        where: { id: materialId },
+        include: {
+          project: { select: { id: true, projectName: true, projectCode: true } },
+        },
+      });
+
+      if (!record) {
+        res.status(404).json({
+          success: false,
+          error: 'NotFound',
+          message: 'Material record not found.',
+        });
+        return;
+      }
+
+      // Authorization check: Site Engineer cannot delete verified records
+      if (user.role !== 'ADMIN') {
+        if (record.verificationStatus === 'VERIFIED') {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'Access denied: Verified material records are locked and cannot be deleted by Site Engineers. Contact Administrator to remove verified records.',
+          });
+          return;
+        }
+
+        if (record.recordedById && record.recordedById !== user.id) {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'You can only delete material records submitted by yourself.',
+          });
+          return;
+        }
+      }
+
+      // Delete associated history log entries first
+      await prisma.materialHistory.deleteMany({
+        where: { materialRecordId: materialId },
+      });
+
+      // Delete the material record
+      await prisma.materialRecord.delete({
+        where: { id: materialId },
+      });
+
+      // Record audit event
+      await AuditService.record({
+        action: 'MATERIAL_DELETE',
+        entityType: 'MATERIAL',
+        entityId: materialId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Material record for ${record.quantity} ${record.unit} "${record.materialName}" (Category: ${record.materialCategory}, ₹${record.totalCost}, Supplier: ${record.supplierName}, Project: ${record.project?.projectName || record.projectId}) deleted by ${user.role} ${user.fullName}.`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Material delivery record deleted successfully.',
+      });
+    } catch (error) {
+      console.error('[MaterialController.deleteMaterial error]:', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to delete material delivery record.',
+      });
+    }
+  }
 }
 

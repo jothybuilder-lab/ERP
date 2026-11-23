@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch, getApiUrl } from '../../utils/apiClient';
+import { useProjectsQuery } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
@@ -55,7 +56,24 @@ interface ProjectItem {
 export const ReportsPage: React.FC = () => {
   const { isAdmin, currentUser } = useAuth();
 
-  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  // TanStack Query: Load-Once & Smart Cache for instant project retrieval
+  const { data: rawProjects = [] } = useProjectsQuery();
+
+  const projects: ProjectItem[] = useMemo(() => {
+    const list = Array.isArray(rawProjects) ? rawProjects : (rawProjects as any)?.projects || [];
+    return list.map((p: any) => ({
+      id: p.id,
+      projectCode: p.projectCode,
+      projectName: p.projectName,
+      siteAddress: p.siteAddress || '',
+      city: p.city,
+      clientName: p.client?.name || p.clientName || 'Client',
+      clientPhone: p.client?.phone,
+      status: p.status || 'Ongoing',
+      allocatedBudget: p.allocatedBudget || 0,
+    }));
+  }, [rawProjects]);
+
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [selectedReportType, setSelectedReportType] = useState<ReportType>('COMPLETE_EXPENSE');
   const [selectedPeriod, setSelectedPeriod] = useState<ReportPeriod>('all');
@@ -71,39 +89,12 @@ export const ReportsPage: React.FC = () => {
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
 
-  // Load Projects on Mount
+  // Automatically select first project once loaded
   useEffect(() => {
-    const fetchProjects = async () => {
-      try {
-        const res = await apiFetch<any>('/api/projects');
-        if (res.success && res.data) {
-          const list = Array.isArray(res.data) ? res.data : res.data.projects || [];
-          if (list.length > 0) {
-            const mapped: ProjectItem[] = list.map((p: any) => ({
-              id: p.id,
-              projectCode: p.projectCode,
-              projectName: p.projectName,
-              siteAddress: p.siteAddress,
-              city: p.city,
-              clientName: p.client?.name || 'Client',
-              clientPhone: p.client?.phone,
-              status: p.status || 'Ongoing',
-              allocatedBudget: p.allocatedBudget || 0,
-            }));
-            setProjects(mapped);
-            setSelectedProjectId(mapped[0].id);
-            return;
-          }
-        }
-      } catch (err) {
-        console.warn('Error fetching projects for reports:', err);
-      }
-      setProjects([]);
-      setSelectedProjectId('');
-    };
-
-    fetchProjects();
-  }, []);
+    if (projects.length > 0 && !selectedProjectId) {
+      setSelectedProjectId(projects[0].id);
+    }
+  }, [projects, selectedProjectId]);
 
   // Fetch Report Data when filters change (Real backend data only)
   const fetchReport = async () => {
@@ -331,36 +322,60 @@ export const ReportsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <Button
-              variant="outline"
-              size="sm"
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <button
+              type="button"
               onClick={() => setIsPreviewOpen(true)}
               disabled={!reportData}
-              className="bg-white/10 border-white/20 text-white hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-xs transition-all shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
-              <Eye className="w-3.5 h-3.5 mr-1.5" /> Live Preview
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
+              <Eye className="w-4 h-4 text-purple-200" />
+              <span>Live Preview</span>
+            </button>
+            <button
+              type="button"
               onClick={() => handleExport('pdf')}
               disabled={!selectedProjectId || isExportingPdf}
-              className="bg-indigo-600 hover:bg-indigo-500 text-white border-transparent"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-rose-600 via-rose-500 to-red-600 hover:from-rose-500 hover:to-red-500 active:scale-[0.98] border border-rose-400/40 transition-all shadow-md shadow-rose-950/40 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              title="Download formatted Corporate PDF report"
             >
-              <Download className="w-3.5 h-3.5 mr-1.5" />
-              {isExportingPdf ? 'Generating PDF...' : 'Download PDF'}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
+              {isExportingPdf ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                  <span>Generating PDF...</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4 text-white" />
+                  <span>Download PDF</span>
+                  <span className="text-[10px] font-mono bg-black/25 text-rose-100 px-1.5 py-0.5 rounded font-black tracking-wide">
+                    PDF
+                  </span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => handleExport('excel')}
               disabled={!selectedProjectId || isExportingExcel}
-              className="bg-emerald-600 hover:bg-emerald-500 text-white border-transparent"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] border border-emerald-400/40 transition-all shadow-md shadow-emerald-950/40 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              title="Export multi-sheet Excel spreadsheet"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 mr-1.5" />
-              {isExportingExcel ? 'Exporting Excel...' : 'Export Excel (.xlsx)'}
-            </Button>
+              {isExportingExcel ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin text-white" />
+                  <span>Exporting Excel...</span>
+                </>
+              ) : (
+                <>
+                  <FileSpreadsheet className="w-4 h-4 text-white" />
+                  <span>Export Excel</span>
+                  <span className="text-[10px] font-mono bg-black/25 text-emerald-100 px-1.5 py-0.5 rounded font-black tracking-wide">
+                    .XLSX
+                  </span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
@@ -376,11 +391,15 @@ export const ReportsPage: React.FC = () => {
               onChange={(e) => setSelectedProjectId(e.target.value)}
               className="w-full text-xs rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-white font-medium focus:outline-none focus:ring-2 focus:ring-purple-400 [&>option]:text-slate-900 [&>option]:bg-white"
             >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.projectCode} — {p.projectName}
-                </option>
-              ))}
+              {projects.length === 0 ? (
+                <option value="">Loading project sites...</option>
+              ) : (
+                projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.projectCode} — {p.projectName}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -530,26 +549,32 @@ export const ReportsPage: React.FC = () => {
                   </ul>
                 </div>
 
-                <div className="pt-3 border-t border-slate-100 mt-3 flex items-center gap-1.5">
+                <div className="pt-3 border-t border-slate-100 mt-3 flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleExport('pdf', rc.type);
                     }}
                     disabled={isExportingPdf}
-                    className="flex-1 py-1.5 bg-indigo-900 hover:bg-indigo-800 text-white rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors"
+                    className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs hover:shadow-sm cursor-pointer disabled:opacity-50"
+                    title={`Download ${rc.title} as PDF`}
                   >
-                    <Download className="w-3 h-3" /> PDF
+                    <Download className="w-3.5 h-3.5 text-rose-100" />
+                    <span>PDF</span>
                   </button>
                   <button
+                    type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       handleExport('excel', rc.type);
                     }}
                     disabled={isExportingExcel}
-                    className="flex-1 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 transition-colors border border-slate-200"
+                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs hover:shadow-sm cursor-pointer disabled:opacity-50"
+                    title={`Export ${rc.title} as Excel (.xlsx)`}
                   >
-                    <FileSpreadsheet className="w-3 h-3" /> Excel
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
+                    <span>Excel</span>
                   </button>
                 </div>
               </div>
@@ -756,13 +781,34 @@ export const ReportsPage: React.FC = () => {
         <CardHeader
           action={
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
+              <button
+                type="button"
                 onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5 mr-1.5" /> Print
-              </Button>
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport('pdf')}
+                disabled={!selectedProjectId || isExportingPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-black transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                title="Download report PDF"
+              >
+                <Download className="w-3.5 h-3.5 text-rose-100" />
+                <span>{isExportingPdf ? 'PDF...' : 'PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExport('excel')}
+                disabled={!selectedProjectId || isExportingExcel}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                title="Export report Excel"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
+                <span>{isExportingExcel ? 'Excel...' : 'Excel'}</span>
+              </button>
             </div>
           }
         >
@@ -1059,32 +1105,32 @@ export const ReportsPage: React.FC = () => {
               Official Jothy Builder Corporate Format
             </span>
             <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
+              <button
+                type="button"
                 onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5 mr-1" /> Print
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => handleExport('pdf')}
                 disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-xs transition-all disabled:opacity-50 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 mr-1" />
-                {isExportingPdf ? 'Generating...' : 'Download PDF'}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
+                <Download className="w-3.5 h-3.5 text-rose-100" />
+                <span>{isExportingPdf ? 'Generating...' : 'Download PDF'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => handleExport('excel')}
                 disabled={isExportingExcel}
-                className="bg-emerald-600 hover:bg-emerald-500 text-white border-transparent"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition-all disabled:opacity-50 cursor-pointer"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 mr-1" />
-                {isExportingExcel ? 'Exporting...' : 'Export Excel'}
-              </Button>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
+                <span>{isExportingExcel ? 'Exporting...' : 'Export Excel'}</span>
+              </button>
             </div>
           </div>
 

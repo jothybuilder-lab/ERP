@@ -2,6 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch, getApiUrl } from '../../utils/apiClient';
+import {
+  useProjectDetailQuery,
+  useExpensesQuery,
+  useMaterialsQuery,
+  useLabourQuery,
+  usePaymentsQuery,
+  useQuotationsQuery,
+  useProjectUpdatesQuery,
+  invalidateCache,
+} from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { amountToEnglishWords } from '../../utils/numberToWords';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../../components/common/Card';
@@ -70,9 +80,10 @@ export const ProjectWorkspacePage: React.FC = () => {
   const { isAdmin } = useAuth();
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>(isAdmin ? 'financial' : 'expenses');
-  const [project, setProject] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: project, isLoading: isProjectLoading, error: projectError } = useProjectDetailQuery(projectId || '');
+  const loading = isProjectLoading && !project;
+  const error = projectError ? (projectError as any).message || 'Failed to load project details.' : null;
 
   // If non-admin accesses an admin-only tab, redirect to field expenses
   useEffect(() => {
@@ -81,14 +92,39 @@ export const ProjectWorkspacePage: React.FC = () => {
     }
   }, [isAdmin, activeTab]);
 
-  // Tab Data States
-  const [expenses, setExpenses] = useState<any[]>([]);
-  const [materials, setMaterials] = useState<any[]>([]);
-  const [labourRecords, setLabourRecords] = useState<any[]>([]);
-  const [payments, setPayments] = useState<any[]>([]);
-  const [quotations, setQuotations] = useState<any[]>([]);
-  const [updates, setUpdates] = useState<any[]>([]);
-  const [workPackages, setWorkPackages] = useState<any[]>([]);
+  // Tab Data Queries (Instant Display from Cache, Silent Background Updates)
+  const { data: rawExpenses = [] } = useExpensesQuery(
+    projectId ? { projectId } : undefined,
+    { enabled: Boolean(projectId) }
+  );
+  const expenses = Array.isArray(rawExpenses) ? rawExpenses : rawExpenses?.expenses || [];
+
+  const { data: rawMaterials = [] } = useMaterialsQuery(
+    projectId ? { projectId } : undefined,
+    { enabled: Boolean(projectId) }
+  );
+  const materials = Array.isArray(rawMaterials) ? rawMaterials : [];
+
+  const { data: labourRecords = [] } = useLabourQuery(
+    projectId,
+    Boolean(projectId)
+  );
+
+  const { data: payments = [] } = usePaymentsQuery(
+    projectId,
+    Boolean(projectId && isAdmin)
+  );
+
+  const { data: quotations = [] } = useQuotationsQuery(
+    projectId,
+    Boolean(projectId && isAdmin)
+  );
+
+  const { data: updates = [] } = useProjectUpdatesQuery(
+    projectId,
+    Boolean(projectId)
+  );
+
   const [selectedMaterialCategory, setSelectedMaterialCategory] = useState<string | null>(null);
 
   // Modals
@@ -158,6 +194,22 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [isAddUpdateOpen, setIsAddUpdateOpen] = useState(false);
   const [updCompleted, setUpdCompleted] = useState('');
   const [updInProgress, setUpdInProgress] = useState('');
+
+  // Delete Confirmation Dialog state
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    isOpen: boolean;
+    type: 'expense' | 'material' | 'labour' | 'payment';
+    id: string;
+    title: string;
+    message: string;
+  }>({
+    isOpen: false,
+    type: 'expense',
+    id: '',
+    title: '',
+    message: '',
+  });
+  const [isDeletingRecord, setIsDeletingRecord] = useState(false);
   const [updChallenges, setUpdChallenges] = useState('');
   const [updNotes, setUpdNotes] = useState('');
 
@@ -180,64 +232,7 @@ export const ProjectWorkspacePage: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // Load project data
-  const loadProjectData = async () => {
-    if (!projectId) return;
-    setLoading(true);
-    try {
-      const res = await apiFetch<any>(`/api/projects/${projectId}`);
-      if (res.success && res.data) {
-        setProject(res.data);
-      } else {
-        setError(res.message || 'Failed to load project details.');
-      }
-    } catch (err: any) {
-      setError(err.message || 'Network error loading project.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
-  // Load tab-specific records
-  const loadTabData = async () => {
-    if (!projectId) return;
-    if (!isAdmin && ['financial', 'payments', 'quotations'].includes(activeTab)) {
-      return;
-    }
-    try {
-      if (activeTab === 'expenses') {
-        const res = await apiFetch<any>(`/api/expenses?projectId=${projectId}`);
-        if (res.success && res.data) setExpenses(res.data.expenses || res.data || []);
-      } else if (activeTab === 'materials') {
-        const res = await apiFetch<any>(`/api/materials?projectId=${projectId}`);
-        if (res.success && res.data) setMaterials(res.data.materials || res.data || []);
-      } else if (activeTab === 'labour') {
-        const res = await apiFetch<any>(`/api/labour?projectId=${projectId}`);
-        if (res.success && res.data) setLabourRecords(res.data);
-      } else if (activeTab === 'payments') {
-        const res = await apiFetch<any>(`/api/payments?projectId=${projectId}`);
-        if (res.success && res.data) setPayments(res.data);
-      } else if (activeTab === 'quotations') {
-        const res = await apiFetch<any>(`/api/quotations?projectId=${projectId}`);
-        if (res.success && res.data) setQuotations(res.data);
-      } else if (activeTab === 'updates') {
-        const res = await apiFetch<any>(`/api/project-updates/${projectId}`);
-        if (res.success && res.data) setUpdates(res.data);
-      }
-    } catch {
-      // Handled silently
-    }
-  };
-
-  useEffect(() => {
-    loadProjectData();
-  }, [projectId]);
-
-  useEffect(() => {
-    if (project) {
-      loadTabData();
-    }
-  }, [activeTab, project]);
 
   if (loading && !project) {
     return (
@@ -324,7 +319,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setConfirmIncreaseOpen(false);
         setNewBudgetVal('');
         setIncreaseReason('');
-        await loadProjectData();
+        await invalidateCache.afterProjectChange(projectId);
       } else {
         alert(res.message || res.error || 'Failed to update budget.');
       }
@@ -354,7 +349,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         showToast('Final accepted quotation updated successfully.');
         setIsEditQuotationOpen(false);
         setNewQuotationVal('');
-        await loadProjectData();
+        await invalidateCache.afterProjectChange(projectId);
       } else {
         alert(res.message || 'Failed to update quotation.');
       }
@@ -391,8 +386,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setExpVendor('');
         setExpDesc('');
         setExpInvoice('');
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterExpenseChange(projectId);
       } else {
         alert(res.message || 'Failed to submit expense.');
       }
@@ -447,8 +441,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setMatQty('');
         setMatUnitPrice('');
         setMatInvoice('');
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterMaterialChange(projectId);
       } else {
         alert(res.message || 'Failed to record material.');
       }
@@ -482,8 +475,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setLabManualWage('');
         setLabWageRate('');
         setLabNotes('');
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterLabourChange(projectId);
       } else {
         alert(res.message || 'Failed to log labour attendance.');
       }
@@ -517,8 +509,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setPayMilestone('');
         setPayRef('');
         setPayNotes('');
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterPaymentChange(projectId);
       } else {
         alert(res.message || 'Failed to record payment.');
       }
@@ -549,7 +540,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         setUpdInProgress('');
         setUpdChallenges('');
         setUpdNotes('');
-        loadTabData();
+        await invalidateCache.afterUpdateChange(projectId);
       } else {
         alert(res.message || 'Failed to log progress update.');
       }
@@ -625,16 +616,15 @@ export const ProjectWorkspacePage: React.FC = () => {
       });
 
       if (res.success && res.data) {
-        showToast(`Additional work quotation "${res.data.quotationNumber}" generated successfully.`);
+        showToast(`Work package quotation "${res.data.quotationNumber}" generated successfully.`);
         setIsAddQuotationOpen(false);
         setQuoteItems([
           { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
         ]);
         // Trigger authenticated PDF download immediately
         await handleDownloadQuotationPdf(res.data.id, res.data.quotationNumber);
-        // Refresh quotations list in tab
-        const qRes = await apiFetch<any>(`/api/quotations?projectId=${projectId}`);
-        if (qRes.success && qRes.data) setQuotations(qRes.data);
+        // Refresh quotations list in tab & project cache
+        await invalidateCache.afterProjectChange(projectId);
       } else {
         alert(res.message || 'Failed to create quotation.');
       }
@@ -662,8 +652,7 @@ export const ProjectWorkspacePage: React.FC = () => {
       });
       if (res.success) {
         showToast(`Expense ${status.toLowerCase()} successfully.`);
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterExpenseChange(projectId);
       } else {
         alert(res.message || `Failed to ${status.toLowerCase()} expense.`);
       }
@@ -689,14 +678,127 @@ export const ProjectWorkspacePage: React.FC = () => {
       });
       if (res.success) {
         showToast(`Material record ${verificationStatus.toLowerCase()} successfully.`);
-        loadTabData();
-        loadProjectData();
+        await invalidateCache.afterMaterialChange(projectId);
       } else {
         alert(res.message || 'Failed to update material record.');
       }
     } catch (err: any) {
       alert(err.message || 'Action failed.');
     }
+  };
+
+  // Approve / Reject Labour Record
+  const handleLabourStatus = async (labourId: string, status: 'DISBURSED' | 'REJECTED') => {
+    let reason = '';
+    if (status === 'REJECTED') {
+      const input = prompt('Please enter rejection remark for this labour record:');
+      if (input === null) return;
+      reason = input.trim();
+    }
+
+    try {
+      const endpoint = status === 'DISBURSED' ? `/api/labour/${labourId}/disburse` : `/api/labour/${labourId}/reject`;
+      const res = await apiFetch<any>(endpoint, {
+        method: 'POST',
+        body: status === 'REJECTED' ? JSON.stringify({ reason }) : undefined,
+      });
+      if (res.success) {
+        showToast(
+          status === 'DISBURSED'
+            ? 'Labour attendance approved & disbursed. Project financials updated.'
+            : 'Labour attendance rejected.'
+        );
+        await invalidateCache.afterLabourChange(projectId);
+      } else {
+        alert(res.message || 'Failed to update labour record status.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Action failed.');
+    }
+  };
+
+  // Delete Record Handlers (Point 8: Admin & Site Engineer Delete Rules)
+  const handleConfirmDeleteRecord = async () => {
+    if (!deleteConfirm.id) return;
+    setIsDeletingRecord(true);
+    try {
+      const endpoint =
+        deleteConfirm.type === 'expense'
+          ? `/api/expenses/${deleteConfirm.id}`
+          : deleteConfirm.type === 'material'
+          ? `/api/materials/${deleteConfirm.id}`
+          : deleteConfirm.type === 'labour'
+          ? `/api/labour/${deleteConfirm.id}`
+          : `/api/payments/${deleteConfirm.id}`;
+      const res = await apiFetch<any>(endpoint, { method: 'DELETE' });
+      if (res.success) {
+        showToast(
+          deleteConfirm.type === 'expense'
+            ? 'Expense record deleted successfully.'
+            : deleteConfirm.type === 'material'
+            ? 'Material delivery record deleted successfully.'
+            : deleteConfirm.type === 'labour'
+            ? 'Labour attendance record deleted successfully.'
+            : 'Client payment record deleted successfully.'
+        );
+        setDeleteConfirm((prev) => ({ ...prev, isOpen: false }));
+        if (deleteConfirm.type === 'expense') {
+          await invalidateCache.afterExpenseChange(projectId);
+        } else if (deleteConfirm.type === 'material') {
+          await invalidateCache.afterMaterialChange(projectId);
+        } else if (deleteConfirm.type === 'labour') {
+          await invalidateCache.afterLabourChange(projectId);
+        } else if (deleteConfirm.type === 'payment') {
+          await invalidateCache.afterPaymentChange(projectId);
+        }
+      } else {
+        alert(res.message || 'Failed to delete record.');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete record.');
+    } finally {
+      setIsDeletingRecord(false);
+    }
+  };
+
+  const promptDeleteExpense = (exp: any) => {
+    setDeleteConfirm({
+      isOpen: true,
+      type: 'expense',
+      id: exp.id,
+      title: 'Delete Expense Record',
+      message: `Are you sure you want to delete this expense record of ${formatIndianCurrency(exp.amount)} for "${exp.paidToVendor || exp.description}"? This action cannot be undone.`,
+    });
+  };
+
+  const promptDeleteMaterial = (mat: any) => {
+    setDeleteConfirm({
+      isOpen: true,
+      type: 'material',
+      id: mat.id,
+      title: 'Delete Material Record',
+      message: `Are you sure you want to delete this delivered material entry for ${mat.quantity} ${mat.unit} "${mat.materialName}" (${formatIndianCurrency(mat.totalCost)}) from ${mat.supplierName}? This action cannot be undone.`,
+    });
+  };
+
+  const promptDeleteLabour = (lab: any) => {
+    setDeleteConfirm({
+      isOpen: true,
+      type: 'labour',
+      id: lab.id,
+      title: 'Delete Labour Attendance Record',
+      message: `Are you sure you want to delete this labour attendance record of ${lab.workerCount} ${lab.tradeType} (${formatIndianCurrency(lab.totalWage)}) for ${new Date(lab.workDate).toLocaleDateString('en-IN')}? This action cannot be undone.`,
+    });
+  };
+
+  const promptDeletePayment = (pay: any) => {
+    setDeleteConfirm({
+      isOpen: true,
+      type: 'payment',
+      id: pay.id,
+      title: 'Delete Client Payment Receipt',
+      message: `Are you sure you want to delete client payment voucher ${pay.receiptNumber} (${formatIndianCurrency(pay.amountReceived)}) for "${pay.milestoneName}"? This will recalculate the total received amount and project receivables. This action cannot be undone.`,
+    });
   };
 
   return (
@@ -1248,44 +1350,65 @@ export const ProjectWorkspacePage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
-                          {isAdmin ? (
-                            <div className="flex items-center justify-end gap-1.5">
-                              {exp.status === 'PENDING' && (
-                                <>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {isAdmin ? (
+                              <>
+                                {exp.status === 'PENDING' && (
+                                  <>
+                                    <button
+                                      onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
+                                      className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
+                                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
+                                    >
+                                      Reject
+                                    </button>
+                                  </>
+                                )}
+                                {exp.status === 'APPROVED' && (
                                   <button
-                                    onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
-                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
+                                    onClick={() => {
+                                      setEditingExpense(exp);
+                                      setEditExpAmount(exp.amount.toString());
+                                      setEditExpDesc(exp.description);
+                                      setEditExpReason('');
+                                    }}
+                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
+                                    title="Admin Edit Approved Entry"
                                   >
-                                    Approve
+                                    <Edit className="w-3 h-3" /> Edit
                                   </button>
-                                  <button
-                                    onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
-                                    className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
-                                  >
-                                    Reject
-                                  </button>
-                                </>
-                              )}
-                              {exp.status === 'APPROVED' && (
+                                )}
                                 <button
-                                  onClick={() => {
-                                    setEditingExpense(exp);
-                                    setEditExpAmount(exp.amount.toString());
-                                    setEditExpDesc(exp.description);
-                                    setEditExpReason('');
-                                  }}
-                                  className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
-                                  title="Admin Edit Approved Entry"
+                                  onClick={() => promptDeleteExpense(exp)}
+                                  className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                  title="Delete Expense Record"
                                 >
-                                  <Edit className="w-3 h-3" /> Edit
+                                  <Trash2 className="w-3 h-3 text-rose-600" /> Delete
                                 </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 font-medium italic">
-                              {exp.status === 'PENDING' ? 'Awaiting Review' : 'Verified'}
-                            </span>
-                          )}
+                              </>
+                            ) : (
+                              <>
+                                {exp.status !== 'APPROVED' ? (
+                                  <button
+                                    onClick={() => promptDeleteExpense(exp)}
+                                    className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                    title="Delete Unapproved Expense"
+                                  >
+                                    <Trash2 className="w-3 h-3 text-rose-600" /> Delete
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400 font-medium italic">
+                                    Approved (Locked)
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1348,7 +1471,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               'Plumbing Materials',
               'Other',
             ].map((cat) => {
-              const count = materials.filter((m) => m.materialCategory === cat).length;
+              const count = materials.filter((m: any) => m.materialCategory === cat).length;
               if (count === 0) return null;
               return (
                 <button
@@ -1386,7 +1509,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {materials.filter(
-                    (m) => !selectedMaterialCategory || m.materialCategory === selectedMaterialCategory
+                    (m: any) => !selectedMaterialCategory || m.materialCategory === selectedMaterialCategory
                   ).length === 0 ? (
                     <tr>
                       <td colSpan={10} className="py-10 text-center text-slate-400">
@@ -1396,7 +1519,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   ) : (
                     materials
                       .filter(
-                        (m) =>
+                        (m: any) =>
                           !selectedMaterialCategory || m.materialCategory === selectedMaterialCategory
                       )
                       .map((mat: any) => (
@@ -1437,28 +1560,51 @@ export const ProjectWorkspacePage: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {isAdmin ? (
-                              mat.verificationStatus === 'PENDING' && (
-                                <div className="flex items-center justify-end gap-1.5">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isAdmin ? (
+                                <>
+                                  {mat.verificationStatus === 'PENDING' && (
+                                    <>
+                                      <button
+                                        onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
+                                        className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
+                                      >
+                                        Verify
+                                      </button>
+                                      <button
+                                        onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
+                                        className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
+                                      >
+                                        Reject
+                                      </button>
+                                    </>
+                                  )}
                                   <button
-                                    onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
-                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
+                                    onClick={() => promptDeleteMaterial(mat)}
+                                    className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                    title="Delete Material Record"
                                   >
-                                    Verify
+                                    <Trash2 className="w-3 h-3 text-rose-600" /> Delete
                                   </button>
-                                  <button
-                                    onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
-                                    className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
-                                  >
-                                    Reject
-                                  </button>
-                                </div>
-                              )
-                            ) : (
-                              <span className="text-[10px] text-slate-400 font-medium italic">
-                                {mat.verificationStatus === 'PENDING' ? 'Awaiting Review' : 'Verified'}
-                              </span>
-                            )}
+                                </>
+                              ) : (
+                                <>
+                                  {mat.verificationStatus !== 'VERIFIED' ? (
+                                    <button
+                                      onClick={() => promptDeleteMaterial(mat)}
+                                      className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                      title="Delete Unverified Material"
+                                    >
+                                      <Trash2 className="w-3 h-3 text-rose-600" /> Delete
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400 font-medium italic">
+                                      Verified (Locked)
+                                    </span>
+                                  )}
+                                </>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))
@@ -1508,12 +1654,13 @@ export const ProjectWorkspacePage: React.FC = () => {
                     <th className="py-3 px-4 text-right">Total Labour Cost</th>
                     <th className="py-3 px-4">Notes</th>
                     <th className="py-3 px-4 text-center">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {labourRecords.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-slate-400">
+                      <td colSpan={10} className="py-10 text-center text-slate-400">
                         No labour attendance records logged for this project yet.
                       </td>
                     </tr>
@@ -1546,14 +1693,65 @@ export const ProjectWorkspacePage: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-center">
                           <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
                               lab.paymentStatus === 'DISBURSED'
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-amber-100 text-amber-800'
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                : lab.paymentStatus === 'REJECTED'
+                                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                : 'bg-amber-100 text-amber-800 border-amber-200'
                             }`}
                           >
-                            {lab.paymentStatus}
+                            {lab.paymentStatus === 'DISBURSED' ? 'APPROVED' : lab.paymentStatus}
                           </span>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {isAdmin ? (
+                              <>
+                                {lab.paymentStatus === 'PENDING' && (
+                                  <>
+                                    <button
+                                      onClick={() => handleLabourStatus(lab.id, 'DISBURSED')}
+                                      className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
+                                      title="Approve labour record and disburse to project financials"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => handleLabourStatus(lab.id, 'REJECTED')}
+                                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
+                                      title="Reject labour attendance record"
+                                    >
+                                      Reject
+                                    </button>
+                                  </>
+                                )}
+                                <button
+                                  onClick={() => promptDeleteLabour(lab)}
+                                  className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                  title="Delete Labour Record"
+                                >
+                                  <Trash2 className="w-3 h-3 text-rose-600" /> Delete
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                {lab.paymentStatus !== 'DISBURSED' ? (
+                                  <button
+                                    onClick={() => promptDeleteLabour(lab)}
+                                    className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
+                                    title="Delete Un-disbursed Labour Record"
+                                  >
+                                    <Trash2 className="w-3 h-3 text-rose-600" /> Delete
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] text-slate-400 font-medium italic">
+                                    Disbursed (Locked)
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1624,12 +1822,13 @@ export const ProjectWorkspacePage: React.FC = () => {
                     <th className="py-3 px-4">Reference</th>
                     <th className="py-3 px-4 text-right">Amount Received</th>
                     <th className="py-3 px-4">Notes</th>
+                    <th className="py-3 px-4 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {payments.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-400">
+                      <td colSpan={8} className="py-10 text-center text-slate-400">
                         No client payment receipts recorded for this project yet.
                       </td>
                     </tr>
@@ -1653,6 +1852,17 @@ export const ProjectWorkspacePage: React.FC = () => {
                           {formatIndianCurrency(p.amountReceived)}
                         </td>
                         <td className="py-3 px-4 text-slate-500 max-w-xs truncate">{p.notes || '—'}</td>
+                        <td className="py-3 px-4 text-center">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => promptDeletePayment(p)}
+                            className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 p-1.5 h-auto text-xs"
+                            title="Delete Payment Record"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -1672,9 +1882,9 @@ export const ProjectWorkspacePage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Contract & Additional Work Quotations</h3>
+              <h3 className="text-base font-bold text-slate-900">Contract & Work Package Quotations</h3>
               <p className="text-xs text-slate-500">
-                Itemised client quotations and additional construction work estimates outside original contract.
+                Itemised client quotations and work package / additional construction estimates outside original contract.
               </p>
             </div>
             <Button
@@ -1683,7 +1893,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               onClick={() => setIsAddQuotationOpen(true)}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
-              <Plus className="w-4 h-4 mr-1.5" /> Generate New Quotation
+              <Plus className="w-4 h-4 mr-1.5" /> Generate Work Package Quotation
             </Button>
           </div>
 
@@ -2541,7 +2751,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         <Modal
           isOpen={isAddQuotationOpen}
           onClose={() => setIsAddQuotationOpen(false)}
-          title="Additional Work Quotation Generator"
+          title="Work Package & Additional Scope Quotation Generator"
           maxWidth="lg"
         >
           <form onSubmit={handleCreateAdditionalQuotation} className="space-y-4 text-xs">
@@ -2550,7 +2760,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-[10px] tracking-wider font-extrabold uppercase text-indigo-300">
-                    Official Quotation Document
+                    Official Work Package Quotation
                   </span>
                   <h3 className="text-base font-extrabold tracking-tight">JOTHY BUILDER</h3>
                   <p className="text-[11px] text-indigo-200 mt-0.5">
@@ -2559,7 +2769,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </div>
                 <div className="text-right">
                   <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-amber-950">
-                    Additional Work Scope
+                    Work Package Scope
                   </span>
                   <p className="font-mono text-[10px] text-indigo-200 mt-1">
                     Date: {new Date().toLocaleDateString('en-IN')}
@@ -2770,6 +2980,21 @@ export const ProjectWorkspacePage: React.FC = () => {
             </div>
           </form>
         </Modal>
+      )}
+
+      {/* Delete Record Confirmation Dialog */}
+      {deleteConfirm.isOpen && (
+        <ConfirmationDialog
+          isOpen={deleteConfirm.isOpen}
+          onClose={() => setDeleteConfirm((prev) => ({ ...prev, isOpen: false }))}
+          onConfirm={handleConfirmDeleteRecord}
+          title={deleteConfirm.title}
+          message={deleteConfirm.message}
+          confirmText="Yes, Delete Record"
+          cancelText="Cancel"
+          variant="danger"
+          isLoading={isDeletingRecord}
+        />
       )}
     </div>
   );

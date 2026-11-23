@@ -5,6 +5,8 @@ import { ProjectDetailModal, ProjectDetailData } from '../../components/dashboar
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
 import { apiFetch, ensureAuthToken } from '../../utils/apiClient';
+import { useDashboardOverviewQuery, usePaymentsQuery, invalidateCache } from '../../hooks/useQueries';
+import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import {
   TrendingUp,
   Wallet,
@@ -23,6 +25,7 @@ import {
   X,
   CreditCard,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -94,16 +97,21 @@ interface DashboardOverviewResponse {
 }
 
 export const FinancialOverviewPage: React.FC = () => {
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
-  const [data, setData] = useState<DashboardOverviewResponse | null>(null);
-  const [selectedProject, setSelectedProject] = useState<ProjectDetailData | null>(null);
-
   // Filter for single project view or consolidated portfolio
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
 
+  // Smart cached query: renders valid cached financial overview data immediately
+  const { data: overviewData, isLoading: isOverviewLoading, error: overviewError } = useDashboardOverviewQuery();
+  const { data: rawPayments = [] } = usePaymentsQuery(selectedProjectId);
+
+  const data = overviewData || null;
+  const payments = Array.isArray(rawPayments) ? rawPayments : [];
+  const loading = isOverviewLoading && !overviewData;
+  const error = overviewError ? (overviewError as any).message || 'Unable to retrieve financial metrics.' : null;
+
+  const [selectedProject, setSelectedProject] = useState<ProjectDetailData | null>(null);
+
   // Client payments list & recording modal state
-  const [payments, setPayments] = useState<any[]>([]);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [paymentProjectId, setPaymentProjectId] = useState<string>('');
   const [paymentMilestone, setPaymentMilestone] = useState<string>('');
@@ -115,30 +123,38 @@ export const FinancialOverviewPage: React.FC = () => {
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentToast, setPaymentToast] = useState<string | null>(null);
 
-  const loadFinancialData = async () => {
-    setLoading(true);
-    setError(null);
+  // Delete Payment Confirmation Dialog state
+  const [deleteConfirm, setDeleteConfirm] = useState<{
+    isOpen: boolean;
+    payment: any | null;
+  }>({
+    isOpen: false,
+    payment: null,
+  });
+  const [isDeletingPayment, setIsDeletingPayment] = useState(false);
+
+  const handleConfirmDeletePayment = async () => {
+    if (!deleteConfirm.payment) return;
+    setIsDeletingPayment(true);
     try {
-      await ensureAuthToken('ADMIN');
-      const [overviewRes, payRes] = await Promise.all([
-        apiFetch<DashboardOverviewResponse>('/api/dashboard/overview'),
-        apiFetch<any>('/api/payments'),
-      ]);
-
-      if (overviewRes.success && overviewRes.data) {
-        setData(overviewRes.data);
+      const res = await apiFetch<any>(`/api/payments/${deleteConfirm.payment.id}`, { method: 'DELETE' });
+      if (res.success) {
+        setPaymentToast('Payment record deleted successfully.');
+        setTimeout(() => setPaymentToast(null), 4000);
+        setDeleteConfirm({ isOpen: false, payment: null });
+        await invalidateCache.afterPaymentChange(deleteConfirm.payment.projectId);
       } else {
-        setError(overviewRes.message || 'Unable to retrieve financial metrics.');
-      }
-
-      if (payRes.success && Array.isArray(payRes.data)) {
-        setPayments(payRes.data);
+        alert(res.message || 'Failed to delete payment.');
       }
     } catch (err: any) {
-      setError(err.message || 'Network communication error.');
+      alert(err.message || 'Failed to delete payment.');
     } finally {
-      setLoading(false);
+      setIsDeletingPayment(false);
     }
+  };
+
+  const loadFinancialData = async () => {
+    await invalidateCache.afterPaymentChange(paymentProjectId || undefined);
   };
 
   const handleRecordPayment = async (e: React.FormEvent) => {
@@ -194,17 +210,13 @@ export const FinancialOverviewPage: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    loadFinancialData();
-  }, []);
-
   const projectBreakdown = data?.projectBreakdown || [];
   const charts = data?.charts;
 
   // Active single project if selected
   const activeSingleProject =
     selectedProjectId !== 'ALL'
-      ? projectBreakdown.find((p) => p.id === selectedProjectId)
+      ? projectBreakdown.find((p: any) => p.id === selectedProjectId)
       : null;
 
   // Metrics: either for single project or portfolio totals
@@ -223,7 +235,7 @@ export const FinancialOverviewPage: React.FC = () => {
       }
     : {
         totalContractValue: projectBreakdown.reduce(
-          (acc, p) => acc + (p.finalAcceptedQuotation || 0),
+          (acc: number, p: any) => acc + (p.finalAcceptedQuotation || 0),
           0
         ),
         totalAllocatedBudget: data?.metrics.totalAllocatedBudget || 0,
@@ -269,7 +281,7 @@ export const FinancialOverviewPage: React.FC = () => {
               className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25 transition-all shadow-2xs cursor-pointer"
             >
               <option value="ALL">All Projects (Consolidated Portfolio)</option>
-              {projectBreakdown.map((p) => (
+              {projectBreakdown.map((p: any) => (
                 <option key={p.id} value={p.id}>
                   {p.projectName} ({p.projectCode})
                 </option>
@@ -575,7 +587,7 @@ export const FinancialOverviewPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {projectBreakdown.map((p) => {
+                    {projectBreakdown.map((p: any) => {
                       const burnPercent = Math.min(100, Math.round(p.budgetBurnPercent || 0));
                       const isSelected = selectedProjectId === p.id;
                       return (
@@ -682,6 +694,7 @@ export const FinancialOverviewPage: React.FC = () => {
                       <th className="p-3.5">Mode</th>
                       <th className="p-3.5">Reference / UTR</th>
                       <th className="p-3.5">Audited By</th>
+                      <th className="p-3.5 text-center">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -717,6 +730,16 @@ export const FinancialOverviewPage: React.FC = () => {
                           </td>
                           <td className="p-3.5 text-slate-500">
                             {pay.recordedBy?.fullName || 'Managing Director'}
+                          </td>
+                          <td className="p-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setDeleteConfirm({ isOpen: true, payment: pay })}
+                              className="text-rose-600 hover:text-rose-800 hover:bg-rose-50 p-1.5 rounded-lg transition-colors"
+                              title="Delete Payment Voucher"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -772,7 +795,7 @@ export const FinancialOverviewPage: React.FC = () => {
                   className="w-full px-3 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25"
                 >
                   <option value="">Select a project</option>
-                  {projectBreakdown.map((p) => (
+                  {projectBreakdown.map((p: any) => (
                     <option key={p.id} value={p.id}>
                       {p.projectName} ({p.projectCode}) — Balance Due: {formatIndianCurrency(p.outstandingReceivable)}
                     </option>
@@ -903,6 +926,20 @@ export const FinancialOverviewPage: React.FC = () => {
             });
             loadFinancialData();
           }}
+        />
+      )}
+      {/* Delete Confirmation Dialog */}
+      {deleteConfirm.isOpen && deleteConfirm.payment && (
+        <ConfirmationDialog
+          isOpen={deleteConfirm.isOpen}
+          onClose={() => setDeleteConfirm({ isOpen: false, payment: null })}
+          onConfirm={handleConfirmDeletePayment}
+          title="Delete Client Payment Voucher"
+          message={`Are you sure you want to delete client remittance voucher ${deleteConfirm.payment.receiptNumber} (${formatIndianCurrency(deleteConfirm.payment.amountReceived)}) for "${deleteConfirm.payment.milestoneName}"? This action cannot be undone.`}
+          confirmText="Yes, Delete Payment"
+          cancelText="Cancel"
+          variant="danger"
+          isLoading={isDeletingPayment}
         />
       )}
     </div>

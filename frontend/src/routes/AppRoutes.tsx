@@ -30,7 +30,14 @@ const MySubmissionsPage = lazy(() => import('../pages/siteEngineer/MySubmissions
 const UIComponentShowcasePage = lazy(() => import('../pages/UIComponentShowcasePage').then((m) => ({ default: m.UIComponentShowcasePage })));
 
 export const AppRoutes: React.FC = () => {
-  const { isAuthenticated, isAdmin } = useAuth();
+  const { isAuthenticated, isAdmin, isRestoringSession } = useAuth();
+
+  // While we are validating the saved token against /api/auth/me, show a full-screen
+  // loader instead of immediately redirecting to /login.  This prevents the blank-page
+  // flash and incorrect login redirect that happened on every tab-switch / hard-reload.
+  if (isRestoringSession) {
+    return <PageLoader />;
+  }
 
   if (!isAuthenticated) {
     return (

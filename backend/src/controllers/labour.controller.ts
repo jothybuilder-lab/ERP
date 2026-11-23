@@ -24,7 +24,7 @@ const updateLabourSchema = z.object({
   wageRate: z.number().nonnegative().optional(),
   totalWage: z.number().positive().optional(),
   workDate: z.string().optional(),
-  paymentStatus: z.enum(['PENDING', 'DISBURSED']).optional(),
+  paymentStatus: z.enum(['PENDING', 'DISBURSED', 'REJECTED']).optional(),
   notes: z.string().optional().nullable(),
 });
 
@@ -270,8 +270,23 @@ export class LabourController {
       }
 
       if (user.role !== 'ADMIN') {
-        res.status(403).json({ success: false, error: 'Forbidden: Only Admin can delete labour records.' });
-        return;
+        if (existing.paymentStatus === 'DISBURSED') {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'Access denied: Disbursed labour wage records are locked and cannot be deleted by Site Engineers. Contact Administrator to remove disbursed records.',
+          });
+          return;
+        }
+
+        if (existing.recordedById && existing.recordedById !== user.id) {
+          res.status(403).json({
+            success: false,
+            error: 'Forbidden',
+            message: 'You can only delete labour records submitted by yourself.',
+          });
+          return;
+        }
       }
 
       await prisma.labourRecord.delete({ where: { id } });
@@ -328,18 +343,124 @@ export class LabourController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Disbursed wage payout of ₹${record.totalWage} for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
+        details: `Disbursed and approved wage payout of ₹${record.totalWage} for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
       });
 
       res.status(200).json({
         success: true,
-        message: 'Labour wage payout marked as disbursed.',
+        message: 'Labour wage payout approved & marked as disbursed.',
         data: updated,
       });
     } catch (error: any) {
       res.status(500).json({
         success: false,
         error: 'Failed to update wage disbursement status',
+        message: error.message,
+      });
+    }
+  }
+
+  static async rejectLabourRecord(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { id } = req.params;
+      const { reason } = req.body || {};
+
+      const record = await prisma.labourRecord.findUnique({
+        where: { id },
+        include: { project: true },
+      });
+
+      if (!record) {
+        res.status(404).json({ success: false, error: 'Labour record not found.' });
+        return;
+      }
+
+      const updated = await prisma.labourRecord.update({
+        where: { id },
+        data: {
+          paymentStatus: 'REJECTED',
+          notes: reason ? `${record.notes ? record.notes + ' | ' : ''}Rejected: ${reason}` : record.notes,
+        },
+      });
+
+      await AuditService.record({
+        action: 'LABOUR_RECORD_REJECT',
+        entityType: 'LABOUR',
+        entityId: id,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Admin ${user.fullName} rejected labour record for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}". Reason: ${reason || 'Administrative rejection'}`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: 'Labour attendance record marked as rejected.',
+        data: updated,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: 'Failed to reject labour record',
+        message: error.message,
+      });
+    }
+  }
+
+  static async updateLabourStatus(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { id } = req.params;
+      const { status, reason } = req.body || {};
+
+      const validStatus = status === 'APPROVED' ? 'DISBURSED' : status;
+      if (!['PENDING', 'DISBURSED', 'REJECTED'].includes(validStatus)) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Invalid status. Must be APPROVED, DISBURSED, REJECTED, or PENDING.',
+        });
+        return;
+      }
+
+      const record = await prisma.labourRecord.findUnique({
+        where: { id },
+        include: { project: true },
+      });
+
+      if (!record) {
+        res.status(404).json({ success: false, error: 'Labour record not found.' });
+        return;
+      }
+
+      const updated = await prisma.labourRecord.update({
+        where: { id },
+        data: {
+          paymentStatus: validStatus,
+          ...(reason && { notes: `${record.notes ? record.notes + ' | ' : ''}Note: ${reason}` }),
+        },
+      });
+
+      await AuditService.record({
+        action: 'LABOUR_STATUS_UPDATE',
+        entityType: 'LABOUR',
+        entityId: id,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Admin ${user.fullName} updated labour record status to ${validStatus} on project "${record.project.projectName}".`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: `Labour record status updated to ${validStatus}.`,
+        data: updated,
+      });
+    } catch (error: any) {
+      res.status(500).json({
+        success: false,
+        error: 'Failed to update labour record status',
         message: error.message,
       });
     }

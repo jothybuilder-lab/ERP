@@ -9,6 +9,7 @@ import {
   Package,
   Inbox,
   ChevronRight,
+  Trash2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
@@ -70,6 +71,34 @@ export const CrmEngineerSubmissions: React.FC<CrmEngineerSubmissionsProps> = ({
       }
     } catch {
       setActionNotice('Network error processing approval.');
+    } finally {
+      setIsProcessing(null);
+      setTimeout(() => setActionNotice(null), 5000);
+    }
+  };
+
+  const handleDelete = async (item: EngineerSubmissionItem) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete this submission: "${item.title}" (${item.amount ? formatIndianCurrency(item.amount) : ''})? This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setIsProcessing(item.id);
+    try {
+      const endpoint =
+        item.type === 'DAILY_EXPENSE' || item.type === 'LABOUR_LOG'
+          ? `/api/expenses/${item.id}`
+          : `/api/materials/${item.id}`;
+      const res = await apiFetch(endpoint, { method: 'DELETE' });
+      if (res.success) {
+        setSubmissions((prev) => prev.filter((s) => s.id !== item.id));
+        setActionNotice('Submission deleted successfully.');
+        if (onSubmissionsUpdated) onSubmissionsUpdated();
+      } else {
+        setActionNotice(res.message || 'Failed to delete submission.');
+      }
+    } catch {
+      setActionNotice('Network error deleting submission.');
     } finally {
       setIsProcessing(null);
       setTimeout(() => setActionNotice(null), 5000);
@@ -207,6 +236,14 @@ export const CrmEngineerSubmissions: React.FC<CrmEngineerSubmissionsProps> = ({
                     className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 font-semibold text-xs rounded-lg border border-rose-200 transition-colors"
                   >
                     Reject
+                  </button>
+                  <button
+                    disabled={isProcessing === item.id}
+                    onClick={() => handleDelete(item)}
+                    className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                    title="Delete Submission"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

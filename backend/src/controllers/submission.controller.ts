@@ -85,7 +85,9 @@ export class SubmissionController {
         }),
       ]);
 
-      // Normalize into unified activity items
+      // Normalize into unified activity items using the shape the frontend SubmissionItem expects:
+      // { id, activityType, activityDate, projectId, projectCode, projectName, siteAddress,
+      //   status, amount, paymentStatus, rejectionReason, details: {...}, createdAt }
       const activities: any[] = [];
 
       // A. Expenses
@@ -93,23 +95,23 @@ export class SubmissionController {
         const normStatus = e.status === 'APPROVED' ? 'APPROVED' : e.status === 'REJECTED' ? 'REJECTED' : 'PENDING';
         activities.push({
           id: e.id,
-          type: 'EXPENSE',
-          typeLabel: 'Daily Expense',
+          activityType: 'EXPENSE',
+          activityDate: e.expenseDate ? new Date(e.expenseDate).toISOString() : e.createdAt.toISOString(),
           projectId: e.projectId,
           projectCode: e.project?.projectCode || '',
           projectName: e.project?.projectName || 'Site not linked',
-          category: e.category,
-          amount: Number(e.amount) || 0,
-          date: e.expenseDate ? new Date(e.expenseDate).toISOString().split('T')[0] : '',
+          siteAddress: '',
           status: normStatus,
-          rawStatus: e.status,
+          amount: Number(e.amount) || 0,
           paymentStatus: e.paymentStatus || 'UNPAID',
-          vendorOrPerson: e.paidToVendor || 'Site Staff',
-          paymentMode: e.paymentMode || 'CASH',
-          description: e.description || `${e.category} expense`,
-          invoiceNumber: e.invoiceNumber || '',
-          rejectionReason: e.rejectionReason || '',
-          submittedBy: e.submittedBy?.fullName || user.fullName,
+          rejectionReason: e.rejectionReason || null,
+          details: {
+            category: e.category,
+            paidToVendor: e.paidToVendor || 'Site Staff',
+            paymentMode: e.paymentMode || 'CASH',
+            description: e.description || `${e.category} expense`,
+            invoiceNumber: e.invoiceNumber || '',
+          },
           createdAt: e.createdAt.toISOString(),
         });
       }
@@ -118,7 +120,7 @@ export class SubmissionController {
       for (const m of materials) {
         const normStatus =
           m.verificationStatus === 'VERIFIED'
-            ? 'APPROVED'
+            ? 'VERIFIED'
             : m.verificationStatus === 'REJECTED'
             ? 'REJECTED'
             : 'PENDING';
@@ -127,56 +129,53 @@ export class SubmissionController {
 
         activities.push({
           id: m.id,
-          type: 'MATERIAL',
-          typeLabel: 'Material Delivery',
+          activityType: 'MATERIAL',
+          activityDate: m.deliveryDate ? new Date(m.deliveryDate).toISOString() : m.createdAt.toISOString(),
           projectId: m.projectId,
           projectCode: m.project?.projectCode || '',
           projectName: m.project?.projectName || 'Site not linked',
-          category: categoryVal,
-          materialCategory: categoryVal,
-          materialName: m.materialName,
-          supplier: m.supplierName,
-          supplierContact: m.supplierContact || '',
-          quantity: Number(m.quantity) || 0,
-          unit: m.unit || 'BAGS',
-          unitPrice: Number(m.unitPrice) || 0,
-          amount: Number(m.totalCost) || 0,
-          date: m.deliveryDate ? new Date(m.deliveryDate).toISOString().split('T')[0] : '',
+          siteAddress: '',
           status: normStatus,
-          rawStatus: m.verificationStatus,
+          amount: Number(m.totalCost) || 0,
           paymentStatus: m.paymentStatus || 'UNPAID',
-          description: `${m.quantity} ${m.unit} of ${m.materialName} (${categoryVal})`,
-          invoiceNumber: m.invoiceNumber || '',
-          notes: m.notes || '',
-          rejectionReason: m.rejectionReason || '',
-          submittedBy: m.recordedBy?.fullName || user.fullName,
+          rejectionReason: m.rejectionReason || null,
+          details: {
+            materialName: m.materialName,
+            materialCategory: categoryVal,
+            quantity: Number(m.quantity) || 0,
+            unit: m.unit || 'BAGS',
+            unitPrice: Number(m.unitPrice) || 0,
+            supplierName: m.supplierName,
+            supplierContact: m.supplierContact || '',
+            invoiceNumber: m.invoiceNumber || '',
+            notes: m.notes || '',
+          },
           createdAt: m.createdAt.toISOString(),
         });
       }
 
       // C. Labour Attendance
       for (const l of labourRecords) {
-        const normStatus = l.paymentStatus === 'DISBURSED' ? 'APPROVED' : 'PENDING';
+        const normStatus = l.paymentStatus === 'DISBURSED' ? 'DISBURSED' : 'PENDING';
         activities.push({
           id: l.id,
-          type: 'LABOUR',
-          typeLabel: 'Labour Attendance',
+          activityType: 'LABOUR',
+          activityDate: l.workDate ? new Date(l.workDate).toISOString() : l.createdAt.toISOString(),
           projectId: l.projectId,
           projectCode: l.project?.projectCode || '',
           projectName: l.project?.projectName || 'Site not linked',
-          category: l.tradeType,
-          tradeType: l.tradeType,
-          workerCount: l.workerCount || 1,
-          numberOfDays: l.numberOfDays || 1.0,
-          wageRate: Number(l.wageRate) || 0,
-          amount: Number(l.totalWage) || 0,
-          date: l.workDate ? new Date(l.workDate).toISOString().split('T')[0] : '',
+          siteAddress: '',
           status: normStatus,
-          rawStatus: l.paymentStatus,
+          amount: Number(l.totalWage) || 0,
           paymentStatus: l.paymentStatus || 'PENDING',
-          description: `${l.workerCount} ${l.tradeType} workers logged on site`,
-          notes: l.notes || '',
-          submittedBy: l.recordedBy?.fullName || user.fullName,
+          rejectionReason: null,
+          details: {
+            tradeType: l.tradeType,
+            workerCount: l.workerCount || 1,
+            numberOfDays: Number(l.numberOfDays) || 1,
+            wageRate: Number(l.wageRate) || 0,
+            notes: l.notes || '',
+          },
           createdAt: l.createdAt.toISOString(),
         });
       }
@@ -185,33 +184,33 @@ export class SubmissionController {
       for (const u of siteUpdates) {
         activities.push({
           id: u.id,
-          type: 'SITE_UPDATE',
-          typeLabel: 'Daily Site Update',
+          activityType: 'PROGRESS_LOG',
+          activityDate: u.updateDate ? new Date(u.updateDate).toISOString() : u.createdAt.toISOString(),
           projectId: u.projectId,
           projectCode: u.project?.projectCode || '',
           projectName: u.project?.projectName || 'Site not linked',
-          category: 'SITE_PROGRESS',
-          amount: 0,
-          date: u.updateDate ? new Date(u.updateDate).toISOString().split('T')[0] : '',
+          siteAddress: '',
           status: 'RECORDED',
-          rawStatus: 'RECORDED',
-          workCompleted: u.workCompleted,
-          workInProgress: u.workInProgress,
-          challenges: u.challenges || '',
-          description: `Execution Progress: ${u.workCompleted.slice(0, 100)}...`,
-          notes: u.notes || '',
-          submittedBy: u.submittedBy?.fullName || user.fullName,
+          amount: null,
+          paymentStatus: null,
+          rejectionReason: null,
+          details: {
+            workCompleted: u.workCompleted,
+            workInProgress: u.workInProgress || '',
+            challenges: u.challenges || '',
+            notes: u.notes || '',
+          },
           createdAt: u.createdAt.toISOString(),
         });
       }
 
-      // Sort by record/submission date descending
-      activities.sort((a, b) => new Date(b.date || b.createdAt).getTime() - new Date(a.date || a.createdAt).getTime());
+      // Sort by activityDate descending
+      activities.sort((a, b) => new Date(b.activityDate).getTime() - new Date(a.activityDate).getTime());
 
-      // Filter by type if requested
+      // Filter by type if requested (frontend sends 'EXPENSE', 'MATERIAL', 'LABOUR', 'PROGRESS_LOG')
       let filtered = activities;
       if (type && typeof type === 'string' && type !== 'ALL') {
-        filtered = filtered.filter((a) => a.type === type.toUpperCase());
+        filtered = filtered.filter((a) => a.activityType === type.toUpperCase());
       }
 
       // Filter by status if requested
@@ -219,38 +218,40 @@ export class SubmissionController {
         filtered = filtered.filter((a) => a.status === status.toUpperCase());
       }
 
-      // Filter by search keyword
+      // Filter by search keyword across details fields
       if (search && typeof search === 'string' && search.trim() !== '') {
         const q = search.trim().toLowerCase();
-        filtered = filtered.filter(
-          (a) =>
+        filtered = filtered.filter((a) => {
+          const d = a.details || {};
+          return (
             a.projectName.toLowerCase().includes(q) ||
             a.projectCode.toLowerCase().includes(q) ||
-            a.category.toLowerCase().includes(q) ||
-            a.description.toLowerCase().includes(q) ||
-            (a.vendorOrPerson && a.vendorOrPerson.toLowerCase().includes(q)) ||
-            (a.supplier && a.supplier.toLowerCase().includes(q)) ||
-            (a.materialName && a.materialName.toLowerCase().includes(q))
-        );
+            (d.category && d.category.toLowerCase().includes(q)) ||
+            (d.description && d.description.toLowerCase().includes(q)) ||
+            (d.paidToVendor && d.paidToVendor.toLowerCase().includes(q)) ||
+            (d.supplierName && d.supplierName.toLowerCase().includes(q)) ||
+            (d.materialName && d.materialName.toLowerCase().includes(q)) ||
+            (d.tradeType && d.tradeType.toLowerCase().includes(q)) ||
+            (d.workCompleted && d.workCompleted.toLowerCase().includes(q))
+          );
+        });
       }
 
-      // Compute statistics counts
-      const counts = {
+      // Compute statistics — using the full unfiltered activities list for KPI counts
+      const stats = {
         total: activities.length,
-        expense: activities.filter((a) => a.type === 'EXPENSE').length,
-        material: activities.filter((a) => a.type === 'MATERIAL').length,
-        labour: activities.filter((a) => a.type === 'LABOUR').length,
-        siteUpdate: activities.filter((a) => a.type === 'SITE_UPDATE').length,
         pending: activities.filter((a) => a.status === 'PENDING').length,
-        approved: activities.filter((a) => a.status === 'APPROVED' || a.status === 'RECORDED').length,
+        approved: activities.filter((a) => ['APPROVED', 'VERIFIED', 'DISBURSED', 'RECORDED'].includes(a.status)).length,
         rejected: activities.filter((a) => a.status === 'REJECTED').length,
       };
 
+      // Return shape expected by frontend: { success, data: { submissions, stats } }
       res.status(200).json({
         success: true,
-        count: filtered.length,
-        counts,
-        data: filtered,
+        data: {
+          submissions: filtered,
+          stats,
+        },
       });
     } catch (error: any) {
       console.error('Failed to retrieve unified submissions:', error);

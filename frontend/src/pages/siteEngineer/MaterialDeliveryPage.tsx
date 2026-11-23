@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { apiFetch } from '../../utils/apiClient';
 import { MaterialRecord } from '../../types';
+import { useProjectsQuery, useMaterialsQuery, invalidateCache } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { DataTable } from '../../components/common/DataTable';
 import { StatusBadge } from '../../components/common/Badge';
@@ -25,6 +26,7 @@ import {
   Phone,
   Building2,
   Package,
+  Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -38,14 +40,11 @@ interface MaterialHistoryItem {
 
 export const MaterialDeliveryPage: React.FC = () => {
   const { isAdmin } = useAuth();
-  const [materials, setMaterials] = useState<MaterialRecord[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedRecord, setSelectedRecord] = useState<MaterialRecord | null>(null);
-  const [actionType, setActionType] = useState<'verify' | 'reject' | 'pay' | null>(null);
+  const [actionType, setActionType] = useState<'verify' | 'reject' | 'pay' | 'delete' | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
   // History Modal State
@@ -67,59 +66,45 @@ export const MaterialDeliveryPage: React.FC = () => {
   const [deliveryDate, setDeliveryDate] = useState(new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [matRes, projRes] = await Promise.all([
-        apiFetch<any>('/api/materials'),
-        apiFetch<any>('/api/projects'),
-      ]);
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const { data: rawMaterials = [], isLoading: isMaterialsLoading } = useMaterialsQuery(
+    selectedProjectId !== 'ALL' ? { projectId: selectedProjectId } : undefined
+  );
 
-      if (matRes.success && matRes.data) {
-        const list = Array.isArray(matRes.data) ? matRes.data : matRes.data.materials || [];
-        setMaterials(
-          list.map((m: any) => ({
-            id: m.id,
-            projectId: m.projectId,
-            projectName: m.project?.projectName || 'Project Site',
-            projectCode: m.project?.projectCode || '',
-            category: m.materialCategory || m.category || 'Cement',
-            materialCategory: m.materialCategory || m.category || 'Cement',
-            materialName: m.materialName,
-            supplierName: m.supplierName || 'Site Supplier',
-            supplierContact: m.supplierContact || '',
-            quantity: Number(m.quantity) || 0,
-            unit: m.unit || 'BAGS',
-            unitPrice: Number(m.unitPrice) || 0,
-            totalCost: Number(m.totalCost) || 0,
-            invoiceNumber: m.invoiceNumber || m.billNumber || '',
-            purchaseDate: m.purchaseDate ? new Date(m.purchaseDate).toISOString().split('T')[0] : '',
-            deliveryDate: m.deliveryDate ? new Date(m.deliveryDate).toISOString().split('T')[0] : '',
-            verificationStatus: m.verificationStatus || 'PENDING',
-            paymentStatus: m.paymentStatus || 'UNPAID',
-            recordedBy: m.recordedBy?.fullName || 'Site Engineer',
-            notes: m.notes || '',
-          }))
-        );
-      }
+  const materials = useMemo<MaterialRecord[]>(() => {
+    const list = Array.isArray(rawMaterials) ? rawMaterials : [];
+    return list.map((m: any) => ({
+      id: m.id,
+      projectId: m.projectId,
+      projectName: m.project?.projectName || 'Project Site',
+      projectCode: m.project?.projectCode || '',
+      category: m.materialCategory || m.category || 'Cement',
+      materialCategory: m.materialCategory || m.category || 'Cement',
+      materialName: m.materialName,
+      supplierName: m.supplierName || 'Site Supplier',
+      supplierContact: m.supplierContact || '',
+      quantity: Number(m.quantity) || 0,
+      unit: m.unit || 'BAGS',
+      unitPrice: Number(m.unitPrice) || 0,
+      totalCost: Number(m.totalCost) || 0,
+      invoiceNumber: m.invoiceNumber || m.billNumber || '',
+      purchaseDate: m.purchaseDate ? new Date(m.purchaseDate).toISOString().split('T')[0] : '',
+      deliveryDate: m.deliveryDate ? new Date(m.deliveryDate).toISOString().split('T')[0] : '',
+      verificationStatus: m.verificationStatus || 'PENDING',
+      paymentStatus: m.paymentStatus || 'UNPAID',
+      recordedBy: m.recordedBy?.fullName || 'Site Engineer',
+      notes: m.notes || '',
+    }));
+  }, [rawMaterials]);
 
-      if (projRes.success && projRes.data) {
-        const pList = Array.isArray(projRes.data) ? projRes.data : projRes.data.projects || [];
-        setProjects(pList);
-        if (pList.length > 0 && !projectId) {
-          setProjectId(pList[0].id);
-        }
-      }
-    } catch (e) {
-      console.error('Failed to load materials data:', e);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loading = (isProjectsLoading || isMaterialsLoading) && materials.length === 0;
 
   useEffect(() => {
-    loadData();
-  }, []);
+    if (projects.length > 0 && !projectId) {
+      setProjectId(projects[0].id);
+    }
+  }, [projects, projectId]);
 
   const CATEGORY_OPTIONS = [
     { value: 'Cement', label: 'Cement (OPC / PPC / Slag)' },
@@ -180,7 +165,7 @@ export const MaterialDeliveryPage: React.FC = () => {
           notes,
         }),
       });
-      await loadData();
+      await invalidateCache.afterMaterialChange(projectId);
       setIsModalOpen(false);
       // Reset
       setMaterialName('');
@@ -205,11 +190,7 @@ export const MaterialDeliveryPage: React.FC = () => {
           method: 'POST',
         });
         if (res.success) {
-          setMaterials(
-            materials.map((m) =>
-              m.id === selectedRecord.id ? { ...m, verificationStatus: 'VERIFIED' } : m
-            )
-          );
+          await invalidateCache.afterMaterialChange(selectedRecord.projectId);
         }
       } else if (actionType === 'reject') {
         const res = await apiFetch(`/api/materials/${selectedRecord.id}/reject`, {
@@ -217,22 +198,23 @@ export const MaterialDeliveryPage: React.FC = () => {
           body: JSON.stringify({ reason: rejectionReason }),
         });
         if (res.success) {
-          setMaterials(
-            materials.map((m) =>
-              m.id === selectedRecord.id ? { ...m, verificationStatus: 'REJECTED' } : m
-            )
-          );
+          await invalidateCache.afterMaterialChange(selectedRecord.projectId);
         }
       } else if (actionType === 'pay') {
         const res = await apiFetch(`/api/materials/${selectedRecord.id}/confirm-payment`, {
           method: 'POST',
         });
         if (res.success) {
-          setMaterials(
-            materials.map((m) =>
-              m.id === selectedRecord.id ? { ...m, paymentStatus: 'PAID' } : m
-            )
-          );
+          await invalidateCache.afterMaterialChange(selectedRecord.projectId);
+        }
+      } else if (actionType === 'delete') {
+        const res = await apiFetch(`/api/materials/${selectedRecord.id}`, {
+          method: 'DELETE',
+        });
+        if (res.success) {
+          await invalidateCache.afterMaterialChange(selectedRecord.projectId);
+        } else {
+          alert(res.message || 'Failed to delete material delivery record.');
         }
       }
     } catch (err) {
@@ -370,6 +352,43 @@ export const MaterialDeliveryPage: React.FC = () => {
             >
               Confirm Payment
             </Button>
+          )}
+
+          {/* Delete Button: Admin can delete any; Site Engineer can delete only if unverified */}
+          {isAdmin ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSelectedRecord(row);
+                setActionType('delete');
+              }}
+              leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-500" />}
+              className="hover:border-rose-300 hover:bg-rose-50 text-rose-600 font-bold"
+              title="Delete Material Delivery Record"
+            >
+              Delete
+            </Button>
+          ) : (
+            row.verificationStatus !== 'VERIFIED' ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedRecord(row);
+                  setActionType('delete');
+                }}
+                leftIcon={<Trash2 className="w-3.5 h-3.5 text-rose-500" />}
+                className="hover:border-rose-300 hover:bg-rose-50 text-rose-600 font-bold"
+                title="Delete Unverified Material"
+              >
+                Delete
+              </Button>
+            ) : (
+              <span className="text-[10px] text-slate-400 font-medium italic">
+                Verified (Locked)
+              </span>
+            )
           )}
         </div>
       ),
@@ -669,6 +688,8 @@ export const MaterialDeliveryPage: React.FC = () => {
             ? 'Confirm Physical Delivery Inspection'
             : actionType === 'reject'
             ? 'Reject Material Delivery'
+            : actionType === 'delete'
+            ? 'Delete Delivered Material Record'
             : 'Confirm Supplier Payment'
         }
         message={
@@ -694,6 +715,19 @@ export const MaterialDeliveryPage: React.FC = () => {
                 <strong>{selectedRecord?.supplierName}</strong>?
               </p>
             </div>
+          ) : actionType === 'delete' ? (
+            <div>
+              <p className="text-slate-800 font-medium">
+                Are you sure you want to delete this material delivery record for{' '}
+                <strong className="text-rose-700">{selectedRecord?.quantity} {selectedRecord?.unit} of "{selectedRecord?.materialName}"</strong>?
+              </p>
+              <p className="mt-2 text-xs text-slate-500">
+                Supplier: {selectedRecord?.supplierName} • Total Cost: {formatInrCurrency(selectedRecord?.totalCost || 0)} • Project: {selectedRecord?.projectName}
+              </p>
+              <p className="mt-2 text-xs text-rose-600 font-bold">
+                This action is permanent and cannot be undone.
+              </p>
+            </div>
           ) : (
             <div className="space-y-3">
               <p>Please enter rejection justification for supplier challan discrepancy:</p>
@@ -707,12 +741,14 @@ export const MaterialDeliveryPage: React.FC = () => {
             </div>
           )
         }
-        variant={actionType === 'reject' ? 'danger' : 'info'}
+        variant={actionType === 'reject' || actionType === 'delete' ? 'danger' : 'info'}
         confirmText={
           actionType === 'verify'
             ? 'Verify & Accept Delivery'
             : actionType === 'pay'
             ? 'Confirm Payment Disbursed'
+            : actionType === 'delete'
+            ? 'Yes, Delete Record'
             : 'Reject Delivery'
         }
       />

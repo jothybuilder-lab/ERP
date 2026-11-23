@@ -128,9 +128,9 @@ export class ProjectController {
       // Calculate project financial health
       const formatted = projects.map((p) => {
         const approvedExpensesSum =
-          p.expenses.reduce((acc, curr) => acc + curr.amount, 0) +
-          (p.materialRecords || []).reduce((acc, curr) => acc + curr.totalCost, 0) +
-          (p.labourRecords || []).reduce((acc, curr) => acc + curr.totalWage, 0);
+          p.expenses.filter((e: any) => e.status === 'APPROVED').reduce((acc: number, curr: any) => acc + curr.amount, 0) +
+          (p.materialRecords || []).filter((m: any) => m.verificationStatus === 'VERIFIED').reduce((acc: number, curr: any) => acc + curr.totalCost, 0) +
+          (p.labourRecords || []).filter((l: any) => l.paymentStatus === 'DISBURSED').reduce((acc: number, curr: any) => acc + curr.totalWage, 0);
         const paymentsReceivedSum = p.clientPayments.reduce((acc, curr) => acc + curr.amountReceived, 0);
         
         const activeBudget = p.budgets[0]?.totalAllocatedBudget || 0.0;

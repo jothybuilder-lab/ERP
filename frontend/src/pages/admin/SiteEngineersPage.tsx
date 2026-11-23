@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { apiFetch } from '../../utils/apiClient';
+import { useEngineersQuery, useProjectsQuery, invalidateCache } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -20,10 +21,12 @@ import {
 } from 'lucide-react';
 
 export const SiteEngineersPage: React.FC = () => {
-  const [engineers, setEngineers] = useState<any[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: engineers = [], isLoading: isEngineersLoading } = useEngineersQuery();
+  const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const loading = (isEngineersLoading || isProjectsLoading) && engineers.length === 0;
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -44,26 +47,6 @@ export const SiteEngineersPage: React.FC = () => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3500);
   };
-
-  const loadData = async () => {
-    setLoading(true);
-    try {
-      const [engRes, projRes] = await Promise.all([
-        apiFetch<any>('/api/engineers'),
-        apiFetch<any>('/api/projects'),
-      ]);
-      if (engRes.success && engRes.data) setEngineers(engRes.data);
-      if (projRes.success && projRes.data) setProjects(projRes.data);
-    } catch {
-      // Handled silently
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    loadData();
-  }, []);
 
   const handleCreateEngineer = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,7 +70,7 @@ export const SiteEngineersPage: React.FC = () => {
         setPhone('');
         setPassword('');
         setSelectedProjectIds([]);
-        loadData();
+        await invalidateCache.afterEngineerChange();
       }
     } catch (err: any) {
       alert(err.message || 'Failed to create site engineer.');
@@ -113,7 +96,7 @@ export const SiteEngineersPage: React.FC = () => {
       if (res.success) {
         showToast('Site Engineer profile updated.');
         setIsEditModalOpen(false);
-        loadData();
+        await invalidateCache.afterEngineerChange();
       }
     } catch (err: any) {
       alert(err.message || 'Failed to update engineer profile.');
@@ -132,7 +115,7 @@ export const SiteEngineersPage: React.FC = () => {
       });
       if (res.success) {
         showToast(`Engineer is now ${eng.isActive ? 'deactivated' : 'activated'}.`);
-        loadData();
+        await invalidateCache.afterEngineerChange();
       }
     } catch (err: any) {
       alert(err.message || 'Action failed.');

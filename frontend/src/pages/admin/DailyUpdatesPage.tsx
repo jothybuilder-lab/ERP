@@ -1,5 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../utils/apiClient';
+import { useProjectsQuery, useEngineersQuery, invalidateCache } from '../../hooks/useQueries';
+import { queryClient } from '../../lib/queryClient';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -19,11 +22,6 @@ import {
 } from 'lucide-react';
 
 export const DailyUpdatesPage: React.FC = () => {
-  const [submissions, setSubmissions] = useState<any[]>([]);
-  const [projects, setProjects] = useState<any[]>([]);
-  const [engineers, setEngineers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
   // Filters
   const [filterProject, setFilterProject] = useState('ALL');
   const [filterEngineer, setFilterEngineer] = useState('ALL');
@@ -39,9 +37,12 @@ export const DailyUpdatesPage: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const loadSubmissions = async () => {
-    setLoading(true);
-    try {
+  // TanStack Query: Load-Once & Smart Cache
+  const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
+  const { data: engineers = [], isLoading: isEngineersLoading } = useEngineersQuery();
+  const { data: submissions = [], isLoading: isSubmissionsLoading } = useQuery({
+    queryKey: ['daily-updates', { filterProject, filterEngineer, filterType, filterStatus, filterDate }],
+    queryFn: async () => {
       const params = new URLSearchParams();
       if (filterProject !== 'ALL') params.append('projectId', filterProject);
       if (filterEngineer !== 'ALL') params.append('engineerId', filterEngineer);
@@ -50,36 +51,13 @@ export const DailyUpdatesPage: React.FC = () => {
       if (filterDate) params.append('date', filterDate);
 
       const res = await apiFetch<any>(`/api/daily-updates?${params.toString()}`);
-      if (res.success && res.data) {
-        setSubmissions(res.data);
-      }
-    } catch {
-      // Handled silently
-    } finally {
-      setLoading(false);
-    }
-  };
+      if (!res.success) throw new Error(res.message);
+      return res.data || [];
+    },
+    staleTime: 5 * 60 * 1000,
+  });
 
-  const loadFilterOptions = async () => {
-    try {
-      const [projRes, engRes] = await Promise.all([
-        apiFetch<any>('/api/projects'),
-        apiFetch<any>('/api/engineers'),
-      ]);
-      if (projRes.success && projRes.data) setProjects(projRes.data);
-      if (engRes.success && engRes.data) setEngineers(engRes.data);
-    } catch {
-      // Silently handle
-    }
-  };
-
-  useEffect(() => {
-    loadFilterOptions();
-  }, []);
-
-  useEffect(() => {
-    loadSubmissions();
-  }, [filterProject, filterEngineer, filterType, filterStatus, filterDate]);
+  const loading = (isProjectsLoading || isEngineersLoading || isSubmissionsLoading) && submissions.length === 0;
 
   // Handle Approve / Reject
   const handleApprove = async (item: any) => {
@@ -90,7 +68,8 @@ export const DailyUpdatesPage: React.FC = () => {
         });
         if (res.success) {
           showToast('Expense approved successfully.');
-          loadSubmissions();
+          await invalidateCache.afterExpenseChange(item.projectId);
+          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
         } else {
           alert(res.message || 'Failed to approve expense.');
         }
@@ -100,7 +79,8 @@ export const DailyUpdatesPage: React.FC = () => {
         });
         if (res.success) {
           showToast('Material delivery verified successfully.');
-          loadSubmissions();
+          await invalidateCache.afterMaterialChange(item.projectId);
+          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
         } else {
           alert(res.message || 'Failed to verify material delivery.');
         }
@@ -110,7 +90,8 @@ export const DailyUpdatesPage: React.FC = () => {
         });
         if (res.success) {
           showToast('Labour wage marked as disbursed.');
-          loadSubmissions();
+          await invalidateCache.afterLabourChange(item.projectId);
+          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
         } else {
           alert(res.message || 'Failed to disburse labour wage.');
         }
@@ -132,7 +113,8 @@ export const DailyUpdatesPage: React.FC = () => {
         });
         if (res.success) {
           showToast('Expense rejected.');
-          loadSubmissions();
+          await invalidateCache.afterExpenseChange(item.projectId);
+          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
         } else {
           alert(res.message || 'Failed to reject expense.');
         }
@@ -143,7 +125,8 @@ export const DailyUpdatesPage: React.FC = () => {
         });
         if (res.success) {
           showToast('Material submission rejected.');
-          loadSubmissions();
+          await invalidateCache.afterMaterialChange(item.projectId);
+          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
         } else {
           alert(res.message || 'Failed to reject material.');
         }
@@ -177,7 +160,7 @@ export const DailyUpdatesPage: React.FC = () => {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => loadSubmissions()}
+          onClick={() => queryClient.invalidateQueries({ queryKey: ['daily-updates'] })}
           className="border-slate-200 text-slate-700"
         >
           <RefreshCw className="w-4 h-4 mr-1.5" /> Refresh Submissions
@@ -272,7 +255,7 @@ export const DailyUpdatesPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                submissions.map((item) => (
+                submissions.map((item: any) => (
                   <tr key={`${item.submissionType}-${item.id}`} className="hover:bg-slate-50/80 transition-colors">
                     <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
                       {new Date(item.submissionDate).toLocaleDateString('en-IN')}

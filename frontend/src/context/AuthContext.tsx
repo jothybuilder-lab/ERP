@@ -1,6 +1,9 @@
+// @refresh reset
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { User, UserRole } from '../types';
-import { ensureAuthToken, getApiUrl } from '../utils/apiClient';
+import { ensureAuthToken, getApiUrl, parseTokenRole } from '../utils/apiClient';
+import { purgeAppCache } from '../lib/queryClient';
+import { prefetchEssentialData } from '../hooks/useQueries';
 
 interface AuthContextType {
   currentUser: User | null;
@@ -9,6 +12,7 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isAdmin: boolean;
   isSiteEngineer: boolean;
+  isRestoringSession: boolean;
 }
 
 const DEFAULT_ADMIN: User = {
@@ -30,15 +34,68 @@ const DEFAULT_SITE_ENGINEER: User = {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  // Starts as null so on every page reload, the user must log in to view the dashboard
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  // True while we are checking localStorage + /api/auth/me – prevents premature redirect to /login
+  const [isRestoringSession, setIsRestoringSession] = useState(true);
 
-  // Clear stale tokens on fresh reload to ensure authentication gate is enforced
+  // On mount: attempt to restore a previous authenticated session from localStorage
   useEffect(() => {
-    localStorage.removeItem('jb_token');
+    const restoreSession = async () => {
+      const savedToken = localStorage.getItem('jb_token');
+      const savedRole = localStorage.getItem('jb_role') as UserRole | null;
+
+      if (savedToken && savedRole) {
+        try {
+          const res = await fetch(getApiUrl('/api/auth/me'), {
+            headers: { Authorization: `Bearer ${savedToken}` },
+            credentials: 'include',
+          });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.success && json.data?.user) {
+              const u = json.data.user;
+              setCurrentUser({
+                id: u.id,
+                email: u.email,
+                fullName: u.fullName,
+                role: u.role,
+                phone: u.phone,
+              });
+              // Pre-warm cache so navigating to any page is instant
+              prefetchEssentialData(u.role as UserRole);
+            } else {
+              localStorage.removeItem('jb_token');
+              localStorage.removeItem('jb_role');
+            }
+          } else {
+            localStorage.removeItem('jb_token');
+            localStorage.removeItem('jb_role');
+          }
+        } catch {
+          // Network down or backend not started yet – clear tokens and go to login
+          localStorage.removeItem('jb_token');
+          localStorage.removeItem('jb_role');
+        }
+      }
+
+      setIsRestoringSession(false);
+    };
+
+    restoreSession();
   }, []);
 
   const loginAs = async (role: UserRole, user?: User, token?: string) => {
+    // Purge previous user cache to guarantee role-based cache isolation
+    purgeAppCache();
+
+    // Clear stale token of opposite role first to prevent permission mismatches
+    const existingToken = localStorage.getItem('jb_token');
+    const existingRole = existingToken ? parseTokenRole(existingToken) : null;
+    if (existingRole && existingRole !== role) {
+      localStorage.removeItem('jb_token');
+    }
+
+    localStorage.setItem('jb_role', role);
     if (token) {
       localStorage.setItem('jb_token', token);
     } else {
@@ -52,11 +109,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } else {
       setCurrentUser(DEFAULT_SITE_ENGINEER);
     }
+
+    // Pre-warm and pre-populate essential shared data cache for instant navigation
+    prefetchEssentialData(role);
   };
 
-
   const logout = () => {
+    // Purge cached data on sign out so no sensitive financial or field records persist
+    purgeAppCache();
+
     localStorage.removeItem('jb_token');
+    localStorage.removeItem('jb_role');
     try {
       fetch(getApiUrl('/api/auth/logout'), { method: 'POST', credentials: 'include' });
     } catch {
@@ -78,6 +141,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isAuthenticated,
         isAdmin,
         isSiteEngineer,
+        isRestoringSession,
       }}
     >
       {children}
