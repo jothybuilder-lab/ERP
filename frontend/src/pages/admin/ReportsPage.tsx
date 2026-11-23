@@ -18,7 +18,6 @@ import {
   Truck,
   Users,
   CreditCard,
-  Eye,
   RefreshCw,
   Clock,
   Layers,
@@ -323,15 +322,6 @@ export const ReportsPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setIsPreviewOpen(true)}
-              disabled={!reportData}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-bold text-white bg-white/10 hover:bg-white/20 border border-white/20 backdrop-blur-xs transition-all shadow-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <Eye className="w-4 h-4 text-purple-200" />
-              <span>Live Preview</span>
-            </button>
             <button
               type="button"
               onClick={() => handleExport('pdf')}
