@@ -2,7 +2,8 @@
 // Phase 7: Materials Management (Purchased & Delivered to Site)
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {

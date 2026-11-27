@@ -1,7 +1,6 @@
-import { PrismaClient } from '@prisma/client';
+import 'dotenv/config';
+import { prisma, disconnectPrisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/utils/crypto';
-
-const prisma = new PrismaClient();
 
 async function main() {
   console.log('--- Seeding Jothy Builder Construction ERP Multi-Year Demo Database ---');
@@ -1384,5 +1383,5 @@ main()
     process.exit(1);
   })
   .finally(async () => {
-    await prisma.$disconnect();
+    await disconnectPrisma();
   });

@@ -13,7 +13,7 @@ export const BuildIqTopBar: React.FC<BuildIqTopBarProps> = ({ onOpenAiAssistant 
 
   const navItems = [
     { label: 'Dashboard', path: '/' },
-    { label: 'Cost Management', path: '/expenses' },
+    { label: 'Cost Management', path: '/financial-overview' },
     { label: 'Employees', path: '/labour-log' },
     { label: 'Risk', path: '/materials' },
     { label: 'Reports', path: '/reports' },

@@ -124,7 +124,7 @@ export const CrmEngineerSubmissions: React.FC<CrmEngineerSubmissionsProps> = ({
         </div>
 
         <Link
-          to="/expenses"
+          to="/daily-updates"
           className="text-xs font-bold text-[#1E40AF] hover:underline flex items-center gap-1"
         >
           <span>Manage Full Approvals Queue</span>

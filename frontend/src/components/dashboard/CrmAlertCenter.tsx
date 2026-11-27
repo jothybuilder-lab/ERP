@@ -102,8 +102,8 @@ export const CrmAlertCenter: React.FC<CrmAlertCenterProps> = ({
         amountOrPercent: `+${formatIndianCurrency(item.overrunAmount)} Overrun`,
         date: 'Active Flag',
         severity: 'critical',
-        actionLabel: 'Inspect Expenses',
-        actionUrl: '/expenses',
+        actionLabel: 'Inspect Project',
+        actionUrl: item.projectId ? `/projects/${item.projectId}` : '/financial-overview',
       });
     });
 
@@ -154,7 +154,7 @@ export const CrmAlertCenter: React.FC<CrmAlertCenterProps> = ({
         date: 'Awaiting Action',
         severity: 'info',
         actionLabel: 'Review Approvals',
-        actionUrl: '/expenses',
+        actionUrl: '/daily-updates',
       });
     }
   }

@@ -97,7 +97,7 @@ export const Header: React.FC<HeaderProps> = ({
                 description: `${alerts.pendingActionCounts.pendingExpenses || 0} expenses, ${alerts.pendingActionCounts.pendingMaterials || 0} materials awaiting review`,
                 time: 'Requires Action',
                 type: 'warning',
-                link: '/expenses',
+                link: '/daily-updates',
               });
             }
             setLiveNotifications(items);

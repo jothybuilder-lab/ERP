@@ -16,7 +16,6 @@ const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage'
 const FinancialOverviewPage = lazy(() => import('../pages/admin/FinancialOverviewPage').then((m) => ({ default: m.FinancialOverviewPage })));
 const ProjectsPage = lazy(() => import('../pages/admin/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const ProjectWorkspacePage = lazy(() => import('../pages/admin/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
-const ExpenseApprovalsPage = lazy(() => import('../pages/admin/ExpenseApprovalsPage').then((m) => ({ default: m.ExpenseApprovalsPage })));
 const QuotationGeneratorPage = lazy(() => import('../pages/admin/QuotationGeneratorPage').then((m) => ({ default: m.QuotationGeneratorPage })));
 const ReportsPage = lazy(() => import('../pages/admin/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const DailyUpdatesPage = lazy(() => import('../pages/admin/DailyUpdatesPage').then((m) => ({ default: m.DailyUpdatesPage })));
@@ -68,10 +67,6 @@ export const AppRoutes: React.FC = () => {
           <Route
             path="/financial-overview"
             element={isAdmin ? <FinancialOverviewPage /> : <Navigate to="/" replace />}
-          />
-          <Route
-            path="/expenses"
-            element={isAdmin ? <ExpenseApprovalsPage /> : <Navigate to="/submit-expense" replace />}
           />
           <Route path="/labour-log" element={<LabourLogPage />} />
           <Route path="/materials" element={<MaterialDeliveryPage />} />
