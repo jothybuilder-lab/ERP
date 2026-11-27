@@ -25,8 +25,9 @@ export const LoginPage: React.FC = () => {
 
   // Form State
   const [selectedRole, setSelectedRole] = useState<UserRole>('ADMIN');
-  const [email, setEmail] = useState('admin@jothybuilder.com');
-  const [password, setPassword] = useState('SecurePass123!');
+  // Credentials are never pre-filled or embedded in the bundle.
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
@@ -37,13 +38,6 @@ export const LoginPage: React.FC = () => {
   const handleRoleSelect = (role: UserRole) => {
     setSelectedRole(role);
     setErrorMessage(null);
-    if (role === 'ADMIN') {
-      setEmail('admin@jothybuilder.com');
-      setPassword('SecurePass123!');
-    } else {
-      setEmail('rajesh.site@jothybuilder.com');
-      setPassword('SecurePass123!');
-    }
   };
 
   // Submit Login to Backend API
@@ -80,10 +74,10 @@ export const LoginPage: React.FC = () => {
       setIsLoading(false);
       navigate('/');
     } catch (err) {
-      console.warn('API communication error, attempting offline clearance fallback:', err);
-      await loginAs(selectedRole);
+      // No offline/credential-less fallback: a session must always come from the server.
+      console.warn('API communication error during sign-in:', err);
+      setErrorMessage('Unable to reach the ERP server. Please check your connection and try again.');
       setIsLoading(false);
-      navigate('/');
     }
   };
 

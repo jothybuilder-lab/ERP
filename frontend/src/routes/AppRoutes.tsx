@@ -14,6 +14,7 @@ const PageLoader: React.FC = () => (
 const LoginPage = lazy(() => import('../pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const AdminDashboardPage = lazy(() => import('../pages/admin/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage })));
 const FinancialOverviewPage = lazy(() => import('../pages/admin/FinancialOverviewPage').then((m) => ({ default: m.FinancialOverviewPage })));
+const ProjectProfitabilityPage = lazy(() => import('../pages/admin/ProjectProfitabilityPage').then((m) => ({ default: m.ProjectProfitabilityPage })));
 const ProjectsPage = lazy(() => import('../pages/admin/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const ProjectWorkspacePage = lazy(() => import('../pages/admin/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
 const ExpenseApprovalsPage = lazy(() => import('../pages/admin/ExpenseApprovalsPage').then((m) => ({ default: m.ExpenseApprovalsPage })));
@@ -70,6 +71,10 @@ export const AppRoutes: React.FC = () => {
             element={isAdmin ? <FinancialOverviewPage /> : <Navigate to="/" replace />}
           />
           <Route
+            path="/project-profitability"
+            element={isAdmin ? <ProjectProfitabilityPage /> : <Navigate to="/" replace />}
+          />
+          <Route
             path="/expenses"
             element={isAdmin ? <ExpenseApprovalsPage /> : <Navigate to="/submit-expense" replace />}
           />
@@ -79,16 +84,18 @@ export const AppRoutes: React.FC = () => {
             path="/quotations"
             element={isAdmin ? <QuotationGeneratorPage /> : <Navigate to="/" replace />}
           />
-          <Route path="/daily-updates" element={<DailyUpdatesPage />} />
-          <Route path="/engineer-updates" element={<DailyUpdatesPage />} />
+          {/* Admin submissions console (approve / reject / disburse) — never for Site Engineers */}
+          <Route path="/daily-updates" element={isAdmin ? <DailyUpdatesPage /> : <Navigate to="/my-submissions" replace />} />
+          <Route path="/engineer-updates" element={isAdmin ? <DailyUpdatesPage /> : <Navigate to="/my-submissions" replace />} />
           <Route path="/notifications" element={<Navigate to="/" replace />} />
           <Route
             path="/engineers"
             element={isAdmin ? <SiteEngineersPage /> : <Navigate to="/" replace />}
           />
+          {/* Reports & Exports: Admin only (API also returns 403 to Site Engineers) */}
           <Route
             path="/reports"
-            element={<ReportsPage />}
+            element={isAdmin ? <ReportsPage /> : <Navigate to="/" replace />}
           />
 
           {/* Site Engineer Routes */}

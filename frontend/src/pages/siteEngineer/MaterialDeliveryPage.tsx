@@ -11,6 +11,7 @@ import { Select } from '../../components/common/Select';
 import { Textarea } from '../../components/common/Textarea';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
+import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
 import {
@@ -95,6 +96,7 @@ export const MaterialDeliveryPage: React.FC = () => {
       paymentStatus: m.paymentStatus || 'UNPAID',
       recordedBy: m.recordedBy?.fullName || 'Site Engineer',
       notes: m.notes || '',
+      rejectionReason: m.rejectionReason || undefined,
     }));
   }, [rawMaterials]);
 
@@ -179,6 +181,20 @@ export const MaterialDeliveryPage: React.FC = () => {
     } catch (e) {
       console.error('Error logging material:', e);
     }
+  };
+
+  // Admin rejection with a mandatory, non-empty reason
+  const [rejectRecord, setRejectRecord] = useState<any | null>(null);
+  const submitRejection = async (reason: string) => {
+    if (!rejectRecord) return;
+    const res = await apiFetch(`/api/materials/${rejectRecord.id}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, rejectionReason: reason }),
+    });
+    if (!res.success) throw new Error(res.message || 'Failed to reject material delivery.');
+    const projectId = rejectRecord.projectId;
+    setRejectRecord(null);
+    await invalidateCache.afterMaterialChange(projectId);
   };
 
   const handleConfirmAction = async () => {
@@ -297,15 +313,22 @@ export const MaterialDeliveryPage: React.FC = () => {
       key: 'verificationStatus',
       header: 'Physical Inspection',
       render: (row: MaterialRecord) => (
-        <StatusBadge
-          status={
-            row.verificationStatus === 'VERIFIED'
-              ? 'APPROVED'
-              : row.verificationStatus === 'REJECTED'
-              ? 'REJECTED'
-              : 'PENDING'
-          }
-        />
+        <div className="space-y-1 max-w-[220px]">
+          <StatusBadge
+            status={
+              row.verificationStatus === 'VERIFIED'
+                ? 'APPROVED'
+                : row.verificationStatus === 'REJECTED'
+                ? 'REJECTED'
+                : 'PENDING'
+            }
+          />
+          {row.verificationStatus === 'REJECTED' && (
+            <p className="text-[11px] text-rose-700 font-semibold break-words">
+              Reason: {row.rejectionReason || 'No reason recorded'}
+            </p>
+          )}
+        </div>
       ),
     },
     {
@@ -330,10 +353,7 @@ export const MaterialDeliveryPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setSelectedRecord(row);
-                  setActionType('reject');
-                }}
+                onClick={() => setRejectRecord(row)}
               >
                 Reject
               </Button>
@@ -676,6 +696,20 @@ export const MaterialDeliveryPage: React.FC = () => {
       </Modal>
 
       {/* Action Confirmation Dialog */}
+      {isAdmin && (
+        <RejectReasonModal
+          isOpen={Boolean(rejectRecord)}
+          title="Reject Material Delivery"
+          subjectLabel={
+            rejectRecord
+              ? `${rejectRecord.quantity} ${rejectRecord.unit} ${rejectRecord.materialName} · ${rejectRecord.supplierName} · ${rejectRecord.projectName}`
+              : undefined
+          }
+          onClose={() => setRejectRecord(null)}
+          onSubmit={submitRejection}
+        />
+      )}
+
       <ConfirmationDialog
         isOpen={actionType !== null}
         onClose={() => {

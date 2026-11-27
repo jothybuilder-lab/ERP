@@ -278,10 +278,15 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
       expect(res.status).toBe(200);
       const data = res.body.data;
 
-      // Engineer can view approved allocated budget
-      expect(data.budgets).toBeDefined();
-      expect(data.budgets[0].totalAllocatedBudget).toBe(4500000);
-      expect(data.budgets[0].allocatedMaterialsBudget).toBe(2500000);
+      // Operational project details remain visible
+      expect(data.projectName).toBeDefined();
+      expect(data.siteAddress).toBeDefined();
+
+      // Engineer MUST NOT see allocated budget (Task 14: budget hidden from Site Engineers)
+      expect(data.budgets).toBeUndefined();
+      expect(data.allocatedBudget).toBeUndefined();
+      expect(data.approvedAllocatedBudget).toBeUndefined();
+      expect(data.financialSummary).toBeUndefined();
 
       // Engineer MUST NOT see accepted contract quotation amounts
       expect(data.quotations).toBeUndefined();
@@ -289,7 +294,8 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
       expect(data.grandTotal).toBeUndefined();
 
       // Engineer MUST NOT see company profit calculations
-      expect(data.budgets[0].targetProfitMargin).toBeUndefined();
+      expect(data.expectedProfit).toBeUndefined();
+      expect(data.realizedProfit).toBeUndefined();
     });
   });
 

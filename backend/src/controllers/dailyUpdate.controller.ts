@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { displayExpenseCategory, labourDisplayStatus } from '../services/projectFinance';
 
 export interface UnifiedSubmissionItem {
   id: string;
@@ -18,7 +19,10 @@ export interface UnifiedSubmissionItem {
   invoiceNumber?: string | null;
   rejectionReason?: string | null;
   reviewedByName?: string | null;
+  reviewedAt?: Date | null;
   canApproveOrReject: boolean;
+  /** Labour only: approved and awaiting an explicit Admin disbursement action. */
+  canDisburse?: boolean;
 }
 
 export class DailyUpdateController {
@@ -71,7 +75,7 @@ export class DailyUpdateController {
             submittedById: exp.submittedById,
             submittedByName: exp.submittedBy.fullName,
             submissionDate: exp.expenseDate,
-            title: `${exp.submissionFrequency} Expense: ${exp.category}`,
+            title: `${exp.submissionFrequency} Expense: ${displayExpenseCategory(exp.category, exp.customCategory)}`,
             details: exp.description,
             amount: exp.amount,
             status: exp.status as any,
@@ -79,6 +83,7 @@ export class DailyUpdateController {
             invoiceNumber: exp.invoiceNumber,
             rejectionReason: exp.rejectionReason,
             reviewedByName: exp.reviewedBy?.fullName || null,
+            reviewedAt: exp.reviewedAt,
             canApproveOrReject: exp.status === 'PENDING',
           });
         }
@@ -125,6 +130,7 @@ export class DailyUpdateController {
             invoiceNumber: mat.invoiceNumber,
             rejectionReason: mat.rejectionReason,
             reviewedByName: mat.verifiedBy?.fullName || null,
+            reviewedAt: mat.verifiedAt,
             canApproveOrReject: mat.verificationStatus === 'PENDING',
           });
         }
@@ -137,8 +143,16 @@ export class DailyUpdateController {
         if (engineerId && engineerId !== 'ALL') labourWhere.recordedById = engineerId;
         if (date) labourWhere.workDate = dateFilter;
         if (approvalStatus && approvalStatus !== 'ALL') {
-          if (approvalStatus === 'PENDING') labourWhere.paymentStatus = 'PENDING';
-          else if (approvalStatus === 'APPROVED' || approvalStatus === 'DISBURSED') labourWhere.paymentStatus = 'DISBURSED';
+          if (approvalStatus === 'PENDING') {
+            labourWhere.approvalStatus = 'PENDING';
+            labourWhere.paymentStatus = 'PENDING';
+          } else if (approvalStatus === 'APPROVED') {
+            labourWhere.OR = [{ approvalStatus: 'APPROVED' }, { paymentStatus: 'DISBURSED' }];
+          } else if (approvalStatus === 'DISBURSED') {
+            labourWhere.paymentStatus = 'DISBURSED';
+          } else if (approvalStatus === 'REJECTED') {
+            labourWhere.OR = [{ approvalStatus: 'REJECTED' }, { paymentStatus: 'REJECTED' }];
+          }
         }
 
         const labours = await prisma.labourRecord.findMany({
@@ -146,12 +160,14 @@ export class DailyUpdateController {
           include: {
             project: { select: { id: true, projectCode: true, projectName: true } },
             recordedBy: { select: { id: true, fullName: true } },
+            reviewedBy: { select: { id: true, fullName: true } },
           },
           orderBy: { workDate: 'desc' },
           take: 100,
         });
 
         for (const lab of labours) {
+          const labStatus = labourDisplayStatus(lab);
           results.push({
             id: lab.id,
             submissionType: 'LABOUR',
@@ -164,12 +180,14 @@ export class DailyUpdateController {
             title: `Labour Attendance: ${lab.tradeType} (${lab.workerCount} workers)`,
             details: lab.notes ? `${lab.workerCount} workers @ ₹${lab.wageRate}/day - ${lab.notes}` : `${lab.workerCount} workers @ ₹${lab.wageRate}/day`,
             amount: lab.totalWage,
-            status: lab.paymentStatus as any,
+            status: labStatus,
             category: lab.tradeType,
             invoiceNumber: null,
-            rejectionReason: null,
-            reviewedByName: null,
-            canApproveOrReject: lab.paymentStatus === 'PENDING',
+            rejectionReason: labStatus === 'REJECTED' ? lab.rejectionReason : null,
+            reviewedByName: lab.reviewedBy?.fullName || null,
+            reviewedAt: lab.reviewedAt,
+            canApproveOrReject: labStatus === 'PENDING',
+            canDisburse: labStatus === 'APPROVED',
           });
         }
       }

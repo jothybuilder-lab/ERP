@@ -1,7 +1,14 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { sanitizeProjectFinancials } from '../middleware/projectAuth';
 import { AuditService } from '../services/audit.service';
+import {
+  computeProjectFinancials,
+  financeInputFromProject,
+  financeRecordSelects,
+  selectMainContractQuotation,
+  isMainContractQuotation,
+  toEngineerProjectView,
+} from '../services/projectFinance';
 import { z } from 'zod';
 
 const createProjectSchema = z.object({
@@ -52,92 +59,138 @@ const increaseBudgetSchema = z.object({
     .transform((r) => (r && r.trim().length >= 3 ? r.trim() : 'Administrative budget revision')),
 });
 
+const PACKAGE_STATUSES = ['Not Started', 'Ongoing', 'Completed'] as const;
+
 const createWorkPackageSchema = z.object({
-  packageCode: z.string().optional(),
-  packageName: z.string().min(3),
-  description: z.string().optional(),
-  allocatedBudget: z.number().nonnegative(),
-  quotationAmount: z.number().nonnegative().optional().default(0.0),
-  status: z.enum(['Not Started', 'Ongoing', 'Completed']).default('Not Started'),
-  startDate: z.string().optional(),
-  endDate: z.string().optional(),
+  packageCode: z.string().trim().max(40).optional(),
+  packageName: z.string().trim().min(3, 'Package name must be at least 3 characters.').max(150),
+  description: z.string().trim().max(2000).optional().nullable(),
+  allocatedBudget: z.coerce.number().nonnegative('Allocated budget cannot be negative.'),
+  quotationAmount: z.coerce.number().nonnegative('Quoted budget cannot be negative.').optional().default(0.0),
+  status: z.enum(PACKAGE_STATUSES).default('Not Started'),
+  startDate: z.string().optional().nullable(),
+  endDate: z.string().optional().nullable(),
 });
+
+const updateWorkPackageSchema = z.object({
+  packageCode: z.string().trim().max(40).optional(),
+  packageName: z.string().trim().min(3).max(150).optional(),
+  description: z.string().trim().max(2000).optional().nullable(),
+  allocatedBudget: z.coerce.number().nonnegative().optional(),
+  quotationAmount: z.coerce.number().nonnegative().optional(),
+  status: z.enum(PACKAGE_STATUSES).optional(),
+  startDate: z.string().optional().nullable(),
+  endDate: z.string().optional().nullable(),
+});
+
+const parseOptionalDate = (v: string | null | undefined): Date | null | undefined => {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  const d = new Date(v);
+  return isNaN(d.getTime()) ? undefined : d;
+};
+
+/** Shared include for project list/detail: finance records + presentation relations. */
+const projectListInclude = {
+  client: true,
+  assignments: {
+    include: { user: { select: { id: true, fullName: true, email: true, phone: true } } },
+  },
+  ...financeRecordSelects,
+  budgets: {
+    include: {
+      revisions: {
+        orderBy: { createdAt: 'desc' as const },
+        include: { changedBy: { select: { id: true, fullName: true } } },
+      },
+    },
+  },
+};
+
+/** Flattens consolidated financials into the legacy field names the UI already consumes. */
+function financialFields(project: any) {
+  const f = computeProjectFinancials(financeInputFromProject(project));
+  const c = f.consolidated;
+  return {
+    f,
+    fields: {
+      // Consolidated (original contract + all Extra Packages)
+      allocatedBudget: c.allocatedBudget,
+      approvedAllocatedBudget: c.allocatedBudget,
+      totalApprovedExpenses: c.actualExpenditure,
+      totalApprovedExpenditure: c.actualExpenditure,
+      actualExpenditure: c.actualExpenditure,
+      remainingBudget: c.remainingBudget,
+      remainingBudgetSigned: c.remainingBudgetSigned,
+      budgetBurnPercent: c.budgetBurnPercent,
+      finalAcceptedQuotation: c.quotedValue,
+      finalAcceptedQuotationAmount: c.quotedValue,
+      quotationAmount: c.quotedValue,
+      totalQuotedValue: c.quotedValue,
+      totalClientPaymentsReceived: c.clientPaymentsReceived,
+      clientPaymentsReceived: c.clientPaymentsReceived,
+      outstandingClientReceivable: c.outstandingReceivable,
+      expectedProfit: c.expectedProfit,
+      estimatedProfit: c.expectedProfit,
+      projectedMarginPercent: c.expectedMarginPercent,
+      realizedProfit: c.realizedProfit,
+      fundingGap: c.fundingGap,
+      hasFundingGap: c.hasFundingGap,
+      isOverBudget: c.isOverBudget,
+      budgetOverrunAmount: c.budgetOverrunAmount,
+      categoryBreakdown: c.breakdown,
+      // Original-contract-only figures (kept separate, never overwritten by packages)
+      originalQuotedValue: f.original.quotedValue,
+      originalAllocatedBudget: f.original.allocatedBudget,
+      originalSpend: f.original.spend,
+      packagesQuotedValue: c.packagesQuotedValue,
+      packagesAllocatedBudget: c.packagesAllocatedBudget,
+      packageCount: c.packageCount,
+    },
+  };
+}
 
 export class ProjectController {
   /**
-   * List all projects
-   * Admin: sees all projects with full financial calculations.
-   * Site Engineer: sees ONLY allocated projects with quotations & profit stripped.
+   * List all projects.
+   * Admin: all projects with consolidated financials (original contract + Extra Packages).
+   * Site Engineer: whitelisted operational view only — no quotation, budget or profit data.
    */
   static async getProjects(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
       const { status } = req.query;
 
-      let whereClause: any = {};
-
+      const whereClause: any = {};
       if (status && typeof status === 'string') {
         whereClause.status = status;
       }
 
-      // Shared project visibility: all active Site Engineers in the organization have access to active projects
+      if (user.role !== 'ADMIN') {
+        // Lightweight query for engineers: no financial records are loaded at all.
+        const projects = await prisma.project.findMany({
+          where: whereClause,
+          include: {
+            client: true,
+            assignments: { include: { user: { select: { id: true, fullName: true, email: true, phone: true } } } },
+            workPackages: { select: { id: true, packageCode: true, packageName: true, description: true, status: true, startDate: true, endDate: true, isArchived: true }, orderBy: { createdAt: 'asc' } },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        const data = projects.map(toEngineerProjectView);
+        res.status(200).json({ success: true, count: data.length, data });
+        return;
+      }
+
       const projects = await prisma.project.findMany({
         where: whereClause,
-        include: {
-          client: true,
-          assignments: {
-            include: {
-              user: {
-                select: { id: true, fullName: true, email: true, phone: true },
-              },
-            },
-          },
-          budgets: {
-            include: {
-              revisions: {
-                orderBy: { createdAt: 'desc' },
-                include: {
-                  changedBy: { select: { id: true, fullName: true } },
-                },
-              },
-            },
-          },
-          quotations: {
-            orderBy: { createdAt: 'desc' },
-          },
-          workPackages: true,
-          expenses: {
-            where: { status: 'APPROVED' },
-            select: { amount: true },
-          },
-          materialRecords: {
-            where: { verificationStatus: 'VERIFIED', expenseId: null },
-            select: { totalCost: true },
-          },
-          labourRecords: {
-            where: { paymentStatus: 'DISBURSED', expenseId: null },
-            select: { totalWage: true },
-          },
-          clientPayments: {
-            select: { amountReceived: true },
-          },
-        },
+        include: projectListInclude,
         orderBy: { createdAt: 'desc' },
       });
 
-      // Calculate project financial health
-      const formatted = projects.map((p) => {
-        const approvedExpensesSum =
-          p.expenses.filter((e: any) => e.status === 'APPROVED').reduce((acc: number, curr: any) => acc + curr.amount, 0) +
-          (p.materialRecords || []).filter((m: any) => m.verificationStatus === 'VERIFIED').reduce((acc: number, curr: any) => acc + curr.totalCost, 0) +
-          (p.labourRecords || []).filter((l: any) => l.paymentStatus === 'DISBURSED').reduce((acc: number, curr: any) => acc + curr.totalWage, 0);
-        const paymentsReceivedSum = p.clientPayments.reduce((acc, curr) => acc + curr.amountReceived, 0);
-        
-        const activeBudget = p.budgets[0]?.totalAllocatedBudget || 0.0;
-        const acceptedQuo = p.quotations.find((q) => q.status === 'ACCEPTED') || p.quotations[0];
-        const quotationAmount = acceptedQuo?.grandTotal || 0.0;
-
-        const base = {
+      const formatted = projects.map((p: any) => {
+        const { f, fields } = financialFields(p);
+        return {
           id: p.id,
           projectCode: p.projectCode,
           projectName: p.projectName,
@@ -147,41 +200,32 @@ export class ProjectController {
           status: p.status,
           plannedStartDate: p.plannedStartDate,
           plannedEndDate: p.plannedEndDate,
+          updatedAt: p.updatedAt,
           client: p.client,
-          assignedEngineers: p.assignments.map((a) => a.user),
+          assignedEngineers: p.assignments.map((a: any) => a.user),
           workPackagesCount: p.workPackages.length,
-          allocatedBudget: activeBudget,
-          approvedAllocatedBudget: activeBudget,
-          totalApprovedExpenses: approvedExpensesSum,
-          totalApprovedExpenditure: approvedExpensesSum,
-          actualExpenditure: approvedExpensesSum,
-          remainingBudget: Math.max(activeBudget - approvedExpensesSum, 0),
-          budgetBurnPercent: activeBudget > 0 ? Math.round((approvedExpensesSum / activeBudget) * 100) : 0,
+          workPackages: f.packages,
           budgetRevisionsCount: p.budgets[0]?.revisions?.length || 0,
-          // Sensitive fields included only for admin; stripped by sanitizer for engineers
-          finalAcceptedQuotation: quotationAmount,
-          finalAcceptedQuotationAmount: quotationAmount,
-          quotationAmount: quotationAmount,
-          totalClientPaymentsReceived: paymentsReceivedSum,
-          clientPaymentsReceived: paymentsReceivedSum,
-          outstandingClientReceivable: Math.max(quotationAmount - paymentsReceivedSum, 0),
-          estimatedProfit: Math.max(quotationAmount - activeBudget, 0),
-          realizedProfit: paymentsReceivedSum - approvedExpensesSum,
-          fundingGap: Math.max(0, approvedExpensesSum - paymentsReceivedSum),
-          hasFundingGap: approvedExpensesSum > paymentsReceivedSum,
+          budgetRevisions: (p.budgets[0]?.revisions || []).map((r: any) => ({
+            id: r.id,
+            previousBudget: r.previousBudget,
+            newBudget: r.newBudget,
+            increaseAmount: r.increaseAmount,
+            reason: r.reason,
+            changedBy: r.changedBy?.fullName || 'Administrator',
+            createdAt: r.createdAt,
+          })),
+          ...fields,
         };
-
-        return base;
       });
-
-      const sanitized = sanitizeProjectFinancials(formatted, user.role);
 
       res.status(200).json({
         success: true,
-        count: sanitized.length,
-        data: sanitized,
+        count: formatted.length,
+        data: formatted,
       });
     } catch (error) {
+      console.error('[ProjectController.getProjects]', error);
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
@@ -191,64 +235,46 @@ export class ProjectController {
   }
 
   /**
-   * Get single project details including its embedded client, budget revisions,
-   * work packages, and financial calculations.
+   * Single project workspace payload.
+   * Admin: consolidated + original + per-package financials, monthly trend, recent records.
+   * Site Engineer: whitelisted operational view only.
    */
   static async getProjectById(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
       const { projectId } = req.params;
 
-      const project = await prisma.project.findUnique({
+      if (user.role !== 'ADMIN') {
+        const project = await prisma.project.findUnique({
+          where: { id: projectId },
+          include: {
+            client: true,
+            assignments: { include: { user: { select: { id: true, fullName: true, email: true, phone: true } } } },
+            workPackages: { select: { id: true, packageCode: true, packageName: true, description: true, status: true, startDate: true, endDate: true, isArchived: true }, orderBy: { createdAt: 'asc' } },
+          },
+        });
+        if (!project) {
+          res.status(404).json({ success: false, error: 'Project not found.' });
+          return;
+        }
+        res.status(200).json({ success: true, data: toEngineerProjectView(project) });
+        return;
+      }
+
+      const project: any = await prisma.project.findUnique({
         where: { id: projectId },
         include: {
-          client: true,
-          assignments: {
-            include: {
-              user: {
-                select: { id: true, fullName: true, email: true, phone: true },
-              },
-            },
-          },
-          budgets: {
-            include: {
-              revisions: {
-                orderBy: { createdAt: 'desc' },
-                include: {
-                  changedBy: { select: { id: true, fullName: true } },
-                },
-              },
-            },
-          },
+          ...projectListInclude,
+          // Full quotation rows (with items) for the workspace; financeRecordSelects fields are a subset
           quotations: {
             orderBy: { createdAt: 'desc' },
-            include: { items: true },
+            include: { items: true, workPackage: { select: { id: true, packageCode: true, packageName: true } } },
           },
-          workPackages: {
-            include: {
-              expenses: { where: { status: 'APPROVED' }, select: { amount: true } },
-            },
-            orderBy: { createdAt: 'desc' },
-          },
-          expenses: {
-            take: 20,
-            orderBy: { expenseDate: 'desc' },
-            include: {
-              submittedBy: { select: { id: true, fullName: true } },
-              workPackage: { select: { id: true, packageName: true } },
-            },
-          },
-          clientPayments: {
-            orderBy: { paymentDate: 'desc' },
-          },
-          materialRecords: {
-            take: 15,
-            orderBy: { deliveryDate: 'desc' },
-          },
-          labourRecords: {
-            take: 15,
-            orderBy: { workDate: 'desc' },
-          },
+          // Full finance rows needed for the monthly trend
+          expenses: { select: { amount: true, status: true, category: true, paymentStatus: true, workPackageId: true, expenseDate: true } },
+          materialRecords: { select: { totalCost: true, verificationStatus: true, paymentStatus: true, expenseId: true, workPackageId: true, deliveryDate: true, purchaseDate: true } },
+          labourRecords: { select: { totalWage: true, paymentStatus: true, expenseId: true, workPackageId: true, workDate: true } },
+          clientPayments: { orderBy: { paymentDate: 'desc' } },
         },
       });
 
@@ -257,68 +283,16 @@ export class ProjectController {
         return;
       }
 
-      // Shared project visibility: all authenticated Site Engineers can access project workspace
-      // Sensitive quotation & profit metrics will be stripped below via sanitizeProjectFinancials
+      const { f, fields } = financialFields(project);
 
-      // Accurate database aggregations across ALL records, never truncated by pagination
-      const [approvedExpensesAgg, verifiedMaterialsAgg, disbursedLabourAgg, clientPaymentsAgg] = await Promise.all([
-        prisma.expense.aggregate({
-          where: { projectId: project.id, status: 'APPROVED' },
-          _sum: { amount: true },
-        }),
-        prisma.materialRecord.aggregate({
-          where: { projectId: project.id, verificationStatus: 'VERIFIED', expenseId: null },
-          _sum: { totalCost: true },
-        }),
-        prisma.labourRecord.aggregate({
-          where: { projectId: project.id, paymentStatus: 'DISBURSED', expenseId: null },
-          _sum: { totalWage: true },
-        }),
-        prisma.clientPayment.aggregate({
-          where: { projectId: project.id },
-          _sum: { amountReceived: true },
-        }),
-      ]);
-
-      const approvedExpensesSum =
-        (approvedExpensesAgg._sum.amount || 0) +
-        (verifiedMaterialsAgg._sum.totalCost || 0) +
-        (disbursedLabourAgg._sum.totalWage || 0);
-
-      const clientPaymentsSum = clientPaymentsAgg._sum.amountReceived || 0;
-
-      const activeBudget = project.budgets[0]?.totalAllocatedBudget || 0.0;
-      const acceptedQuo =
-        project.quotations.find((q) => q.status === 'ACCEPTED') || project.quotations[0];
-      const quotationAmount = acceptedQuo?.grandTotal || 0.0;
-
-      // Calculate monthly project expenditure across all verified transactions (no double counting)
-      const [approvedExpensesList, verifiedMaterialsList, disbursedLabourList] = await Promise.all([
-        prisma.expense.findMany({
-          where: { projectId: project.id, status: 'APPROVED' },
-          select: { amount: true, expenseDate: true },
-        }),
-        prisma.materialRecord.findMany({
-          where: { projectId: project.id, verificationStatus: 'VERIFIED', expenseId: null },
-          select: { totalCost: true, deliveryDate: true, purchaseDate: true },
-        }),
-        prisma.labourRecord.findMany({
-          where: { projectId: project.id, paymentStatus: 'DISBURSED', expenseId: null },
-          select: { totalWage: true, workDate: true },
-        }),
-      ]);
-
+      // Monthly expenditure trend across all verified transactions (all scopes, no double counting)
       const monthlyMap = new Map<string, { monthKey: string; month: string; expenses: number; materials: number; labour: number; totalExpenditure: number }>();
-
       const addMonthly = (dateVal: Date | string | null, amount: number, type: 'expenses' | 'materials' | 'labour') => {
         if (!dateVal || isNaN(amount) || amount <= 0) return;
         const d = new Date(dateVal);
         if (isNaN(d.getTime())) return;
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const monthKey = `${y}-${m}`;
+        const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         const monthLabel = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-
         let entry = monthlyMap.get(monthKey);
         if (!entry) {
           entry = { monthKey, month: monthLabel, expenses: 0, materials: 0, labour: 0, totalExpenditure: 0 };
@@ -327,88 +301,62 @@ export class ProjectController {
         entry[type] = Number((entry[type] + amount).toFixed(2));
         entry.totalExpenditure = Number((entry.totalExpenditure + amount).toFixed(2));
       };
-
-      approvedExpensesList.forEach((e) => addMonthly(e.expenseDate, e.amount, 'expenses'));
-      verifiedMaterialsList.forEach((m) => addMonthly(m.deliveryDate || m.purchaseDate, m.totalCost, 'materials'));
-      disbursedLabourList.forEach((l) => addMonthly(l.workDate, l.totalWage, 'labour'));
+      project.expenses.filter((e: any) => e.status === 'APPROVED').forEach((e: any) => addMonthly(e.expenseDate, e.amount, 'expenses'));
+      project.materialRecords
+        .filter((m: any) => m.verificationStatus === 'VERIFIED' && !m.expenseId)
+        .forEach((m: any) => addMonthly(m.deliveryDate || m.purchaseDate, m.totalCost, 'materials'));
+      project.labourRecords
+        .filter((l: any) => l.paymentStatus === 'DISBURSED' && !l.expenseId)
+        .forEach((l: any) => addMonthly(l.workDate, l.totalWage, 'labour'));
 
       let monthlyExpenditure = Array.from(monthlyMap.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
       if (monthlyExpenditure.length === 0) {
         const now = new Date();
-        const curLabel = now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-        const curKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        monthlyExpenditure = [{ monthKey: curKey, month: curLabel, expenses: 0, materials: 0, labour: 0, totalExpenditure: 0 }];
+        monthlyExpenditure = [{
+          monthKey: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+          month: now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+          expenses: 0, materials: 0, labour: 0, totalExpenditure: 0,
+        }];
       }
 
-      // Format work packages with their individual financial burn
-      const formattedWorkPackages = project.workPackages.map((wp) => {
-        const wpSpent = wp.expenses.reduce((acc, curr) => acc + curr.amount, 0);
-        return {
-          id: wp.id,
-          packageCode: wp.packageCode,
-          packageName: wp.packageName,
-          description: wp.description,
-          status: wp.status,
-          allocatedBudget: wp.allocatedBudget,
-          spentBudget: wpSpent,
-          remainingBudget: Math.max(wp.allocatedBudget - wpSpent, 0),
-          budgetBurnPercent:
-            wp.allocatedBudget > 0 ? Math.round((wpSpent / wp.allocatedBudget) * 100) : 0,
-          startDate: wp.startDate,
-          endDate: wp.endDate,
-          // Quotation amount hidden from site engineer via sanitizer
-          quotationAmount: wp.quotationAmount,
-        };
-      });
+      const mainQuote = selectMainContractQuotation(project.quotations as any[]);
 
       const responseData = {
-        ...project,
-        allocatedBudget: activeBudget,
-        approvedAllocatedBudget: activeBudget,
-        finalAcceptedQuotation: quotationAmount,
-        finalAcceptedQuotationAmount: quotationAmount,
-        quotationAmount: quotationAmount,
-        totalApprovedExpenses: approvedExpensesSum,
-        totalApprovedExpenditure: approvedExpensesSum,
-        actualExpenditure: approvedExpensesSum,
-        totalClientPaymentsReceived: clientPaymentsSum,
-        clientPaymentsReceived: clientPaymentsSum,
-        workPackages: formattedWorkPackages,
+        id: project.id,
+        projectCode: project.projectCode,
+        projectName: project.projectName,
+        description: project.description,
+        siteAddress: project.siteAddress,
+        city: project.city,
+        projectType: project.projectType,
+        status: project.status,
+        plannedStartDate: project.plannedStartDate,
+        plannedEndDate: project.plannedEndDate,
+        actualEndDate: project.actualEndDate,
+        createdAt: project.createdAt,
+        updatedAt: project.updatedAt,
+        client: project.client,
+        assignments: project.assignments,
+        assignedEngineers: project.assignments.map((a: any) => a.user),
+        budgets: project.budgets,
+        quotations: project.quotations.map((q: any) => ({ ...q, isMainContract: isMainContractQuotation(q) })),
+        mainQuotationId: mainQuote?.id || null,
+        clientPayments: project.clientPayments,
+        workPackages: f.packages,
         monthlyExpenditure,
+        ...fields,
         financialSummary: {
-          allocatedBudget: activeBudget,
-          approvedAllocatedBudget: activeBudget,
-          totalApprovedExpenses: approvedExpensesSum,
-          totalApprovedExpenditure: approvedExpensesSum,
-          actualExpenditure: approvedExpensesSum,
-          remainingBudget: Math.max(activeBudget - approvedExpensesSum, 0),
-          budgetBurnPercent:
-            activeBudget > 0 ? Math.round((approvedExpensesSum / activeBudget) * 100) : 0,
-          // Sensitive fields:
-          finalAcceptedQuotation: quotationAmount,
-          finalAcceptedQuotationAmount: quotationAmount,
-          quotationAmount: quotationAmount,
-          totalClientPaymentsReceived: clientPaymentsSum,
-          clientPaymentsReceived: clientPaymentsSum,
-          outstandingClientReceivable: Math.max(quotationAmount - clientPaymentsSum, 0),
-          estimatedProfit: quotationAmount - activeBudget,
-          projectedMarginPercent: quotationAmount > 0 ? Number((((quotationAmount - activeBudget) / quotationAmount) * 100).toFixed(1)) : 0,
-          realizedProfit: clientPaymentsSum - approvedExpensesSum,
-          fundingGap: Math.max(0, approvedExpensesSum - clientPaymentsSum),
-          hasFundingGap: approvedExpensesSum > clientPaymentsSum,
-          isOverBudget: approvedExpensesSum > activeBudget,
-          budgetOverrunAmount: Math.max(0, approvedExpensesSum - activeBudget),
+          ...fields,
+          original: f.original,
+          packages: f.packages,
+          consolidated: f.consolidated,
           monthlyExpenditure,
         },
       };
 
-      const sanitized = sanitizeProjectFinancials(responseData, user.role);
-
-      res.status(200).json({
-        success: true,
-        data: sanitized,
-      });
+      res.status(200).json({ success: true, data: responseData });
     } catch (error) {
+      console.error('[ProjectController.getProjectById]', error);
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
@@ -664,7 +612,7 @@ export class ProjectController {
 
       const project = await prisma.project.findUnique({
         where: { id: projectId },
-        include: { quotations: { where: { status: 'ACCEPTED' }, take: 1 } },
+        include: { quotations: { where: { status: 'ACCEPTED' } } },
       });
 
       if (!project) {
@@ -672,10 +620,14 @@ export class ProjectController {
         return;
       }
 
+      // Only the main contract quotation is modified here — Extra Package / additional-work
+      // quotations are never touched by this action.
+      const mainQuotation = selectMainContractQuotation(project.quotations);
+
       let updatedQuotation;
-      if (project.quotations.length > 0) {
+      if (mainQuotation) {
         updatedQuotation = await prisma.quotation.update({
-          where: { id: project.quotations[0].id },
+          where: { id: mainQuotation.id },
           data: {
             grandTotal: amount,
             totalQuotationAmount: amount,
@@ -819,10 +771,38 @@ export class ProjectController {
     }
   }
 
+
+  // ===========================================================================
+  // EXTRA PACKAGES (WorkPackage) — mini-projects inside an existing project
+  // ===========================================================================
+
+  /** List a project's Extra Packages with independent financials (Admin). */
+  static async listWorkPackages(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId } = req.params;
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        include: financeRecordSelects,
+      });
+      if (!project) {
+        res.status(404).json({ success: false, error: 'Project not found.' });
+        return;
+      }
+      const f = computeProjectFinancials(financeInputFromProject(project));
+      res.status(200).json({
+        success: true,
+        data: { packages: f.packages, original: f.original, consolidated: f.consolidated },
+      });
+    } catch (error) {
+      console.error('[ProjectController.listWorkPackages]', error);
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to load Extra Packages.' });
+    }
+  }
+
   /**
-   * Create Work Package (Admin Only)
-   * Used when a project (even completed) requires separate scoped work (e.g. interiors)
-   * with its own budget, expenses, and status without overwriting original records.
+   * Create Extra Package (Admin Only)
+   * A scoped mini-project with its own quoted value, allocated budget and expenses.
+   * Never overwrites the original project's budget or quotation.
    */
   static async createWorkPackage(req: Request, res: Response): Promise<void> {
     try {
@@ -834,7 +814,7 @@ export class ProjectController {
         res.status(400).json({
           success: false,
           error: 'BadRequest',
-          message: 'Invalid work package payload.',
+          message: validation.error.errors[0]?.message || 'Invalid Extra Package payload.',
           details: validation.error.format(),
         });
         return;
@@ -847,18 +827,19 @@ export class ProjectController {
       }
 
       const data = validation.data;
+      const existingCount = await prisma.workPackage.count({ where: { projectId } });
 
       const workPackage = await prisma.workPackage.create({
         data: {
           projectId,
-          packageCode: data.packageCode || `WP-${Date.now().toString().slice(-4)}`,
+          packageCode: data.packageCode || `EP-${String(existingCount + 1).padStart(2, '0')}`,
           packageName: data.packageName,
-          description: data.description,
+          description: data.description || null,
           allocatedBudget: data.allocatedBudget,
           quotationAmount: data.quotationAmount || 0.0,
           status: data.status,
-          startDate: data.startDate ? new Date(data.startDate) : null,
-          endDate: data.endDate ? new Date(data.endDate) : null,
+          startDate: parseOptionalDate(data.startDate) ?? null,
+          endDate: parseOptionalDate(data.endDate) ?? null,
         },
       });
 
@@ -869,19 +850,260 @@ export class ProjectController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Created Work Package "${workPackage.packageName}" under project "${project.projectName}" with budget ₹${workPackage.allocatedBudget}. Original project history preserved.`,
+        details: `Created Extra Package "${workPackage.packageName}" under project "${project.projectName}" (Quoted ₹${workPackage.quotationAmount}, Budget ₹${workPackage.allocatedBudget}). Original project budget untouched.`,
+        newValues: workPackage,
       });
 
       res.status(201).json({
         success: true,
-        message: `Work Package "${workPackage.packageName}" created under project "${project.projectName}".`,
+        message: `Extra Package "${workPackage.packageName}" created under project "${project.projectName}".`,
         data: workPackage,
       });
     } catch (error) {
+      console.error('[ProjectController.createWorkPackage]', error);
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
-        message: 'Failed to create work package.',
+        message: 'Failed to create Extra Package.',
+      });
+    }
+  }
+
+  /** Update Extra Package details / budgets (Admin Only). Archived packages are read-only. */
+  static async updateWorkPackage(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { projectId, workPackageId } = req.params;
+      const validation = updateWorkPackageSchema.safeParse(req.body);
+      if (!validation.success) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: validation.error.errors[0]?.message || 'Invalid Extra Package payload.',
+          details: validation.error.format(),
+        });
+        return;
+      }
+
+      const existing = await prisma.workPackage.findFirst({ where: { id: workPackageId, projectId } });
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Extra Package not found.' });
+        return;
+      }
+      if (existing.isArchived) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Archived Extra Packages are read-only. Restore the package before editing it.',
+        });
+        return;
+      }
+
+      const d = validation.data;
+      const updated = await prisma.workPackage.update({
+        where: { id: workPackageId },
+        data: {
+          ...(d.packageCode !== undefined && { packageCode: d.packageCode || existing.packageCode }),
+          ...(d.packageName !== undefined && { packageName: d.packageName }),
+          ...(d.description !== undefined && { description: d.description || null }),
+          ...(d.allocatedBudget !== undefined && { allocatedBudget: d.allocatedBudget }),
+          ...(d.quotationAmount !== undefined && { quotationAmount: d.quotationAmount }),
+          ...(d.status !== undefined && { status: d.status }),
+          ...(parseOptionalDate(d.startDate) !== undefined && { startDate: parseOptionalDate(d.startDate) }),
+          ...(parseOptionalDate(d.endDate) !== undefined && { endDate: parseOptionalDate(d.endDate) }),
+        },
+      });
+
+      await AuditService.record({
+        action: 'WORK_PACKAGE_UPDATE',
+        entityType: 'WORK_PACKAGE',
+        entityId: workPackageId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Updated Extra Package "${updated.packageName}".`,
+        previousValues: {
+          packageName: existing.packageName,
+          quotationAmount: existing.quotationAmount,
+          allocatedBudget: existing.allocatedBudget,
+          status: existing.status,
+        },
+        newValues: {
+          packageName: updated.packageName,
+          quotationAmount: updated.quotationAmount,
+          allocatedBudget: updated.allocatedBudget,
+          status: updated.status,
+        },
+      });
+
+      res.status(200).json({ success: true, message: 'Extra Package updated.', data: updated });
+    } catch (error) {
+      console.error('[ProjectController.updateWorkPackage]', error);
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to update Extra Package.' });
+    }
+  }
+
+  /** Archive / restore an Extra Package (Admin Only). History and financials are preserved. */
+  static async setWorkPackageArchived(req: Request, res: Response, archived: boolean): Promise<void> {
+    try {
+      const user = req.user!;
+      const { projectId, workPackageId } = req.params;
+      const existing = await prisma.workPackage.findFirst({ where: { id: workPackageId, projectId } });
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Extra Package not found.' });
+        return;
+      }
+
+      const updated = await prisma.workPackage.update({
+        where: { id: workPackageId },
+        data: { isArchived: archived, archivedAt: archived ? new Date() : null },
+      });
+
+      await AuditService.record({
+        action: archived ? 'WORK_PACKAGE_ARCHIVE' : 'WORK_PACKAGE_RESTORE',
+        entityType: 'WORK_PACKAGE',
+        entityId: workPackageId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `${archived ? 'Archived' : 'Restored'} Extra Package "${existing.packageName}". Linked records and financial history preserved.`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: archived ? 'Extra Package archived. Its history remains in project totals.' : 'Extra Package restored.',
+        data: updated,
+      });
+    } catch (error) {
+      console.error('[ProjectController.setWorkPackageArchived]', error);
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to update Extra Package.' });
+    }
+  }
+
+  static async archiveWorkPackage(req: Request, res: Response): Promise<void> {
+    return ProjectController.setWorkPackageArchived(req, res, true);
+  }
+
+  static async restoreWorkPackage(req: Request, res: Response): Promise<void> {
+    return ProjectController.setWorkPackageArchived(req, res, false);
+  }
+
+  /**
+   * Delete an Extra Package (Admin Only).
+   * Safeguard: only empty packages (no expenses, labour, materials or quotations) can be deleted,
+   * so no financial history is ever orphaned. Packages with records must be archived instead.
+   */
+  static async deleteWorkPackage(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { projectId, workPackageId } = req.params;
+
+      const result = await prisma.$transaction(async (tx) => {
+        const wp = await tx.workPackage.findFirst({ where: { id: workPackageId, projectId } });
+        if (!wp) return { status: 404 as const };
+
+        const [expenses, labour, materials, quotations] = await Promise.all([
+          tx.expense.count({ where: { workPackageId } }),
+          tx.labourRecord.count({ where: { workPackageId } }),
+          tx.materialRecord.count({ where: { workPackageId } }),
+          tx.quotation.count({ where: { workPackageId } }),
+        ]);
+        const linked = expenses + labour + materials + quotations;
+        if (linked > 0) {
+          return { status: 409 as const, wp, counts: { expenses, labour, materials, quotations } };
+        }
+        await tx.workPackage.delete({ where: { id: workPackageId } });
+        return { status: 200 as const, wp };
+      });
+
+      if (result.status === 404) {
+        res.status(404).json({ success: false, error: 'Extra Package not found.' });
+        return;
+      }
+      if (result.status === 409) {
+        const c = result.counts!;
+        res.status(409).json({
+          success: false,
+          error: 'Conflict',
+          message: `"${result.wp!.packageName}" has linked records (${c.expenses} expenses, ${c.materials} materials, ${c.labour} labour, ${c.quotations} quotations). Archive it instead so financial history is preserved.`,
+        });
+        return;
+      }
+
+      await AuditService.record({
+        action: 'WORK_PACKAGE_DELETE',
+        entityType: 'WORK_PACKAGE',
+        entityId: workPackageId,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        details: `Deleted empty Extra Package "${result.wp!.packageName}".`,
+      });
+
+      res.status(200).json({ success: true, message: 'Extra Package deleted.' });
+    } catch (error) {
+      console.error('[ProjectController.deleteWorkPackage]', error);
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to delete Extra Package.' });
+    }
+  }
+
+  /**
+   * Financial report for a single Extra Package (Admin Only).
+   * Uses exactly the same calculation as the consolidated project totals.
+   */
+  static async getWorkPackageReport(req: Request, res: Response): Promise<void> {
+    try {
+      const { projectId, workPackageId } = req.params;
+
+      const project = await prisma.project.findUnique({
+        where: { id: projectId },
+        include: financeRecordSelects,
+      });
+      const pkg = project ? computeProjectFinancials(financeInputFromProject(project)).packages.find((p) => p.id === workPackageId) : undefined;
+      if (!project || !pkg) {
+        res.status(404).json({ success: false, error: 'Extra Package not found.' });
+        return;
+      }
+
+      const [expenses, labourCount, materialCount, quotations] = await Promise.all([
+        prisma.expense.findMany({
+          where: { workPackageId, status: 'APPROVED' },
+          include: { submittedBy: { select: { fullName: true } } },
+          orderBy: { expenseDate: 'desc' },
+        }),
+        prisma.labourRecord.count({ where: { workPackageId } }),
+        prisma.materialRecord.count({ where: { workPackageId } }),
+        prisma.quotation.findMany({
+          where: { workPackageId },
+          select: { id: true, quotationNumber: true, status: true, grandTotal: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+
+      res.status(200).json({
+        success: true,
+        data: {
+          workPackage: {
+            ...pkg,
+            // legacy field names
+            totalExpensesSpent: pkg.spend.total,
+            remainingBudget: Math.max(pkg.remainingBudget, 0),
+            budgetBurnPercent: pkg.allocatedBudget > 0 ? Math.round((pkg.spend.total / pkg.allocatedBudget) * 100) : 0,
+            estimatedMargin: pkg.expectedProfit,
+          },
+          expensesCount: expenses.length,
+          labourLogsCount: labourCount,
+          materialDeliveriesCount: materialCount,
+          expenses,
+          quotations,
+        },
+      });
+    } catch (error) {
+      console.error('[ProjectController.getWorkPackageReport]', error);
+      res.status(500).json({
+        success: false,
+        error: 'InternalServerError',
+        message: 'Failed to generate Extra Package report.',
       });
     }
   }
@@ -951,68 +1173,4 @@ export class ProjectController {
     }
   }
 
-  /**
-   * Get Financial Report for a specific Work Package
-   */
-  static async getWorkPackageReport(req: Request, res: Response): Promise<void> {
-    try {
-      const user = req.user!;
-      const { projectId, workPackageId } = req.params;
-
-      const wp = await prisma.workPackage.findFirst({
-        where: { id: workPackageId, projectId },
-        include: {
-          project: { select: { id: true, projectName: true, projectCode: true } },
-          expenses: {
-            where: { status: 'APPROVED' },
-            include: { submittedBy: { select: { fullName: true } } },
-          },
-          labourRecords: true,
-          materialRecords: true,
-        },
-      });
-
-      if (!wp) {
-        res.status(404).json({ success: false, error: 'Work Package not found.' });
-        return;
-      }
-
-      const totalSpent = wp.expenses.reduce((sum, e) => sum + e.amount, 0);
-      const remainingBudget = Math.max(wp.allocatedBudget - totalSpent, 0);
-      const budgetBurnPercent =
-        wp.allocatedBudget > 0 ? Math.round((totalSpent / wp.allocatedBudget) * 100) : 0;
-
-      const report = {
-        workPackage: {
-          id: wp.id,
-          packageCode: wp.packageCode,
-          packageName: wp.packageName,
-          status: wp.status,
-          allocatedBudget: wp.allocatedBudget,
-          totalExpensesSpent: totalSpent,
-          remainingBudget,
-          budgetBurnPercent,
-          ...(user.role === 'ADMIN' && {
-            quotationAmount: wp.quotationAmount,
-            estimatedMargin: Math.max(wp.quotationAmount - wp.allocatedBudget, 0),
-          }),
-        },
-        expensesCount: wp.expenses.length,
-        labourLogsCount: wp.labourRecords.length,
-        materialDeliveriesCount: wp.materialRecords.length,
-        expenses: wp.expenses,
-      };
-
-      res.status(200).json({
-        success: true,
-        data: report,
-      });
-    } catch (error) {
-      res.status(500).json({
-        success: false,
-        error: 'InternalServerError',
-        message: 'Failed to generate work package report.',
-      });
-    }
-  }
 }

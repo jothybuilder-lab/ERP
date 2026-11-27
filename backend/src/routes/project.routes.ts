@@ -54,19 +54,21 @@ router.post(
   ProjectController.assignEngineer
 );
 
-// Create Work Package under project (e.g. for interiors): Strictly Admin
-router.post(
-  '/:projectId/work-packages',
-  authenticate,
-  requireAdmin,
-  ProjectController.createWorkPackage
-);
+// ---------------------------------------------------------------------------
+// Extra Packages (WorkPackage) — all financial operations are strictly Admin
+// ---------------------------------------------------------------------------
+router.get('/:projectId/work-packages', authenticate, requireAdmin, ProjectController.listWorkPackages);
+router.post('/:projectId/work-packages', authenticate, requireAdmin, ProjectController.createWorkPackage);
+router.patch('/:projectId/work-packages/:workPackageId', authenticate, requireAdmin, ProjectController.updateWorkPackage);
+router.post('/:projectId/work-packages/:workPackageId/archive', authenticate, requireAdmin, ProjectController.archiveWorkPackage);
+router.post('/:projectId/work-packages/:workPackageId/restore', authenticate, requireAdmin, ProjectController.restoreWorkPackage);
+router.delete('/:projectId/work-packages/:workPackageId', authenticate, requireAdmin, ProjectController.deleteWorkPackage);
 
-// Get Financial Report for a Work Package
+// Financial report for an Extra Package contains quoted value / budget: Admin only
 router.get(
   '/:projectId/work-packages/:workPackageId/report',
   authenticate,
-  authorizeProjectAccess('projectId'),
+  requireAdmin,
   ProjectController.getWorkPackageReport
 );
 

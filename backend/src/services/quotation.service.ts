@@ -12,6 +12,9 @@ export interface QuotationItemInput {
   unitRate: number;
 }
 
+/** Thrown for invalid business input so controllers can answer 400 instead of 500. */
+export class QuotationValidationError extends Error {}
+
 export interface MilestoneStageInput {
   stageName: string;
   percentage: number;
@@ -19,6 +22,8 @@ export interface MilestoneStageInput {
 
 export interface CreateQuotationInput {
   projectId: string;
+  /** When set, the quotation belongs to this Extra Package (must belong to projectId). */
+  workPackageId?: string | null;
   quotationNumber?: string;
   isAdditionalWork?: boolean;
   validityDays?: number; // 15, 30, 45, 60 (defaults to 30)
@@ -112,6 +117,19 @@ export class QuotationService {
       throw new Error(`Project with ID ${input.projectId} does not exist.`);
     }
 
+    // Extra Package association must belong to the same project
+    let workPackageId: string | null = null;
+    if (input.workPackageId) {
+      const wp = await prisma.workPackage.findUnique({ where: { id: input.workPackageId } });
+      if (!wp || wp.projectId !== project.id) {
+        throw new QuotationValidationError('The selected Extra Package does not belong to this project.');
+      }
+      if (wp.isArchived) {
+        throw new QuotationValidationError(`Extra Package "${wp.packageName}" is archived. Restore it before adding quotations.`);
+      }
+      workPackageId = wp.id;
+    }
+
     // 1. Calculate items and subtotal
     let subtotal = 0;
     const processedItems = input.items.map((item, index) => {
@@ -151,6 +169,7 @@ export class QuotationService {
     const grandTotal = Number((taxableAmount + taxAmount).toFixed(2));
 
     const isAdditional = Boolean(
+      workPackageId ||
       input.isAdditionalWork ||
       (input.quotationNumber && input.quotationNumber.includes('-ADD-'))
     );
@@ -166,9 +185,15 @@ export class QuotationService {
       : `QUO-${project.projectCode}-V${newVersion}`;
 
     // Mark previous active/accepted quotations as SUPERSEDED only for main contract revisions, NOT for additional work
+    // Scoped strictly to main-contract quotations so Extra Package / additional-work quotations survive.
     if (latestQuotation && !isAdditional) {
       await prisma.quotation.updateMany({
-        where: { projectId: project.id, status: 'ACCEPTED' },
+        where: {
+          projectId: project.id,
+          status: 'ACCEPTED',
+          workPackageId: null,
+          NOT: { quotationNumber: { contains: '-ADD-' } },
+        },
         data: { status: 'SUPERSEDED' },
       });
     }
@@ -196,6 +221,7 @@ export class QuotationService {
     const createdQuotation = await prisma.quotation.create({
       data: {
         projectId: project.id,
+        workPackageId,
         quotationNumber,
         version: newVersion,
         totalQuotationAmount: subtotal,
@@ -244,9 +270,59 @@ export class QuotationService {
       include: {
         items: { orderBy: { displayOrder: 'asc' } },
         project: { include: { client: true } },
+        workPackage: { select: { id: true, packageCode: true, packageName: true, isArchived: true } },
       },
       orderBy: { version: 'desc' },
     });
+  }
+
+  /**
+   * Associate an existing quotation with an Extra Package of the same project (or detach it with
+   * `workPackageId = null`). Detaching a legacy "-ADD-" quotation keeps it as additional work, so
+   * it can never displace the main contract value.
+   */
+  static async linkQuotationToPackage(quotationId: string, workPackageId: string | null, adminId: string) {
+    const quotation = await prisma.quotation.findUnique({ where: { id: quotationId } });
+    if (!quotation) {
+      throw new QuotationValidationError('Quotation not found.');
+    }
+
+    if (workPackageId) {
+      const wp = await prisma.workPackage.findUnique({ where: { id: workPackageId } });
+      if (!wp || wp.projectId !== quotation.projectId) {
+        throw new QuotationValidationError('The selected Extra Package does not belong to this quotation\'s project.');
+      }
+      if (wp.isArchived) {
+        throw new QuotationValidationError(`Extra Package "${wp.packageName}" is archived.`);
+      }
+      const isMain = !quotation.workPackageId && !quotation.quotationNumber.includes('-ADD-');
+      if (isMain) {
+        throw new QuotationValidationError(
+          'This is the main contract quotation. Only additional-work quotations can be linked to an Extra Package.'
+        );
+      }
+    }
+
+    const updated = await prisma.quotation.update({
+      where: { id: quotationId },
+      data: { workPackageId },
+      include: { workPackage: { select: { id: true, packageCode: true, packageName: true } } },
+    });
+
+    await AuditService.record({
+      action: 'QUOTATION_PACKAGE_LINK',
+      entityType: 'QUOTATION',
+      entityId: quotationId,
+      userId: adminId,
+      userRole: 'ADMIN',
+      details: workPackageId
+        ? `Quotation ${quotation.quotationNumber} linked to Extra Package "${updated.workPackage?.packageName}".`
+        : `Quotation ${quotation.quotationNumber} detached from its Extra Package.`,
+      previousValues: { workPackageId: quotation.workPackageId },
+      newValues: { workPackageId },
+    });
+
+    return updated;
   }
 
   /**
@@ -279,7 +355,18 @@ export class QuotationService {
       throw new Error(`Quotation with ID ${quotationId} not found.`);
     }
 
-    const [accepted] = await prisma.$transaction([
+    const isMainContract = !quotation.workPackageId && !quotation.quotationNumber.includes('-ADD-');
+
+    // Supersede only quotations in the same scope: the main contract supersedes main-contract
+    // quotations; a package quotation supersedes earlier quotations of that same package.
+    // Legacy unlinked additional-work quotations are independent and never superseded here.
+    const supersedeScope = isMainContract
+      ? { workPackageId: null, NOT: { quotationNumber: { contains: '-ADD-' } } }
+      : quotation.workPackageId
+      ? { workPackageId: quotation.workPackageId }
+      : { id: '__none__' };
+
+    const ops: any[] = [
       // 1. Mark this quotation ACCEPTED
       prisma.quotation.update({
         where: { id: quotationId },
@@ -288,23 +375,29 @@ export class QuotationService {
           acceptedAt: new Date(),
         },
       }),
-      // 2. Mark any other ACCEPTED quotations for this project as SUPERSEDED
+      // 2. Supersede other ACCEPTED quotations in the same scope only
       prisma.quotation.updateMany({
         where: {
           projectId: quotation.projectId,
           id: { not: quotationId },
           status: 'ACCEPTED',
+          ...supersedeScope,
         },
         data: {
           status: 'SUPERSEDED',
         },
       }),
-      // 3. Link to active project budget
-      prisma.budget.updateMany({
-        where: { projectId: quotation.projectId },
-        data: { quotationId },
-      }),
-    ]);
+    ];
+    // 3. Only a main-contract quotation becomes the project budget's linked quotation
+    if (isMainContract) {
+      ops.push(
+        prisma.budget.updateMany({
+          where: { projectId: quotation.projectId },
+          data: { quotationId },
+        })
+      );
+    }
+    const [accepted] = await prisma.$transaction(ops);
 
     await AuditService.record({
       action: 'QUOTATION_ACCEPT',

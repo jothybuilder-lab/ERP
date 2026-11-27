@@ -1,7 +1,18 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { apiFetch, getApiUrl } from '../../utils/apiClient';
+import { apiFetch, getApiUrl, authHeaders } from '../../utils/apiClient';
+import { RejectReasonModal } from '../../components/common/RejectReasonModal';
+import { ExtraPackagesPanel } from '../../components/projects/ExtraPackagesPanel';
+import { CategoryBreakdownChart } from '../../components/dashboard/CategoryBreakdownChart';
+import {
+  expenseCategoryLabel,
+  labourStatusOf,
+  LABOUR_STATUS_STYLES,
+  LABOUR_STATUS_LABELS,
+  SERIES_COLORS,
+  compactInr,
+} from '../../utils/financeLabels';
 import {
   useProjectDetailQuery,
   useExpensesQuery,
@@ -43,7 +54,6 @@ import {
   ArrowLeft,
   Coins,
   ShieldCheck,
-  Edit,
   Trash2,
   Printer,
   Download,
@@ -66,7 +76,9 @@ import {
 } from 'recharts';
 
 export type WorkspaceTab =
+  | 'assignments'
   | 'financial'
+  | 'packages'
   | 'expenses'
   | 'materials'
   | 'labour'
@@ -74,41 +86,62 @@ export type WorkspaceTab =
   | 'quotations'
   | 'updates';
 
+const ADMIN_TABS: WorkspaceTab[] = ['financial', 'packages', 'expenses', 'materials', 'labour', 'payments', 'quotations', 'updates'];
+const ENGINEER_TABS: WorkspaceTab[] = ['assignments', 'expenses', 'materials', 'labour', 'updates'];
+
+/** Records belong to a scope: 'all' (consolidated), 'original' (no package) or a package id. */
+const inScope = (record: any, scope: string) =>
+  scope === 'all' ? true : scope === 'original' ? !record.workPackageId : record.workPackageId === scope;
+
 export const ProjectWorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
   const navigate = useNavigate();
   const { isAdmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>(isAdmin ? 'financial' : 'expenses');
+  // Tab + package scope live in the URL (?tab=&scope=) so deep links, refresh and the
+  // Site Engineer dashboard shortcuts all open the right section of the right project.
+  const allowedTabs = isAdmin ? ADMIN_TABS : ENGINEER_TABS;
+  const requestedTab = searchParams.get('tab') as WorkspaceTab | null;
+  const activeTab: WorkspaceTab =
+    requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : isAdmin ? 'financial' : 'assignments';
+  const scope = searchParams.get('scope') || 'all';
+
+  const updateParams = (patch: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams);
+    Object.entries(patch).forEach(([k, v]) => (v === null || v === '' ? next.delete(k) : next.set(k, v)));
+    setSearchParams(next, { replace: true });
+  };
+  const setActiveTab = (tab: WorkspaceTab) => updateParams({ tab });
+  const setScope = (s: string) => updateParams({ scope: s === 'all' ? null : s });
+
   // TanStack Query: Load-Once & Smart Cache
   const { data: project, isLoading: isProjectLoading, error: projectError } = useProjectDetailQuery(projectId || '');
   const loading = isProjectLoading && !project;
   const error = projectError ? (projectError as any).message || 'Failed to load project details.' : null;
-
-  // If non-admin accesses an admin-only tab, redirect to field expenses
-  useEffect(() => {
-    if (!isAdmin && ['financial', 'payments', 'quotations'].includes(activeTab)) {
-      setActiveTab('expenses');
-    }
-  }, [isAdmin, activeTab]);
 
   // Tab Data Queries (Instant Display from Cache, Silent Background Updates)
   const { data: rawExpenses = [] } = useExpensesQuery(
     projectId ? { projectId } : undefined,
     { enabled: Boolean(projectId) }
   );
-  const expenses = Array.isArray(rawExpenses) ? rawExpenses : rawExpenses?.expenses || [];
+  const allExpenses = Array.isArray(rawExpenses) ? rawExpenses : rawExpenses?.expenses || [];
 
   const { data: rawMaterials = [] } = useMaterialsQuery(
     projectId ? { projectId } : undefined,
     { enabled: Boolean(projectId) }
   );
-  const materials = Array.isArray(rawMaterials) ? rawMaterials : [];
+  const allMaterials = Array.isArray(rawMaterials) ? rawMaterials : [];
 
-  const { data: labourRecords = [] } = useLabourQuery(
+  const { data: allLabourRecords = [] } = useLabourQuery(
     projectId,
     Boolean(projectId)
   );
+
+  // Records shown in the Expenses / Materials / Labour tabs follow the selected package scope
+  const expenses = useMemo(() => allExpenses.filter((r: any) => inScope(r, scope)), [allExpenses, scope]);
+  const materials = useMemo(() => allMaterials.filter((r: any) => inScope(r, scope)), [allMaterials, scope]);
+  const labourRecords = useMemo(() => allLabourRecords.filter((r: any) => inScope(r, scope)), [allLabourRecords, scope]);
 
   const { data: payments = [] } = usePaymentsQuery(
     projectId,
@@ -143,6 +176,8 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [isAddExpenseOpen, setIsAddExpenseOpen] = useState(false);
   const [expFrequency, setExpFrequency] = useState<'DAILY' | 'WEEKLY'>('DAILY');
   const [expCategory, setExpCategory] = useState('MATERIAL');
+  const [expCustomCategory, setExpCustomCategory] = useState('');
+  const [expCustomError, setExpCustomError] = useState<string | null>(null);
   const [expAmount, setExpAmount] = useState('');
   const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
   const [expVendor, setExpVendor] = useState('');
@@ -150,11 +185,18 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [expInvoice, setExpInvoice] = useState('');
   const [expPayMode, setExpPayMode] = useState('CASH');
 
-  // Edit Expense modal (Admin)
-  const [editingExpense, setEditingExpense] = useState<any | null>(null);
-  const [editExpAmount, setEditExpAmount] = useState('');
-  const [editExpDesc, setEditExpDesc] = useState('');
-  const [editExpReason, setEditExpReason] = useState('');
+  // Extra Package that newly recorded expenses / materials / labour are tagged to ('' = original project)
+  const [recordPackageId, setRecordPackageId] = useState('');
+
+  // Mandatory rejection reason dialog (expenses, materials, labour)
+  const [rejectTarget, setRejectTarget] = useState<{
+    type: 'expense' | 'material' | 'labour';
+    id: string;
+    label: string;
+  } | null>(null);
+
+  // Project status (single source of truth: the project record)
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
   // Material modal
   const [isAddMaterialOpen, setIsAddMaterialOpen] = useState(false);
@@ -221,6 +263,7 @@ export const ProjectWorkspacePage: React.FC = () => {
     { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
   ]);
   const [quoteGstApplicable, setQuoteGstApplicable] = useState(true);
+  const [quotePackageId, setQuotePackageId] = useState('');
   const [quoteGstRate, setQuoteGstRate] = useState(18);
   const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
 
@@ -232,7 +275,16 @@ export const ProjectWorkspacePage: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
+  // New records default to the package currently being viewed (or the original project)
+  useEffect(() => {
+    setRecordPackageId(scope !== 'all' && scope !== 'original' ? scope : '');
+  }, [scope]);
 
+  // Only active (non-archived) packages can receive new records
+  const activePackages: any[] = useMemo(
+    () => (project?.workPackages || []).filter((wp: any) => !wp.isArchived),
+    [project]
+  );
 
   if (loading && !project) {
     return (
@@ -256,43 +308,74 @@ export const ProjectWorkspacePage: React.FC = () => {
     );
   }
 
-  // Financial Calculations
-  const fin = project.financialSummary || project.financials || {};
-  const quotationAmount = Number(
-    fin.finalAcceptedQuotationAmount ??
-    fin.finalAcceptedQuotation ??
-    fin.quotationAmount ??
-    project.finalAcceptedQuotationAmount ??
-    project.finalAcceptedQuotation ??
-    project.quotationAmount ??
-    project.quotations?.[0]?.grandTotal ??
-    0
-  );
-  const allocatedBudget = Number(
-    fin.approvedAllocatedBudget ??
-    fin.allocatedBudget ??
-    project.approvedAllocatedBudget ??
-    project.allocatedBudget ??
-    project.budgets?.[0]?.totalAllocatedBudget ??
-    0
-  );
-  const approvedExpenditure = Number(
-    fin.totalApprovedExpenses ??
-    fin.totalApprovedExpenditure ??
-    project.totalApprovedExpenses ??
-    project.totalApprovedExpenditure ??
-    0
-  );
+  // Financial figures come straight from the backend's single finance engine (Admin only —
+  // the Site Engineer payload contains no financial fields at all).
+  // Consolidated = original contract + all Extra Packages, each record counted once.
+  const quotationAmount = Number(project.totalQuotedValue ?? project.finalAcceptedQuotationAmount ?? 0);
+  const allocatedBudget = Number(project.allocatedBudget ?? 0);
+  const approvedExpenditure = Number(project.actualExpenditure ?? 0);
   const remainingBudget = Math.max(0, allocatedBudget - approvedExpenditure);
   const currentEstimatedProfit = quotationAmount - approvedExpenditure;
+  const expectedProfit = Number(project.expectedProfit ?? quotationAmount - allocatedBudget);
   const budgetUtilization = allocatedBudget > 0 ? Number(((approvedExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;
-  const profitMargin = quotationAmount > 0 ? Number(((currentEstimatedProfit / quotationAmount) * 100).toFixed(1)) : 0;
-  const clientPayments = Number(fin.totalClientPaymentsReceived || project.totalClientPaymentsReceived || 0);
+  // Client Funding = actual recorded client payments (never the quotation amount)
+  const clientPayments = Number(project.clientPaymentsReceived ?? 0);
   const outstandingClientReceivable = Math.max(0, quotationAmount - clientPayments);
   const fundingGap = Math.max(0, approvedExpenditure - clientPayments);
-  const isOverBudget = approvedExpenditure > allocatedBudget;
+  const isOverBudget = isAdmin && approvedExpenditure > allocatedBudget;
   const isBudgetWarning = budgetUtilization >= 85 && !isOverBudget;
   const hasFundingGap = approvedExpenditure > clientPayments;
+
+  const allPackages: any[] = project.workPackages || [];
+  const scopedPackage = scope !== 'all' && scope !== 'original' ? allPackages.find((p: any) => p.id === scope) : null;
+  const scopeLabel =
+    scope === 'original'
+      ? 'Original Project only'
+      : scopedPackage
+      ? `Extra Package: ${scopedPackage.packageName}`
+      : allPackages.length > 0
+      ? `Consolidated: original project + ${allPackages.length} Extra Package${allPackages.length === 1 ? '' : 's'}`
+      : 'Whole project';
+
+  // Figures for the currently selected scope (consolidated / original / single package)
+  const scopedFin = scopedPackage
+    ? {
+        quoted: scopedPackage.quotedValue,
+        allocated: scopedPackage.allocatedBudget,
+        actual: scopedPackage.spend.total,
+        breakdown: scopedPackage.spend,
+      }
+    : scope === 'original'
+    ? {
+        quoted: Number(project.originalQuotedValue || 0),
+        allocated: Number(project.originalAllocatedBudget || 0),
+        actual: Number(project.originalSpend?.total || 0),
+        breakdown: project.originalSpend,
+      }
+    : { quoted: quotationAmount, allocated: allocatedBudget, actual: approvedExpenditure, breakdown: project.categoryBreakdown };
+
+  const packageNameOf = (wpId?: string | null) =>
+    wpId ? allPackages.find((p: any) => p.id === wpId)?.packageName || 'Extra Package' : null;
+
+  // Project status — one source of truth (the project row); every page reads it from the API
+  const handleStatusChange = async (newStatus: string) => {
+    if (newStatus === project.status) return;
+    setIsUpdatingStatus(true);
+    try {
+      const res = await apiFetch<any>(`/api/projects/${projectId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      if (!res.success) {
+        alert(res.message || 'Failed to update project status.');
+        return;
+      }
+      showToast(`Project status changed to "${newStatus}".`);
+      await invalidateCache.afterProjectChange(projectId);
+    } finally {
+      setIsUpdatingStatus(false);
+    }
+  };
 
   // Handle Budget Increase
   const handleIncreaseBudget = async () => {
@@ -363,13 +446,20 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Submit Expense
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (expCategory === 'OTHER' && !expCustomCategory.trim()) {
+      setExpCustomError('Please enter the custom expense category (e.g. Equipment Rental).');
+      return;
+    }
+    setExpCustomError(null);
     try {
       const res = await apiFetch<any>('/api/expenses', {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          workPackageId: recordPackageId || null,
           submissionFrequency: expFrequency,
           category: expCategory,
+          customCategory: expCategory === 'OTHER' ? expCustomCategory.trim() : null,
           amount: parseFloat(expAmount),
           expenseDate: expDate,
           paidToVendor: expVendor.trim(),
@@ -382,6 +472,7 @@ export const ProjectWorkspacePage: React.FC = () => {
       if (res.success) {
         showToast('Expense submitted successfully.');
         setIsAddExpenseOpen(false);
+        setExpCustomCategory('');
         setExpAmount('');
         setExpVendor('');
         setExpDesc('');
@@ -418,6 +509,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          workPackageId: recordPackageId || null,
           materialCategory: matCategory,
           materialName: matName.trim(),
           supplierName: matSupplier.trim(),
@@ -458,6 +550,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          workPackageId: recordPackageId || null,
           tradeType: labTrade,
           calculationMethod: labMethod,
           workerCount: parseInt(labWorkers, 10),
@@ -552,9 +645,10 @@ export const ProjectWorkspacePage: React.FC = () => {
   // Authenticated PDF Download (Point 4.G)
   const handleDownloadQuotationPdf = async (quotationId: string, quoteNum?: string) => {
     try {
-      const token = localStorage.getItem('token') || sessionStorage.getItem('token');
-      const headers: HeadersInit = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(getApiUrl(`/api/quotations/${quotationId}/pdf`), { headers });
+      const res = await fetch(getApiUrl(`/api/quotations/${quotationId}/pdf`), {
+        headers: authHeaders(),
+        credentials: 'include',
+      });
       if (!res.ok) {
         throw new Error('Failed to generate or retrieve quotation PDF');
       }
@@ -597,6 +691,7 @@ export const ProjectWorkspacePage: React.FC = () => {
       const quoteNum = `QUO-${project.projectCode}-ADD-${Date.now().toString().slice(-4)}`;
       const payload = {
         projectId,
+        workPackageId: quotePackageId || null,
         quotationNumber: quoteNum,
         isAdditionalWork: true,
         isGstApplicable: quoteGstApplicable,
@@ -635,86 +730,66 @@ export const ProjectWorkspacePage: React.FC = () => {
     }
   };
 
-  // Approve / Reject Expense
-  const handleExpenseStatus = async (expenseId: string, status: 'APPROVED' | 'REJECTED') => {
-    let reason = '';
-    if (status === 'REJECTED') {
-      const input = prompt('Please enter rejection remark for Site Engineer:');
-      if (input === null) return;
-      reason = input.trim();
-    }
-
-    try {
-      const endpoint = status === 'APPROVED' ? `/api/expenses/${expenseId}/approve` : `/api/expenses/${expenseId}/reject`;
-      const res = await apiFetch<any>(endpoint, {
-        method: 'POST',
-        body: status === 'REJECTED' ? JSON.stringify({ rejectionReason: reason }) : undefined,
-      });
-      if (res.success) {
-        showToast(`Expense ${status.toLowerCase()} successfully.`);
-        await invalidateCache.afterExpenseChange(projectId);
-      } else {
-        alert(res.message || `Failed to ${status.toLowerCase()} expense.`);
-      }
-    } catch (err: any) {
-      alert(err.message || 'Action failed.');
-    }
+  // Approve expense (no reason needed). Rejection goes through the mandatory-reason dialog.
+  const handleApproveExpense = async (expenseId: string) => {
+    const res = await apiFetch<any>(`/api/expenses/${expenseId}/approve`, { method: 'POST' });
+    if (!res.success) return alert(res.message || 'Failed to approve expense.');
+    showToast('Expense approved successfully.');
+    await invalidateCache.afterExpenseChange(projectId);
   };
 
-  // Verify / Reject Material
-  const handleMaterialStatus = async (materialId: string, verificationStatus: 'VERIFIED' | 'REJECTED') => {
-    let reason = '';
-    if (verificationStatus === 'REJECTED') {
-      const input = prompt('Please enter rejection reason:');
-      if (input === null) return;
-      reason = input.trim();
-    }
-
-    try {
-      const endpoint = verificationStatus === 'VERIFIED' ? `/api/materials/${materialId}/verify` : `/api/materials/${materialId}/reject`;
-      const res = await apiFetch<any>(endpoint, {
-        method: 'POST',
-        body: verificationStatus === 'REJECTED' ? JSON.stringify({ reason, rejectionReason: reason }) : undefined,
-      });
-      if (res.success) {
-        showToast(`Material record ${verificationStatus.toLowerCase()} successfully.`);
-        await invalidateCache.afterMaterialChange(projectId);
-      } else {
-        alert(res.message || 'Failed to update material record.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Action failed.');
-    }
+  // Verify material delivery (no reason needed)
+  const handleVerifyMaterial = async (materialId: string) => {
+    const res = await apiFetch<any>(`/api/materials/${materialId}/verify`, { method: 'POST' });
+    if (!res.success) return alert(res.message || 'Failed to verify material record.');
+    showToast('Material record verified successfully.');
+    await invalidateCache.afterMaterialChange(projectId);
   };
 
-  // Approve / Reject Labour Record
-  const handleLabourStatus = async (labourId: string, status: 'DISBURSED' | 'REJECTED') => {
-    let reason = '';
-    if (status === 'REJECTED') {
-      const input = prompt('Please enter rejection remark for this labour record:');
-      if (input === null) return;
-      reason = input.trim();
-    }
+  // Labour: approval and wage disbursement are two separate, explicit Admin actions
+  const handleLabourAction = async (labourId: string, action: 'approve' | 'disburse') => {
+    if (action === 'disburse' && !confirm('Confirm that the wages for this labour record have been paid out?')) return;
+    const res = await apiFetch<any>(`/api/labour/${labourId}/${action}`, { method: 'POST' });
+    if (!res.success) return alert(res.message || `Failed to ${action} labour record.`);
+    showToast(
+      action === 'approve'
+        ? 'Labour record approved. Disburse wages when they are paid.'
+        : 'Labour wages marked as disbursed. Project expenditure updated.'
+    );
+    await invalidateCache.afterLabourChange(projectId);
+  };
 
-    try {
-      const endpoint = status === 'DISBURSED' ? `/api/labour/${labourId}/disburse` : `/api/labour/${labourId}/reject`;
-      const res = await apiFetch<any>(endpoint, {
-        method: 'POST',
-        body: status === 'REJECTED' ? JSON.stringify({ reason }) : undefined,
-      });
-      if (res.success) {
-        showToast(
-          status === 'DISBURSED'
-            ? 'Labour attendance approved & disbursed. Project financials updated.'
-            : 'Labour attendance rejected.'
-        );
-        await invalidateCache.afterLabourChange(projectId);
-      } else {
-        alert(res.message || 'Failed to update labour record status.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Action failed.');
-    }
+  // Associate an additional-work quotation with an Extra Package (or detach it)
+  const handleLinkQuotation = async (quotationId: string, workPackageId: string | null) => {
+    const res = await apiFetch<any>(`/api/quotations/${quotationId}/package`, {
+      method: 'PATCH',
+      body: JSON.stringify({ workPackageId }),
+    });
+    if (!res.success) return alert(res.message || 'Failed to link quotation.');
+    showToast(res.message || 'Quotation updated.');
+    await invalidateCache.afterProjectChange(projectId);
+  };
+
+  // Shared rejection submit used by the RejectReasonModal (reason already trimmed & non-empty)
+  const submitRejection = async (reason: string) => {
+    if (!rejectTarget) return;
+    const endpoint =
+      rejectTarget.type === 'expense'
+        ? `/api/expenses/${rejectTarget.id}/reject`
+        : rejectTarget.type === 'material'
+        ? `/api/materials/${rejectTarget.id}/reject`
+        : `/api/labour/${rejectTarget.id}/reject`;
+    const res = await apiFetch<any>(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ rejectionReason: reason, reason }),
+    });
+    if (!res.success) throw new Error(res.message || 'Failed to reject the submission.');
+    const type = rejectTarget.type;
+    setRejectTarget(null);
+    showToast('Submission rejected. The Site Engineer can now see the reason.');
+    if (type === 'expense') await invalidateCache.afterExpenseChange(projectId);
+    else if (type === 'material') await invalidateCache.afterMaterialChange(projectId);
+    else await invalidateCache.afterLabourChange(projectId);
   };
 
   // Delete Record Handlers (Point 8: Admin & Site Engineer Delete Rules)
@@ -827,17 +902,40 @@ export const ProjectWorkspacePage: React.FC = () => {
             <span className="px-2.5 py-1 bg-slate-100 text-slate-800 text-xs font-bold font-mono rounded-md border border-slate-200">
               {project.projectCode}
             </span>
-            <span
-              className={`px-3 py-1 text-xs font-bold rounded-full ${
-                project.status === 'Completed'
-                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                  : project.status === 'Ongoing'
-                  ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
-                  : 'bg-amber-100 text-amber-800 border border-amber-300'
-              }`}
-            >
-              {project.status}
-            </span>
+            {isAdmin ? (
+              <label className="inline-flex items-center gap-1.5">
+                <span className="sr-only">Project status</span>
+                <select
+                  value={project.status}
+                  disabled={isUpdatingStatus}
+                  onChange={(e) => handleStatusChange(e.target.value)}
+                  className={`px-3 py-1 text-xs font-bold rounded-full cursor-pointer focus:outline-none focus:ring-2 focus:ring-indigo-300 disabled:opacity-60 ${
+                    project.status === 'Completed'
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                      : project.status === 'Ongoing'
+                      ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300'
+                  }`}
+                  title="Change project status"
+                >
+                  <option value="Not Started">Not Started</option>
+                  <option value="Ongoing">Ongoing</option>
+                  <option value="Completed">Completed</option>
+                </select>
+              </label>
+            ) : (
+              <span
+                className={`px-3 py-1 text-xs font-bold rounded-full ${
+                  project.status === 'Completed'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : project.status === 'Ongoing'
+                    ? 'bg-indigo-100 text-indigo-800 border border-indigo-300'
+                    : 'bg-amber-100 text-amber-800 border border-amber-300'
+                }`}
+              >
+                {project.status}
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-y-1 gap-x-5 mt-2 text-xs text-slate-500 font-medium">
             <span className="flex items-center gap-1.5">
@@ -863,7 +961,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => {
-                setNewQuotationVal(quotationAmount ? String(quotationAmount) : '');
+                setNewQuotationVal(project.originalQuotedValue ? String(project.originalQuotedValue) : '');
                 setIsEditQuotationOpen(true);
               }}
               className="border-blue-200 hover:bg-blue-50 text-[#184E9C] font-bold"
@@ -874,7 +972,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="outline"
               size="sm"
               onClick={() => {
-                setNewBudgetVal(allocatedBudget ? String(allocatedBudget) : '');
+                setNewBudgetVal(project.originalAllocatedBudget ? String(project.originalAllocatedBudget) : '');
                 setIsIncreaseBudgetOpen(true);
               }}
               className="border-indigo-200 hover:bg-indigo-50 text-indigo-900 font-bold"
@@ -940,7 +1038,9 @@ export const ProjectWorkspacePage: React.FC = () => {
       {/* Tab Navigation */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-1.5 flex flex-wrap gap-1.5">
         {[
+          { key: 'assignments', label: 'Assignments', icon: ShieldCheck },
           { key: 'financial', label: 'Financial Overview', icon: TrendingUp },
+          { key: 'packages', label: `Extra Packages${allPackages.length ? ` (${allPackages.filter((p: any) => !p.isArchived).length})` : ''}`, icon: Layers },
           { key: 'expenses', label: 'Expenses', icon: Receipt },
           { key: 'materials', label: 'Materials Delivered', icon: Package },
           { key: 'labour', label: 'Labour & Attendance', icon: Users },
@@ -948,12 +1048,7 @@ export const ProjectWorkspacePage: React.FC = () => {
           { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet },
           { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
         ]
-          .filter((tab) => {
-            if (!isAdmin) {
-              return !['financial', 'payments', 'quotations'].includes(tab.key);
-            }
-            return true;
-          })
+          .filter((tab) => allowedTabs.includes(tab.key as WorkspaceTab))
           .map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -974,6 +1069,101 @@ export const ProjectWorkspacePage: React.FC = () => {
         })}
       </div>
 
+      {/* Scope switcher: Whole project ▸ Original project ▸ individual Extra Packages */}
+      {allPackages.length > 0 && ['financial', 'expenses', 'materials', 'labour'].includes(activeTab) && (
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+          <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 flex-shrink-0">
+            <Layers className="w-3.5 h-3.5" /> Viewing:
+          </span>
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Project scope">
+            {[
+              { id: 'all', label: 'Whole Project' },
+              { id: 'original', label: 'Original Project' },
+              ...allPackages
+                .filter((p: any) => !p.isArchived || p.id === scope)
+                .map((p: any) => ({ id: p.id, label: p.packageName })),
+            ].map((s) => (
+              <button
+                key={s.id}
+                role="tab"
+                aria-selected={scope === s.id}
+                onClick={() => setScope(s.id)}
+                className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors max-w-[220px] truncate ${
+                  scope === s.id
+                    ? 'bg-indigo-900 text-white border-indigo-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                }`}
+                title={s.label}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ASSIGNMENTS (Site Engineer landing tab — operational details only, no financials) */}
+      {!isAdmin && activeTab === 'assignments' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="p-5 lg:col-span-2">
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Site Details</h3>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div><dt className="text-slate-500 font-semibold">Project</dt><dd className="font-bold text-slate-900 break-words">{project.projectName} ({project.projectCode})</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Status</dt><dd className="font-bold text-slate-900">{project.status}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Site Address</dt><dd className="text-slate-800 break-words">{project.siteAddress}, {project.city}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Schedule</dt><dd className="text-slate-800">{new Date(project.plannedStartDate).toLocaleDateString('en-IN')} — {new Date(project.plannedEndDate).toLocaleDateString('en-IN')}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Client</dt><dd className="text-slate-800 break-words">{project.client?.name || '—'}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Client Contact</dt><dd className="text-slate-800">{project.client?.phone || '—'}</dd></div>
+            </dl>
+            {activePackages.length > 0 && (
+              <div className="mt-4 pt-4 border-t border-slate-100">
+                <h4 className="text-xs font-bold text-slate-700 mb-2">Extra Packages on this site</h4>
+                <ul className="space-y-1.5 text-xs">
+                  {activePackages.map((p: any) => (
+                    <li key={p.id} className="flex items-center justify-between gap-2 p-2 bg-slate-50 rounded-lg">
+                      <span className="font-semibold text-slate-800 break-words">{p.packageName}</span>
+                      <span className="text-[10px] font-bold text-slate-500 flex-shrink-0">{p.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </Card>
+          <Card className="p-5">
+            <h3 className="text-sm font-bold text-slate-900 mb-3">Assigned Site Engineers</h3>
+            {(project.assignedEngineers || []).length === 0 ? (
+              <p className="text-xs text-slate-500">No engineers formally assigned yet.</p>
+            ) : (
+              <ul className="space-y-2 text-xs">
+                {project.assignedEngineers.map((u: any) => (
+                  <li key={u.id} className="p-2 bg-slate-50 rounded-lg">
+                    <p className="font-bold text-slate-900">{u.fullName}</p>
+                    <p className="text-slate-500 break-all">{u.phone || u.email}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="grid grid-cols-1 gap-2 mt-4">
+              {(['expenses', 'materials', 'labour'] as WorkspaceTab[]).map((t) => (
+                <Button key={t} variant="outline" size="sm" onClick={() => setActiveTab(t)} className="justify-start">
+                  {t === 'expenses' ? 'Record / view Expenses' : t === 'materials' ? 'Record / view Materials' : 'Record / view Labour'}
+                </Button>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* EXTRA PACKAGES (Strictly Admin) */}
+      {isAdmin && activeTab === 'packages' && projectId && (
+        <ExtraPackagesPanel
+          projectId={projectId}
+          project={project}
+          onToast={showToast}
+          onViewRecords={(pkgId, tab) => updateParams({ tab, scope: pkgId })}
+        />
+      )}
+
       {/* 
         ========================================================================
         TAB 1: FINANCIAL OVERVIEW (Strictly Admin)
@@ -981,221 +1171,206 @@ export const ProjectWorkspacePage: React.FC = () => {
       */}
       {isAdmin && activeTab === 'financial' && (
         <div className="space-y-6">
-          {/* Key Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="border-indigo-100 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Final Accepted Quotation
-                </span>
-                <span className="text-xl font-black text-indigo-950 font-mono">
-                  {formatIndianCurrency(quotationAmount)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Contractual client billing value
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className="border-slate-200 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Allocated Internal Budget
-                </span>
-                <span className="text-xl font-black text-slate-900 font-mono">
-                  {formatIndianCurrency(allocatedBudget)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Approved internal spending ceiling
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className="border-slate-200 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Total Approved Expenditure
-                </span>
-                <span className="text-xl font-black text-slate-900 font-mono">
-                  {formatIndianCurrency(approvedExpenditure)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Verified expenses, materials & labour
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className={`shadow-xs ${isOverBudget ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-100'}`}>
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Remaining Allocated Budget
-                </span>
-                <span
-                  className={`text-xl font-black font-mono ${
-                    isOverBudget ? 'text-rose-600' : 'text-emerald-700'
-                  }`}
-                >
-                  {formatIndianCurrency(remainingBudget)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  {isOverBudget ? 'BUDGET EXCEEDED' : `${100 - budgetUtilization}% budget unspent`}
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className="border-emerald-100 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Current Estimated Profit / Loss
-                </span>
-                <span
-                  className={`text-xl font-black font-mono ${
-                    currentEstimatedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'
-                  }`}
-                >
-                  {formatIndianCurrency(currentEstimatedProfit)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Quotation — Total Approved Spend
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className="border-slate-200 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Budget Utilization %
-                </span>
-                <span className="text-xl font-black text-slate-900 font-mono">
-                  {budgetUtilization}%
-                </span>
-                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mt-2">
-                  <div
-                    className={`h-full ${
-                      isOverBudget
-                        ? 'bg-rose-500'
-                        : isBudgetWarning
-                        ? 'bg-amber-500'
-                        : 'bg-indigo-600'
-                    }`}
-                    style={{ width: `${Math.min(100, budgetUtilization)}%` }}
-                  />
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card className="border-slate-200 shadow-xs">
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Client Collections Received
-                </span>
-                <span className="text-xl font-black text-slate-900 font-mono">
-                  {formatIndianCurrency(clientPayments)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Outstanding: {formatIndianCurrency(outstandingClientReceivable)}
-                </span>
-              </CardContent>
-            </Card>
-
-            <Card className={`shadow-xs ${hasFundingGap && fundingGap > 0 ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'}`}>
-              <CardContent className="p-5">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">
-                  Client Funding Gap
-                </span>
-                <span
-                  className={`text-xl font-black font-mono ${
-                    fundingGap > 0 ? 'text-amber-700' : 'text-emerald-700'
-                  }`}
-                >
-                  {formatIndianCurrency(fundingGap)}
-                </span>
-                <span className="text-[11px] text-slate-400 block mt-1">
-                  Spend — Client Collections
-                </span>
-              </CardContent>
-            </Card>
+          {/* Key Metric Cards — min-w-0 + break-words keep long ₹ values inside the cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+            {[
+              {
+                label: 'Total Quoted Value',
+                value: formatIndianCurrency(quotationAmount),
+                sub:
+                  allPackages.length > 0
+                    ? `Original ${formatIndianCurrency(project.originalQuotedValue || 0)} + Packages ${formatIndianCurrency(project.packagesQuotedValue || 0)}`
+                    : 'Accepted client contract value',
+                tone: 'text-indigo-950',
+                border: 'border-indigo-100',
+              },
+              {
+                label: 'Allocated Budget',
+                value: formatIndianCurrency(allocatedBudget),
+                sub:
+                  allPackages.length > 0
+                    ? `Original ${formatIndianCurrency(project.originalAllocatedBudget || 0)} + Packages ${formatIndianCurrency(project.packagesAllocatedBudget || 0)}`
+                    : 'Approved internal spending ceiling',
+                tone: 'text-slate-900',
+                border: 'border-slate-200',
+              },
+              {
+                label: 'Total Approved Expenditure',
+                value: formatIndianCurrency(approvedExpenditure),
+                sub: 'Verified expenses, materials & disbursed labour',
+                tone: 'text-slate-900',
+                border: 'border-slate-200',
+              },
+              {
+                label: 'Remaining Allocated Budget',
+                value: formatIndianCurrency(remainingBudget),
+                sub: isOverBudget
+                  ? `BUDGET EXCEEDED by ${formatIndianCurrency(approvedExpenditure - allocatedBudget)}`
+                  : `${Math.max(0, Number((100 - budgetUtilization).toFixed(1)))}% budget unspent`,
+                tone: isOverBudget ? 'text-rose-600' : 'text-emerald-700',
+                border: isOverBudget ? 'border-rose-300 bg-rose-50/40' : 'border-emerald-100',
+              },
+              {
+                label: 'Expected Profit',
+                value: formatIndianCurrency(expectedProfit),
+                sub: 'Quoted Value − Allocated Budget',
+                tone: expectedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600',
+                border: 'border-emerald-100',
+              },
+              {
+                label: 'Current Estimated Profit / Loss',
+                value: formatIndianCurrency(currentEstimatedProfit),
+                sub: 'Quoted Value − Total Approved Spend',
+                tone: currentEstimatedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600',
+                border: 'border-slate-200',
+              },
+              {
+                label: 'Client Funding Received',
+                value: formatIndianCurrency(clientPayments),
+                sub: `Recorded client payments · Outstanding ${formatIndianCurrency(outstandingClientReceivable)}`,
+                tone: 'text-emerald-700',
+                border: 'border-emerald-100',
+              },
+              {
+                label: 'Funding Gap (Spend − Received)',
+                value: formatIndianCurrency(fundingGap),
+                sub: fundingGap > 0 ? 'Spend exceeds client funding — company-funded' : 'Fully covered by client funding',
+                tone: fundingGap > 0 ? 'text-amber-700' : 'text-emerald-700',
+                border: hasFundingGap && fundingGap > 0 ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200',
+              },
+            ].map((kpi) => (
+              <Card key={kpi.label} className={`shadow-xs min-w-0 ${kpi.border}`}>
+                <CardContent className="p-4 sm:p-5 min-w-0">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1 break-words">
+                    {kpi.label}
+                  </span>
+                  <span className={`text-lg sm:text-xl font-black font-mono block leading-tight break-words [overflow-wrap:anywhere] ${kpi.tone}`}>
+                    {kpi.value}
+                  </span>
+                  <span className="text-[11px] text-slate-500 block mt-1 break-words">{kpi.sub}</span>
+                </CardContent>
+              </Card>
+            ))}
           </div>
+
+          {/* Budget utilisation bar */}
+          <Card className="p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+              <span className="font-bold text-slate-700">Budget Utilization</span>
+              <span className={`font-mono font-bold ${isOverBudget ? 'text-rose-600' : 'text-slate-900'}`}>{budgetUtilization}%</span>
+            </div>
+            <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden" role="progressbar" aria-valuenow={budgetUtilization} aria-valuemin={0} aria-valuemax={100} aria-label="Budget utilization">
+              <div
+                className={`h-full ${isOverBudget ? 'bg-rose-500' : isBudgetWarning ? 'bg-amber-500' : 'bg-indigo-600'}`}
+                style={{ width: `${Math.min(100, budgetUtilization)}%` }}
+              />
+            </div>
+          </Card>
 
           {/* Project Financial Comparison Visuals */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="p-5">
+            <Card className="p-5 min-w-0">
               <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
                 <CardTitle className="text-sm font-bold text-slate-900">
-                  Project Budget vs Actual Expenditure vs Client Collections
+                  Quoted Value · Allocated Budget · Client Collections · Actual Expenditure
                 </CardTitle>
+                <p className="text-[11px] text-slate-500 mt-0.5">{scopeLabel}</p>
               </CardHeader>
               <CardContent className="px-0 pb-0 pt-4">
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={[
-                        {
-                          name: project.projectCode,
-                          Quotation: quotationAmount,
-                          Budget: allocatedBudget,
-                          Expenditure: approvedExpenditure,
-                          Collected: clientPayments,
-                        },
-                      ]}
-                    >
-                      <XAxis dataKey="name" />
-                      <YAxis
-                        tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
-                        width={70}
-                      />
-                      <Tooltip
-                        formatter={(val: any) => formatIndianCurrency(Number(val))}
-                      />
-                      <Legend />
-                      <Bar dataKey="Quotation" fill="#312E81" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Budget" fill="#6366F1" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Expenditure" fill="#F43F5E" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="Collected" fill="#10B981" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
+                {(() => {
+                  // Order fixed by requirement: Quoted → Allocated → Collections → Actual.
+                  // Collections are recorded at project level, so they are shown for the whole project only.
+                  const showCollections = scope === 'all';
+                  const series = [
+                    { key: 'quoted', label: 'Quoted Value', value: scopedFin.quoted, color: SERIES_COLORS.quoted },
+                    { key: 'allocated', label: 'Allocated Budget', value: scopedFin.allocated, color: SERIES_COLORS.allocated },
+                    ...(showCollections
+                      ? [{ key: 'collections', label: 'Client Collections', value: clientPayments, color: SERIES_COLORS.collections }]
+                      : []),
+                    { key: 'actual', label: 'Actual Expenditure', value: scopedFin.actual, color: SERIES_COLORS.actual },
+                  ];
+                  return (
+                    <>
+                      <div className="h-64">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={series} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#475569' }} interval={0} tickLine={false} axisLine={{ stroke: '#E2E8F0' }} />
+                            <YAxis tickFormatter={(val) => compactInr(Number(val))} width={64} tick={{ fontSize: 11, fill: '#64748B' }} axisLine={false} tickLine={false} />
+                            <Tooltip
+                              cursor={{ fill: 'rgba(148,163,184,0.12)' }}
+                              formatter={(val: any) => [formatIndianCurrency(Number(val)), 'Amount']}
+                            />
+                            <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={56}>
+                              {series.map((s) => (
+                                <Cell key={s.key} fill={s.color} />
+                              ))}
+                            </Bar>
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                      {/* Legend in the same order as the bars, with values (identity never colour-only) */}
+                      <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-3 text-xs">
+                        {series.map((s) => (
+                          <li key={s.key} className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span className="w-2.5 h-2.5 rounded-sm flex-shrink-0" style={{ backgroundColor: s.color }} aria-hidden />
+                              <span className="text-slate-600 font-medium truncate">{s.label}</span>
+                            </span>
+                            <span className="font-mono font-bold text-slate-900 flex-shrink-0">{formatIndianCurrency(s.value)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  );
+                })()}
               </CardContent>
             </Card>
 
-            <Card className="p-5">
+            <Card className="p-5 min-w-0">
               <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
-                <CardTitle className="text-sm font-bold text-slate-900">
-                  Project Financial Health Breakdown
-                </CardTitle>
+                <CardTitle className="text-sm font-bold text-slate-900">Category-wise Expenditure</CardTitle>
               </CardHeader>
               <CardContent className="px-0 pb-0 pt-4">
-                <div className="space-y-4 text-xs">
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
-                    <span className="font-semibold text-slate-600">Contract Profit Margin Target:</span>
-                    <span className="font-bold text-slate-900 font-mono">{profitMargin}%</span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
-                    <span className="font-semibold text-slate-600">Client Outstanding Balance:</span>
-                    <span className="font-bold text-slate-900 font-mono">
-                      {formatIndianCurrency(outstandingClientReceivable)}
-                    </span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
-                    <span className="font-semibold text-slate-600">Current Budget Utilization:</span>
-                    <span className="font-bold text-slate-900 font-mono">{budgetUtilization}%</span>
-                  </div>
-                  <div className="p-3 bg-slate-50 rounded-xl flex justify-between items-center">
-                    <span className="font-semibold text-slate-600">Remaining Budget Buffer:</span>
-                    <span
-                      className={`font-bold font-mono ${
-                        isOverBudget ? 'text-rose-600' : 'text-emerald-700'
-                      }`}
-                    >
-                      {formatIndianCurrency(remainingBudget)}
-                    </span>
-                  </div>
-                </div>
+                <CategoryBreakdownChart breakdown={scopedFin.breakdown} scopeLabel={scopeLabel} />
               </CardContent>
             </Card>
           </div>
 
-          {/* Monthly Project Expenses Line Chart (Point 7) */}
+          <Card className="p-5">
+            <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
+              <CardTitle className="text-sm font-bold text-slate-900">Project Financial Health Breakdown</CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Whole project{allPackages.length > 0 ? ' (original + Extra Packages)' : ''}
+              </p>
+            </CardHeader>
+            <CardContent className="px-0 pb-0 pt-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 rounded-xl flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-semibold text-slate-600">Client Outstanding Balance:</span>
+                  <span className="font-bold text-slate-900 font-mono">{formatIndianCurrency(outstandingClientReceivable)}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-semibold text-slate-600">Current Budget Utilization:</span>
+                  <span className="font-bold text-slate-900 font-mono">{budgetUtilization}%</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-semibold text-slate-600">Remaining Budget Buffer:</span>
+                  <span className={`font-bold font-mono ${isOverBudget ? 'text-rose-600' : 'text-emerald-700'}`}>
+                    {formatIndianCurrency(remainingBudget)}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-xl flex flex-wrap justify-between items-center gap-2">
+                  <span className="font-semibold text-slate-600">Expected Profit (Quoted − Allocated):</span>
+                  <span className={`font-bold font-mono ${expectedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                    {formatIndianCurrency(expectedProfit)}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+{/* Monthly Project Expenses Line Chart (Point 7) */}
           <Card className="p-5">
             <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
@@ -1219,8 +1394,6 @@ export const ProjectWorkspacePage: React.FC = () => {
                     data={
                       project.monthlyExpenditure && project.monthlyExpenditure.length > 0
                         ? project.monthlyExpenditure
-                        : fin.monthlyExpenditure && fin.monthlyExpenditure.length > 0
-                        ? fin.monthlyExpenditure
                         : [{ month: 'Current', totalExpenditure: approvedExpenditure }]
                     }
                     margin={{ top: 15, right: 30, left: 15, bottom: 5 }}
@@ -1271,7 +1444,7 @@ export const ProjectWorkspacePage: React.FC = () => {
             <div>
               <h3 className="text-base font-bold text-slate-900">Project Expense Records</h3>
               <p className="text-xs text-slate-500">
-                Daily and weekly expenses submitted by site engineers and reviewed by admin
+                {allPackages.length > 0 ? `${scopeLabel} · ` : ''}Expenses submitted by site engineers and reviewed by admin
               </p>
             </div>
             <Button
@@ -1325,7 +1498,17 @@ export const ProjectWorkspacePage: React.FC = () => {
                         <td className="py-3 px-4 font-medium text-slate-700">
                           {new Date(exp.expenseDate).toLocaleDateString('en-IN')}
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-900">{exp.category}</td>
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-slate-900 block">{expenseCategoryLabel(exp)}</span>
+                          {exp.category === 'OTHER' && exp.customCategory && (
+                            <span className="text-[10px] text-slate-400 font-semibold">Other</span>
+                          )}
+                          {packageNameOf(exp.workPackageId) && (
+                            <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold border border-indigo-100">
+                              {packageNameOf(exp.workPackageId)}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-slate-700">{exp.paidToVendor}</td>
                         <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={exp.description}>
                           {exp.description}
@@ -1348,6 +1531,11 @@ export const ProjectWorkspacePage: React.FC = () => {
                           >
                             {exp.status}
                           </span>
+                          {exp.status === 'REJECTED' && exp.rejectionReason && (
+                            <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={exp.rejectionReason}>
+                              Reason: {exp.rejectionReason}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
@@ -1356,32 +1544,24 @@ export const ProjectWorkspacePage: React.FC = () => {
                                 {exp.status === 'PENDING' && (
                                   <>
                                     <button
-                                      onClick={() => handleExpenseStatus(exp.id, 'APPROVED')}
+                                      onClick={() => handleApproveExpense(exp.id)}
                                       className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors"
                                     >
                                       Approve
                                     </button>
                                     <button
-                                      onClick={() => handleExpenseStatus(exp.id, 'REJECTED')}
+                                      onClick={() =>
+                                        setRejectTarget({
+                                          type: 'expense',
+                                          id: exp.id,
+                                          label: `${expenseCategoryLabel(exp)} · ${formatIndianCurrency(exp.amount)} · ${exp.paidToVendor} · submitted by ${exp.submittedBy?.fullName || 'Site Engineer'}`,
+                                        })
+                                      }
                                       className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors"
                                     >
                                       Reject
                                     </button>
                                   </>
-                                )}
-                                {exp.status === 'APPROVED' && (
-                                  <button
-                                    onClick={() => {
-                                      setEditingExpense(exp);
-                                      setEditExpAmount(exp.amount.toString());
-                                      setEditExpDesc(exp.description);
-                                      setEditExpReason('');
-                                    }}
-                                    className="px-2 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[10px] font-bold inline-flex items-center gap-1"
-                                    title="Admin Edit Approved Entry"
-                                  >
-                                    <Edit className="w-3 h-3" /> Edit
-                                  </button>
                                 )}
                                 <button
                                   onClick={() => promptDeleteExpense(exp)}
@@ -1532,7 +1712,14 @@ export const ProjectWorkspacePage: React.FC = () => {
                               {mat.materialCategory}
                             </span>
                           </td>
-                          <td className="py-3 px-4 font-bold text-slate-900">{mat.materialName}</td>
+                          <td className="py-3 px-4">
+                            <span className="font-bold text-slate-900 block">{mat.materialName}</span>
+                            {packageNameOf(mat.workPackageId) && (
+                              <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold border border-indigo-100">
+                                {packageNameOf(mat.workPackageId)}
+                              </span>
+                            )}
+                          </td>
                           <td className="py-3 px-4 text-slate-600">{mat.supplierName}</td>
                           <td className="py-3 px-4 text-right font-mono font-bold text-slate-800">
                             {mat.quantity} {mat.unit}
@@ -1558,6 +1745,11 @@ export const ProjectWorkspacePage: React.FC = () => {
                             >
                               {mat.verificationStatus}
                             </span>
+                            {mat.verificationStatus === 'REJECTED' && mat.rejectionReason && (
+                              <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={mat.rejectionReason}>
+                                Reason: {mat.rejectionReason}
+                              </p>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-right">
                             <div className="flex items-center justify-end gap-1.5">
@@ -1566,13 +1758,19 @@ export const ProjectWorkspacePage: React.FC = () => {
                                   {mat.verificationStatus === 'PENDING' && (
                                     <>
                                       <button
-                                        onClick={() => handleMaterialStatus(mat.id, 'VERIFIED')}
+                                        onClick={() => handleVerifyMaterial(mat.id)}
                                         className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold"
                                       >
                                         Verify
                                       </button>
                                       <button
-                                        onClick={() => handleMaterialStatus(mat.id, 'REJECTED')}
+                                        onClick={() =>
+                                          setRejectTarget({
+                                            type: 'material',
+                                            id: mat.id,
+                                            label: `${mat.quantity} ${mat.unit} ${mat.materialName} · ${formatIndianCurrency(mat.totalCost)} · ${mat.supplierName}`,
+                                          })
+                                        }
                                         className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold"
                                       >
                                         Reject
@@ -1670,7 +1868,14 @@ export const ProjectWorkspacePage: React.FC = () => {
                         <td className="py-3 px-4 font-medium text-slate-700">
                           {new Date(lab.workDate).toLocaleDateString('en-IN')}
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-900">{lab.tradeType}</td>
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-slate-900 block">{lab.tradeType}</span>
+                          {packageNameOf(lab.workPackageId) && (
+                            <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 text-[10px] font-bold border border-indigo-100">
+                              {packageNameOf(lab.workPackageId)}
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3 px-4">
                           <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
                             {lab.calculationMethod || 'AUTOMATIC'}
@@ -1693,38 +1898,52 @@ export const ProjectWorkspacePage: React.FC = () => {
                         </td>
                         <td className="py-3 px-4 text-center">
                           <span
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border ${
-                              lab.paymentStatus === 'DISBURSED'
-                                ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                : lab.paymentStatus === 'REJECTED'
-                                ? 'bg-rose-100 text-rose-800 border-rose-200'
-                                : 'bg-amber-100 text-amber-800 border-amber-200'
-                            }`}
+                            className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-bold border ${LABOUR_STATUS_STYLES[labourStatusOf(lab)]}`}
                           >
-                            {lab.paymentStatus === 'DISBURSED' ? 'APPROVED' : lab.paymentStatus}
+                            {LABOUR_STATUS_LABELS[labourStatusOf(lab)]}
                           </span>
+                          {labourStatusOf(lab) === 'REJECTED' && lab.rejectionReason && (
+                            <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={lab.rejectionReason}>
+                              Reason: {lab.rejectionReason}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right">
                           <div className="flex items-center justify-end gap-1.5">
                             {isAdmin ? (
                               <>
-                                {lab.paymentStatus === 'PENDING' && (
-                                  <>
-                                    <button
-                                      onClick={() => handleLabourStatus(lab.id, 'DISBURSED')}
-                                      className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
-                                      title="Approve labour record and disburse to project financials"
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      onClick={() => handleLabourStatus(lab.id, 'REJECTED')}
-                                      className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
-                                      title="Reject labour attendance record"
-                                    >
-                                      Reject
-                                    </button>
-                                  </>
+                                {labourStatusOf(lab) === 'PENDING' && (
+                                  <button
+                                    onClick={() => handleLabourAction(lab.id, 'approve')}
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
+                                    title="Approve this labour record (wages are disbursed separately)"
+                                  >
+                                    Approve
+                                  </button>
+                                )}
+                                {labourStatusOf(lab) === 'APPROVED' && (
+                                  <button
+                                    onClick={() => handleLabourAction(lab.id, 'disburse')}
+                                    className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
+                                    title="Mark wages as paid out"
+                                  >
+                                    Disburse
+                                  </button>
+                                )}
+                                {(labourStatusOf(lab) === 'PENDING' || labourStatusOf(lab) === 'APPROVED') && (
+                                  <button
+                                    onClick={() =>
+                                      setRejectTarget({
+                                        type: 'labour',
+                                        id: lab.id,
+                                        label: `${lab.workerCount} × ${lab.tradeType} · ${formatIndianCurrency(lab.totalWage)} · ${new Date(lab.workDate).toLocaleDateString('en-IN')}`,
+                                      })
+                                    }
+                                    className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
+                                    title="Reject labour attendance record"
+                                  >
+                                    Reject
+                                  </button>
                                 )}
                                 <button
                                   onClick={() => promptDeleteLabour(lab)}
@@ -1736,17 +1955,17 @@ export const ProjectWorkspacePage: React.FC = () => {
                               </>
                             ) : (
                               <>
-                                {lab.paymentStatus !== 'DISBURSED' ? (
+                                {labourStatusOf(lab) === 'PENDING' || labourStatusOf(lab) === 'REJECTED' ? (
                                   <button
                                     onClick={() => promptDeleteLabour(lab)}
                                     className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[10px] font-bold inline-flex items-center gap-1 transition-colors"
-                                    title="Delete Un-disbursed Labour Record"
+                                    title="Delete unapproved labour record"
                                   >
                                     <Trash2 className="w-3 h-3 text-rose-600" /> Delete
                                   </button>
                                 ) : (
                                   <span className="text-[10px] text-slate-400 font-medium italic">
-                                    Disbursed (Locked)
+                                    {labourStatusOf(lab) === 'DISBURSED' ? 'Disbursed (Locked)' : 'Approved (Locked)'}
                                   </span>
                                 )}
                               </>
@@ -1904,7 +2123,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   <tr>
                     <th className="py-3 px-4">Quote #</th>
                     <th className="py-3 px-4">Date</th>
-                    <th className="py-3 px-4">Client</th>
+                    <th className="py-3 px-4">Belongs To</th>
                     <th className="py-3 px-4 text-right">Subtotal</th>
                     <th className="py-3 px-4 text-right">Tax (GST)</th>
                     <th className="py-3 px-4 text-right">Grand Total</th>
@@ -1928,7 +2147,27 @@ export const ProjectWorkspacePage: React.FC = () => {
                         <td className="py-3 px-4 font-medium text-slate-700">
                           {new Date(q.createdAt).toLocaleDateString('en-IN')}
                         </td>
-                        <td className="py-3 px-4 text-slate-800 font-semibold">{project.client?.name}</td>
+                        <td className="py-3 px-4">
+                          {!q.workPackageId && !String(q.quotationNumber).includes('-ADD-') ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">Main Contract</span>
+                          ) : (
+                            <select
+                              value={q.workPackageId || ''}
+                              onChange={(e) => handleLinkQuotation(q.id, e.target.value || null)}
+                              className="text-[11px] font-semibold border border-slate-200 rounded-lg px-2 py-1 max-w-[180px] bg-white"
+                              aria-label={`Extra Package for quotation ${q.quotationNumber}`}
+                            >
+                              <option value="">Additional work (unlinked)</option>
+                              {allPackages
+                                .filter((p: any) => !p.isArchived || p.id === q.workPackageId)
+                                .map((p: any) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.packageName}
+                                  </option>
+                                ))}
+                            </select>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-right font-mono text-slate-600">
                           {formatIndianCurrency(q.subtotal || q.totalQuotationAmount)}
                         </td>
@@ -2074,13 +2313,18 @@ export const ProjectWorkspacePage: React.FC = () => {
               <div className="p-3.5 bg-indigo-50 border border-indigo-200 rounded-xl space-y-1">
                 <span className="font-bold text-indigo-900 block">Current Budget Status:</span>
                 <div className="flex justify-between text-indigo-800">
-                  <span>Current Allocated Budget:</span>
-                  <strong className="font-mono">{formatIndianCurrency(allocatedBudget)}</strong>
+                  <span>Original Project Allocated Budget:</span>
+                  <strong className="font-mono">{formatIndianCurrency(project.originalAllocatedBudget || 0)}</strong>
                 </div>
                 <div className="flex justify-between text-indigo-800">
-                  <span>Current Verified Spend:</span>
-                  <strong className="font-mono">{formatIndianCurrency(approvedExpenditure)}</strong>
+                  <span>Original Project Verified Spend:</span>
+                  <strong className="font-mono">{formatIndianCurrency(project.originalSpend?.total || 0)}</strong>
                 </div>
+                {allPackages.length > 0 && (
+                  <p className="text-[11px] text-indigo-700 pt-1">
+                    Extra Package budgets are managed separately in the Extra Packages tab and are not changed here.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -2090,7 +2334,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <Input
                   type="number"
                   showWords={true}
-                  placeholder={`e.g. ${allocatedBudget + 100000}`}
+                  placeholder={`e.g. ${(project.originalAllocatedBudget || 0) + 100000}`}
                   value={newBudgetVal}
                   onChange={(e) => setNewBudgetVal(e.target.value)}
                   className="font-mono font-bold"
@@ -2145,8 +2389,8 @@ export const ProjectWorkspacePage: React.FC = () => {
             onConfirm={handleIncreaseBudget}
             isLoading={isUpdatingBudget}
             title="Confirm Project Budget Modification"
-            message={`Are you sure you want to modify the allocated budget of "${project.projectName}" from ${formatIndianCurrency(
-              allocatedBudget
+            message={`Are you sure you want to modify the original project allocated budget of "${project.projectName}" from ${formatIndianCurrency(
+              project.originalAllocatedBudget || 0
             )} to ${formatIndianCurrency(parseFloat(newBudgetVal || '0'))}? This action will be permanently recorded in the administrative audit history.`}
             confirmText="Yes, Modify Budget"
             variant="warning"
@@ -2164,7 +2408,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <span className="font-bold text-[#184E9C] block">Current Quotation / Contract Value:</span>
                 <div className="flex justify-between text-blue-900">
                   <span>Agreed Client Billing:</span>
-                  <strong className="font-mono">{formatIndianCurrency(quotationAmount)}</strong>
+                  <strong className="font-mono">{formatIndianCurrency(project.originalQuotedValue || 0)}</strong>
                 </div>
               </div>
 
@@ -2175,7 +2419,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <Input
                   type="number"
                   showWords={true}
-                  placeholder={`e.g. ${quotationAmount || 5000000}`}
+                  placeholder={`e.g. ${project.originalQuotedValue || 5000000}`}
                   value={newQuotationVal}
                   onChange={(e) => setNewQuotationVal(e.target.value)}
                   className="font-mono font-bold"
@@ -2216,7 +2460,8 @@ export const ProjectWorkspacePage: React.FC = () => {
                 onChange={(e) => setExpFrequency(e.target.value as any)}
               >
                 <option value="DAILY">Daily Expense</option>
-                <option value="WEEKLY">Weekly Consolidated Expense</option>
+                {/* Weekly Consolidated is not offered to Site Engineers */}
+                {isAdmin && <option value="WEEKLY">Weekly Consolidated Expense</option>}
               </Select>
             </div>
             <div>
@@ -2232,10 +2477,46 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <option value="FOOD">Food / Site Canteen</option>
                 <option value="EQUIPMENT">Equipment Rental</option>
                 <option value="UTILITIES">Site Utilities</option>
-                <option value="MISCELLANEOUS">Miscellaneous / Other</option>
+                <option value="MISCELLANEOUS">Miscellaneous</option>
+                <option value="OTHER">Other (specify)</option>
               </Select>
             </div>
           </div>
+
+          {/* Custom category is mandatory when "Other" is selected */}
+          {expCategory === 'OTHER' && (
+            <div>
+              <label htmlFor="exp-custom-category" className="block text-slate-700 font-bold mb-1">
+                Custom Category Name *
+              </label>
+              <Input
+                id="exp-custom-category"
+                type="text"
+                maxLength={100}
+                placeholder="e.g. Equipment Rental"
+                value={expCustomCategory}
+                onChange={(e) => {
+                  setExpCustomCategory(e.target.value);
+                  if (expCustomError) setExpCustomError(null);
+                }}
+                aria-invalid={Boolean(expCustomError)}
+              />
+              {expCustomError && <p className="text-rose-600 font-semibold mt-1">{expCustomError}</p>}
+            </div>
+          )}
+
+          {/* Record scope: original project or an Extra Package */}
+          {activePackages.length > 0 && (
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
+              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
+                <option value="">Original Project</option>
+                {activePackages.map((p: any) => (
+                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
+                ))}
+              </Select>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -2327,6 +2608,17 @@ export const ProjectWorkspacePage: React.FC = () => {
         title="Log Material Delivery to Site"
       >
         <form onSubmit={handleCreateMaterial} className="space-y-4 text-xs">
+          {activePackages.length > 0 && (
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
+              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
+                <option value="">Original Project</option>
+                {activePackages.map((p: any) => (
+                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-700 font-bold mb-1">Material Category *</label>
@@ -2464,6 +2756,17 @@ export const ProjectWorkspacePage: React.FC = () => {
         title="Record Labour Attendance & Wage"
       >
         <form onSubmit={handleCreateLabour} className="space-y-4 text-xs">
+          {activePackages.length > 0 && (
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
+              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
+                <option value="">Original Project</option>
+                {activePackages.map((p: any) => (
+                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
+                ))}
+              </Select>
+            </div>
+          )}
           <div>
             <label className="block text-slate-700 font-bold mb-1">Calculation Method *</label>
             <div className="grid grid-cols-2 gap-2">
@@ -2755,6 +3058,22 @@ export const ProjectWorkspacePage: React.FC = () => {
           maxWidth="lg"
         >
           <form onSubmit={handleCreateAdditionalQuotation} className="space-y-4 text-xs">
+            {activePackages.length > 0 && (
+              <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-xl">
+                <label className="block text-slate-700 font-bold mb-1">Link to Extra Package</label>
+                <select
+                  value={quotePackageId}
+                  onChange={(e) => setQuotePackageId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white"
+                >
+                  <option value="">Not linked (general additional work)</option>
+                  {activePackages.map((p: any) => (
+                    <option key={p.id} value={p.id}>{p.packageName}</option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500 mt-1">The quotation is linked to both this project and the selected package.</p>
+              </div>
+            )}
             {/* Company Branding & Letterhead */}
             <div className="p-3.5 bg-gradient-to-r from-purple-900 via-indigo-900 to-indigo-950 text-white rounded-xl shadow-xs">
               <div className="flex items-center justify-between">
@@ -2983,6 +3302,23 @@ export const ProjectWorkspacePage: React.FC = () => {
       )}
 
       {/* Delete Record Confirmation Dialog */}
+      {/* Mandatory rejection reason (Admin) */}
+      {isAdmin && (
+        <RejectReasonModal
+          isOpen={Boolean(rejectTarget)}
+          title={
+            rejectTarget?.type === 'material'
+              ? 'Reject Material Delivery'
+              : rejectTarget?.type === 'labour'
+              ? 'Reject Labour Attendance'
+              : 'Reject Expense Submission'
+          }
+          subjectLabel={rejectTarget?.label}
+          onClose={() => setRejectTarget(null)}
+          onSubmit={submitRejection}
+        />
+      )}
+
       {deleteConfirm.isOpen && (
         <ConfirmationDialog
           isOpen={deleteConfirm.isOpen}

@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { expenseCategoryLabel } from '../../utils/financeLabels';
 import { apiFetch } from '../../utils/apiClient';
 import { useProjectsQuery, useExpensesQuery, invalidateCache } from '../../hooks/useQueries';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
@@ -12,11 +14,12 @@ import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { Receipt, CheckCircle2, Clock, Calendar, AlertCircle, Trash2 } from 'lucide-react';
 
 export const DailyExpenseEntryPage: React.FC = () => {
-  const [projectId, setProjectId] = useState('');
-  const [frequency, setFrequency] = useState<'DAILY' | 'WEEKLY'>('DAILY');
-  const [reportingStart, setReportingStart] = useState('2026-10-26');
-  const [reportingEnd, setReportingEnd] = useState('2026-10-31');
+  const [searchParams] = useSearchParams();
+  const [projectId, setProjectId] = useState(searchParams.get('projectId') || '');
+  // Site Engineers submit daily expenses only (Weekly Consolidated was removed from this portal)
+  const frequency = 'DAILY' as const;
   const [category, setCategory] = useState('MATERIAL');
+  const [customCategory, setCustomCategory] = useState('');
   const [expenseDate, setExpenseDate] = useState(new Date().toISOString().split('T')[0]);
   const [amount, setAmount] = useState('');
   const [paymentMode, setPaymentMode] = useState('CASH');
@@ -73,6 +76,10 @@ export const DailyExpenseEntryPage: React.FC = () => {
       setErrorMessage('Please select a construction project site.');
       return;
     }
+    if (category === 'OTHER' && !customCategory.trim()) {
+      setErrorMessage('Please enter the custom expense category name for "Other".');
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMessage(null);
@@ -85,6 +92,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
           submissionFrequency: frequency,
           frequency,
           category,
+          customCategory: category === 'OTHER' ? customCategory.trim() : null,
           amount: Number(amount) || 0,
           expenseDate,
           paymentMode,
@@ -97,6 +105,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
 
       if (res.success) {
         setIsSuccess(true);
+        setCustomCategory('');
         setAmount('');
         setVendor('');
         setInvoiceNumber('');
@@ -126,7 +135,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
     { value: 'LABOUR', label: 'Labour Overtime & Ad-hoc Wages' },
     { value: 'EQUIPMENT', label: 'Equipment Rental & Tool Servicing' },
     { value: 'UTILITIES', label: 'Site Utilities (Electricity / Water Tanker)' },
-    { value: 'OTHER', label: 'Other Construction Operational Expense' },
+    { value: 'OTHER', label: 'Other (specify category)' },
   ];
 
   const paymentModeOptions = [
@@ -143,7 +152,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
           Site Expense Submission Form
         </h1>
         <p className="text-xs sm:text-sm text-slate-500">
-          Submit daily or weekly site expenditures. You can modify submissions prior to Admin approval.
+          Submit daily site expenditures. Unapproved submissions can be deleted and re-submitted before Admin approval.
         </p>
       </div>
 
@@ -158,7 +167,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
         <AlertBanner
           type="success"
           title="Expense Submitted Successfully!"
-          message={`Your ${frequency.toLowerCase()} expense has been queued for Admin review. You can edit this entry anytime before it is approved.`}
+          message="Your daily expense has been queued for Admin review. You can delete and re-submit it anytime before it is approved."
           onDismiss={() => setIsSuccess(false)}
         />
       )}
@@ -180,60 +189,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
               onChange={(e) => handleProjectChange(e.target.value)}
             />
 
-            {/* Separate Daily vs Weekly Submission Toggle */}
-            <div className="space-y-1.5">
-              <label className="block text-xs font-semibold text-slate-700">
-                Submission Frequency *
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setFrequency('DAILY')}
-                  className={`py-2.5 px-3 text-xs font-bold rounded-lg border text-center transition-all flex items-center justify-center gap-2 ${
-                    frequency === 'DAILY'
-                      ? 'border-[#184E9C] bg-blue-50 text-[#184E9C] ring-2 ring-[#184E9C]/30'
-                      : 'border-slate-300 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Clock className="w-4 h-4" />
-                  Daily Submission
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFrequency('WEEKLY')}
-                  className={`py-2.5 px-3 text-xs font-bold rounded-lg border text-center transition-all flex items-center justify-center gap-2 ${
-                    frequency === 'WEEKLY'
-                      ? 'border-purple-600 bg-purple-50 text-purple-800 ring-2 ring-purple-600/30'
-                      : 'border-slate-300 text-slate-600 hover:bg-slate-50'
-                  }`}
-                >
-                  <Calendar className="w-4 h-4" />
-                  Weekly Consolidated
-                </button>
-              </div>
-            </div>
-
-            {/* Weekly Reporting Period Date Range (if WEEKLY) */}
-            {frequency === 'WEEKLY' && (
-              <div className="p-3 bg-purple-50/60 rounded-lg border border-purple-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <Input
-                  label="Reporting Period Start Date *"
-                  type="date"
-                  required
-                  value={reportingStart}
-                  onChange={(e) => setReportingStart(e.target.value)}
-                />
-                <Input
-                  label="Reporting Period End Date *"
-                  type="date"
-                  required
-                  value={reportingEnd}
-                  onChange={(e) => setReportingEnd(e.target.value)}
-                />
-              </div>
-            )}
-
-            {/* Row: Category & Date */}
+            {/* Row: Category & Date */}{/* Row: Category & Date */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Select
                 label="Expense Category"
@@ -251,6 +207,18 @@ export const DailyExpenseEntryPage: React.FC = () => {
                 onChange={(e) => setExpenseDate(e.target.value)}
               />
             </div>
+
+            {/* Custom category is mandatory when "Other" is selected */}
+            {category === 'OTHER' && (
+              <Input
+                label="Custom Category Name *"
+                placeholder="e.g. Equipment Rental"
+                required
+                maxLength={100}
+                value={customCategory}
+                onChange={(e) => setCustomCategory(e.target.value)}
+              />
+            )}
 
             {/* Row: Amount & Payment Mode */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -313,7 +281,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
               isLoading={isSubmitting}
               leftIcon={<Receipt className="w-4 h-4" />}
             >
-              Submit {frequency === 'DAILY' ? 'Daily' : 'Weekly'} Expense
+              Submit Daily Expense
             </Button>
           </div>
         </form>
@@ -350,7 +318,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
                     <td className="py-2.5 px-4 font-medium text-slate-700">
                       {new Date(exp.expenseDate).toLocaleDateString('en-IN')}
                     </td>
-                    <td className="py-2.5 px-4 font-bold text-slate-900">{exp.category}</td>
+                    <td className="py-2.5 px-4 font-bold text-slate-900">{expenseCategoryLabel(exp)}</td>
                     <td className="py-2.5 px-4 text-slate-700">{exp.paidToVendor}</td>
                     <td className="py-2.5 px-4 text-slate-500 max-w-xs truncate">{exp.description}</td>
                     <td className="py-2.5 px-4 text-right font-mono font-bold text-slate-900">
@@ -368,6 +336,11 @@ export const DailyExpenseEntryPage: React.FC = () => {
                       >
                         {exp.status}
                       </span>
+                      {exp.status === 'REJECTED' && (
+                        <p className="mt-1 text-[10px] text-rose-700 font-semibold text-left max-w-[200px] break-words">
+                          Reason: {exp.rejectionReason || 'No reason recorded'}
+                        </p>
+                      )}
                     </td>
                     <td className="py-2.5 px-4 text-right">
                       {exp.status !== 'APPROVED' ? (

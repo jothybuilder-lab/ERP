@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
+import { displayExpenseCategory, labourDisplayStatus } from '../services/projectFinance';
 
 export class SubmissionController {
   /**
@@ -55,7 +56,9 @@ export class SubmissionController {
           where: expenseWhere,
           include: {
             project: { select: { id: true, projectCode: true, projectName: true } },
+            workPackage: { select: { id: true, packageCode: true, packageName: true } },
             submittedBy: { select: { id: true, fullName: true, role: true } },
+            reviewedBy: { select: { id: true, fullName: true } },
           },
           orderBy: { expenseDate: 'desc' },
         }),
@@ -63,7 +66,9 @@ export class SubmissionController {
           where: materialWhere,
           include: {
             project: { select: { id: true, projectCode: true, projectName: true } },
+            workPackage: { select: { id: true, packageCode: true, packageName: true } },
             recordedBy: { select: { id: true, fullName: true, role: true } },
+            verifiedBy: { select: { id: true, fullName: true } },
           },
           orderBy: { deliveryDate: 'desc' },
         }),
@@ -71,7 +76,9 @@ export class SubmissionController {
           where: labourWhere,
           include: {
             project: { select: { id: true, projectCode: true, projectName: true } },
+            workPackage: { select: { id: true, packageCode: true, packageName: true } },
             recordedBy: { select: { id: true, fullName: true, role: true } },
+            reviewedBy: { select: { id: true, fullName: true } },
           },
           orderBy: { workDate: 'desc' },
         }),
@@ -104,9 +111,13 @@ export class SubmissionController {
           status: normStatus,
           amount: Number(e.amount) || 0,
           paymentStatus: e.paymentStatus || 'UNPAID',
-          rejectionReason: e.rejectionReason || null,
+          rejectionReason: normStatus === 'REJECTED' ? e.rejectionReason || null : null,
+          reviewedAt: e.reviewedAt ? e.reviewedAt.toISOString() : null,
+          reviewedByName: e.reviewedBy?.fullName || null,
+          packageName: e.workPackage?.packageName || null,
           details: {
-            category: e.category,
+            category: displayExpenseCategory(e.category, e.customCategory),
+            baseCategory: e.category,
             paidToVendor: e.paidToVendor || 'Site Staff',
             paymentMode: e.paymentMode || 'CASH',
             description: e.description || `${e.category} expense`,
@@ -138,7 +149,10 @@ export class SubmissionController {
           status: normStatus,
           amount: Number(m.totalCost) || 0,
           paymentStatus: m.paymentStatus || 'UNPAID',
-          rejectionReason: m.rejectionReason || null,
+          rejectionReason: normStatus === 'REJECTED' ? m.rejectionReason || null : null,
+          reviewedAt: m.verifiedAt ? m.verifiedAt.toISOString() : null,
+          reviewedByName: m.verifiedBy?.fullName || null,
+          packageName: m.workPackage?.packageName || null,
           details: {
             materialName: m.materialName,
             materialCategory: categoryVal,
@@ -156,7 +170,8 @@ export class SubmissionController {
 
       // C. Labour Attendance
       for (const l of labourRecords) {
-        const normStatus = l.paymentStatus === 'DISBURSED' ? 'DISBURSED' : 'PENDING';
+        // PENDING → APPROVED (awaiting disbursement) → DISBURSED, or REJECTED (with reason)
+        const normStatus = labourDisplayStatus(l);
         activities.push({
           id: l.id,
           activityType: 'LABOUR',
@@ -168,7 +183,10 @@ export class SubmissionController {
           status: normStatus,
           amount: Number(l.totalWage) || 0,
           paymentStatus: l.paymentStatus || 'PENDING',
-          rejectionReason: null,
+          rejectionReason: normStatus === 'REJECTED' ? l.rejectionReason || null : null,
+          reviewedAt: l.reviewedAt ? l.reviewedAt.toISOString() : null,
+          reviewedByName: l.reviewedBy?.fullName || null,
+          packageName: l.workPackage?.packageName || null,
           details: {
             tradeType: l.tradeType,
             workerCount: l.workerCount || 1,
@@ -194,6 +212,9 @@ export class SubmissionController {
           amount: null,
           paymentStatus: null,
           rejectionReason: null,
+          reviewedAt: null,
+          reviewedByName: null,
+          packageName: null,
           details: {
             workCompleted: u.workCompleted,
             workInProgress: u.workInProgress || '',
@@ -215,7 +236,10 @@ export class SubmissionController {
 
       // Filter by status if requested
       if (status && typeof status === 'string' && status !== 'ALL') {
-        filtered = filtered.filter((a) => a.status === status.toUpperCase());
+        const wanted = status.toUpperCase();
+        filtered = filtered.filter((a) =>
+          wanted === 'APPROVED' ? ['APPROVED', 'VERIFIED', 'DISBURSED'].includes(a.status) : a.status === wanted
+        );
       }
 
       // Filter by search keyword across details fields
@@ -241,8 +265,10 @@ export class SubmissionController {
       const stats = {
         total: activities.length,
         pending: activities.filter((a) => a.status === 'PENDING').length,
-        approved: activities.filter((a) => ['APPROVED', 'VERIFIED', 'DISBURSED', 'RECORDED'].includes(a.status)).length,
+        // Progress logs (RECORDED) need no approval, so they are not counted as "approved".
+        approved: activities.filter((a) => ['APPROVED', 'VERIFIED', 'DISBURSED'].includes(a.status)).length,
         rejected: activities.filter((a) => a.status === 'REJECTED').length,
+        recorded: activities.filter((a) => a.status === 'RECORDED').length,
       };
 
       // Return shape expected by frontend: { success, data: { submissions, stats } }

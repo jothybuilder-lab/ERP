@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../utils/apiClient';
+import { RejectedSubmissionsPanel } from '../../components/submissions/RejectedSubmissionsPanel';
 import { useMySubmissionsQuery, useProjectsQuery, invalidateCache } from '../../hooks/useQueries';
 import { queryClient } from '../../lib/queryClient';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
@@ -39,6 +41,9 @@ interface SubmissionItem {
   amount: number | null;
   paymentStatus?: string | null;
   rejectionReason?: string | null;
+  reviewedAt?: string | null;
+  reviewedByName?: string | null;
+  packageName?: string | null;
   details: Record<string, any>;
   createdAt: string;
 }
@@ -52,8 +57,15 @@ interface SubmissionStats {
 
 export const MySubmissionsPage: React.FC = () => {
   // Filters
+  const [searchParams] = useSearchParams();
   const [selectedType, setSelectedType] = useState<string>('ALL');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
+  // Supports deep links such as /my-submissions?status=REJECTED from the dashboard
+  const [selectedStatus, setSelectedStatus] = useState<string>(
+    ['PENDING', 'APPROVED', 'REJECTED'].includes(searchParams.get('status') || '') ? (searchParams.get('status') as string) : 'ALL'
+  );
+  // Rejected items (reason + date from the database) are always surfaced at the top
+  const { data: rejectedData } = useMySubmissionsQuery({ status: 'REJECTED' });
+  const rejectedItems = rejectedData?.submissions || [];
   const [selectedProject, setSelectedProject] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -103,6 +115,8 @@ export const MySubmissionsPage: React.FC = () => {
         endpoint = `/api/expenses/${deleteConfirm.sub.id}`;
       } else if (deleteConfirm.sub.activityType === 'MATERIAL') {
         endpoint = `/api/materials/${deleteConfirm.sub.id}`;
+      } else if (deleteConfirm.sub.activityType === 'LABOUR') {
+        endpoint = `/api/labour/${deleteConfirm.sub.id}`;
       }
 
       if (endpoint) {
@@ -186,6 +200,9 @@ export const MySubmissionsPage: React.FC = () => {
           </Button>
         </div>
       </div>
+
+      {/* Rejected submissions with the Admin's reason (what needs correction) */}
+      <RejectedSubmissionsPanel items={rejectedItems} showViewAll={selectedStatus !== 'REJECTED'} />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -430,10 +447,29 @@ export const MySubmissionsPage: React.FC = () => {
 
                         {/* Status Badge */}
                         <td className="py-3 px-4 text-center">
-                          <StatusBadge status={sub.status} />
-                          {sub.rejectionReason && (
-                            <span className="block text-[10px] text-rose-600 font-semibold mt-0.5 max-w-[120px] mx-auto truncate" title={sub.rejectionReason}>
-                              {sub.rejectionReason}
+                          {sub.activityType === 'LABOUR' && sub.status === 'APPROVED' ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                              Approved · Awaiting Disbursement
+                            </span>
+                          ) : sub.status === 'DISBURSED' ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              Wages Disbursed
+                            </span>
+                          ) : sub.status === 'RECORDED' ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              Recorded
+                            </span>
+                          ) : (
+                            <StatusBadge status={sub.status === 'VERIFIED' ? 'APPROVED' : sub.status} />
+                          )}
+                          {sub.status === 'REJECTED' && (
+                            <span className="block text-[10px] text-rose-700 font-semibold mt-1 max-w-[200px] mx-auto break-words text-left">
+                              Reason: {sub.rejectionReason || 'No reason recorded'}
+                              {sub.reviewedAt && (
+                                <span className="block text-slate-500 font-medium">
+                                  {new Date(sub.reviewedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
+                                </span>
+                              )}
                             </span>
                           )}
                         </td>
@@ -452,9 +488,9 @@ export const MySubmissionsPage: React.FC = () => {
                             </Button>
 
                             {/* Delete button: Only allowed for unapproved records */}
-                            {(sub.activityType === 'EXPENSE' || sub.activityType === 'MATERIAL') && (
+                            {(sub.activityType === 'EXPENSE' || sub.activityType === 'MATERIAL' || sub.activityType === 'LABOUR') && (
                               (() => {
-                                const isApproved = sub.status === 'APPROVED' || sub.status === 'VERIFIED';
+                                const isApproved = sub.status === 'APPROVED' || sub.status === 'VERIFIED' || sub.status === 'DISBURSED';
                                 if (!isApproved) {
                                   return (
                                     <Button
@@ -650,7 +686,15 @@ export const MySubmissionsPage: React.FC = () => {
                 <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold text-rose-900 block">Administrative Rejection Remark</span>
-                  <p className="text-rose-800 mt-0.5">{selectedItem.rejectionReason}</p>
+                  <p className="text-rose-800 mt-0.5 break-words">{selectedItem.rejectionReason}</p>
+                  {(selectedItem.reviewedAt || selectedItem.reviewedByName) && (
+                    <p className="text-[11px] text-rose-700 mt-1">
+                      Rejected{selectedItem.reviewedByName ? ` by ${selectedItem.reviewedByName}` : ''}
+                      {selectedItem.reviewedAt
+                        ? ` on ${new Date(selectedItem.reviewedAt).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}`
+                        : ''}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -670,7 +714,7 @@ export const MySubmissionsPage: React.FC = () => {
           isOpen={deleteConfirm.isOpen}
           onClose={() => setDeleteConfirm({ isOpen: false, sub: null })}
           onConfirm={handleConfirmDelete}
-          title={`Delete ${deleteConfirm.sub.activityType === 'EXPENSE' ? 'Expense' : 'Material'} Submission`}
+          title={`Delete ${deleteConfirm.sub.activityType === 'EXPENSE' ? 'Expense' : deleteConfirm.sub.activityType === 'LABOUR' ? 'Labour' : 'Material'} Submission`}
           message={`Are you sure you want to delete this unapproved submission (${deleteConfirm.sub.projectName} - ${deleteConfirm.sub.amount ? formatIndianCurrency(deleteConfirm.sub.amount) : ''})? This action cannot be undone.`}
           confirmText="Yes, Delete Submission"
           cancelText="Cancel"

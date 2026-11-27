@@ -308,13 +308,15 @@ export const Header: React.FC<HeaderProps> = ({
                   {isAdmin ? 'Admin / Owner Portal' : 'Site Engineer'}
                 </span>
               </div>
-              <Link
-                to="/reports"
-                onClick={() => setProfileDropdownOpen(false)}
-                className="block px-3.5 py-2 hover:bg-lavender-light text-content-primary font-medium"
-              >
-                Export Reports & PDF
-              </Link>
+              {isAdmin && (
+                <Link
+                  to="/reports"
+                  onClick={() => setProfileDropdownOpen(false)}
+                  className="block px-3.5 py-2 hover:bg-lavender-light text-content-primary font-medium"
+                >
+                  Export Reports & PDF
+                </Link>
+              )}
               <div className="border-t border-border-default my-1" />
               <button
                 onClick={() => { setProfileDropdownOpen(false); logout(); }}

@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
+import { selectMainContractQuotation } from '../services/projectFinance';
 import { z } from 'zod';
 
 const createPaymentSchema = z.object({
@@ -102,7 +103,7 @@ export class PaymentController {
 
       const project = await prisma.project.findUnique({
         where: { id: data.projectId },
-        include: { client: true, quotations: { where: { status: 'ACCEPTED' }, take: 1 } },
+        include: { client: true, quotations: { where: { status: 'ACCEPTED' } } },
       });
 
       if (!project) {
@@ -133,15 +134,41 @@ export class PaymentController {
 
       const paymentDate = data.paymentDate ? new Date(data.paymentDate) : new Date();
 
+      // Duplicate protection: the same amount for the same project on the same day with the same
+      // bank reference (or, without a reference, the same milestone) is treated as a double entry.
+      // This stops a double-click / re-submit from being counted twice in Client Funding.
+      const dayStart = new Date(paymentDate);
+      dayStart.setHours(0, 0, 0, 0);
+      const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+      const reference = data.referenceNumber?.trim() || null;
+      const duplicate = await prisma.clientPayment.findFirst({
+        where: {
+          projectId: data.projectId,
+          amountReceived: data.amountReceived,
+          paymentDate: { gte: dayStart, lt: dayEnd },
+          ...(reference
+            ? { referenceNumber: reference }
+            : { milestoneName: { equals: data.milestoneName.trim(), mode: 'insensitive' as const } }),
+        },
+      });
+      if (duplicate) {
+        res.status(409).json({
+          success: false,
+          error: 'Conflict',
+          message: `Duplicate payment detected: receipt ${duplicate.receiptNumber} already records ₹${data.amountReceived.toLocaleString('en-IN')} for this project on the same date${reference ? ` with reference "${reference}"` : ` for milestone "${duplicate.milestoneName}"`}.`,
+        });
+        return;
+      }
+
       const payment = await prisma.clientPayment.create({
         data: {
           projectId: data.projectId,
-          quotationId: data.quotationId || project.quotations[0]?.id || null,
+          quotationId: data.quotationId || selectMainContractQuotation(project.quotations)?.id || null,
           paymentDate,
           amountReceived: data.amountReceived,
           paymentMode: data.paymentMode,
-          referenceNumber: data.referenceNumber || null,
-          milestoneName: data.milestoneName,
+          referenceNumber: reference,
+          milestoneName: data.milestoneName.trim(),
           receiptNumber,
           recordedById: user.id,
           notes: data.notes || null,

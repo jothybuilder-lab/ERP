@@ -93,6 +93,7 @@ export interface MaterialRecord {
   deliveryStatus?: 'RECEIVED' | 'PARTIAL' | 'DAMAGED_RETURNED' | 'REJECTED';
   recordedBy: string;
   notes?: string;
+  rejectionReason?: string;
 }
 
 export interface LabourLog {

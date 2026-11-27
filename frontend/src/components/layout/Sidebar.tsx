@@ -21,6 +21,7 @@ import {
   CalendarCheck,
   FileText,
   Hammer,
+  PieChart,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -59,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Dashboard', path: '/', icon: <LayoutDashboard className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Projects', path: '/projects', icon: <Building2 className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Financial Overview', path: '/financial-overview', icon: <TrendingUp className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Project Profitability', path: '/project-profitability', icon: <PieChart className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Daily Updates', path: '/daily-updates', icon: <CalendarCheck className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Site Engineers', path: '/engineers', icon: <UserCheck className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Reports & Exports', path: '/reports', icon: <FileBarChart className="w-4 h-4 flex-shrink-0" /> },
@@ -71,7 +73,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Material Deliveries', path: '/materials-delivered', icon: <Package className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Labour Attendance', path: '/labour-log', icon: <Users className="w-4 h-4 flex-shrink-0" /> },
     { label: 'My Submissions', path: '/my-submissions', icon: <ClipboardList className="w-4 h-4 flex-shrink-0" /> },
-    { label: 'Reports & Exports', path: '/reports', icon: <FileBarChart className="w-4 h-4 flex-shrink-0" /> },
   ];
 
   const navItems = isAdmin ? adminNavItems : siteEngineerNavItems;

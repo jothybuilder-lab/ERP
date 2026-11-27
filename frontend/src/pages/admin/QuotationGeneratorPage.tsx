@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { apiFetch } from '../../utils/apiClient';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
@@ -79,6 +80,7 @@ interface ProjectOption {
   clientEmail?: string;
   clientAddress: string;
   currentQuotationAmount?: number;
+  packages?: Array<{ id: string; packageName: string; quotedValue: number }>;
 }
 
 const DEFAULT_LINE_ITEMS: QuotationLineItem[] = [
@@ -133,8 +135,15 @@ const DEFAULT_MILESTONES: MilestoneScheduleItem[] = [
 ];
 
 export const QuotationGeneratorPage: React.FC = () => {
+  const [searchParams] = useSearchParams();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [selectedProjectId, setSelectedProjectIdRaw] = useState<string>(searchParams.get('projectId') || '');
+  // '' = main contract quotation; otherwise the Extra Package this quotation belongs to
+  const [selectedPackageId, setSelectedPackageId] = useState<string>(searchParams.get('workPackageId') || '');
+  const setSelectedProjectId = (id: string) => {
+    setSelectedProjectIdRaw(id);
+    setSelectedPackageId('');
+  };
   const [lineItems, setLineItems] = useState<QuotationLineItem[]>(DEFAULT_LINE_ITEMS);
   const [isGstApplicable, setIsGstApplicable] = useState<boolean>(true);
   const [discountType, setDiscountType] = useState<'NONE' | 'PERCENT' | 'LUMPSUM'>('PERCENT');
@@ -172,11 +181,16 @@ export const QuotationGeneratorPage: React.FC = () => {
             clientPhone: p.client?.phone || 'N/A',
             clientEmail: p.client?.email,
             clientAddress: p.client?.billingAddress || p.siteAddress,
-            currentQuotationAmount: p.finalAcceptedQuotationAmount || 0,
+            currentQuotationAmount: p.originalQuotedValue ?? p.finalAcceptedQuotationAmount ?? 0,
+            packages: (p.workPackages || [])
+              .filter((wp: any) => !wp.isArchived)
+              .map((wp: any) => ({ id: wp.id, packageName: wp.packageName, quotedValue: wp.quotedValue || 0 })),
           }));
           setProjects(mapped);
-          if (mapped.length > 0) {
-            setSelectedProjectId(mapped[0].id);
+          // Keep a project passed via ?projectId= (e.g. from an Extra Package card), else default to the first
+          const requested = searchParams.get('projectId');
+          if (!requested || !mapped.some((p) => p.id === requested)) {
+            if (mapped.length > 0) setSelectedProjectId(mapped[0].id);
           }
           return;
         }
@@ -293,6 +307,8 @@ export const QuotationGeneratorPage: React.FC = () => {
 
     const payload = {
       projectId: selectedProjectId,
+      // Linking to an Extra Package makes this an additional-work quotation; the main contract is untouched
+      ...(selectedPackageId && { workPackageId: selectedPackageId, isAdditionalWork: true }),
       validityDays,
       isGstApplicable,
       taxPercentage,
@@ -445,6 +461,26 @@ export const QuotationGeneratorPage: React.FC = () => {
                   </option>
                 ))}
               </select>
+
+              {/* Quotation target: main contract or one of the project's Extra Packages */}
+              <label className="block text-xs font-semibold text-slate-700 mb-1 mt-3">Quotation For</label>
+              <select
+                value={selectedPackageId}
+                onChange={(e) => setSelectedPackageId(e.target.value)}
+                className="w-full text-xs rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#184E9C]"
+              >
+                <option value="">Main Contract (replaces the current contract quotation)</option>
+                {(activeProject?.packages || []).map((wp) => (
+                  <option key={wp.id} value={wp.id}>
+                    Extra Package: {wp.packageName}
+                  </option>
+                ))}
+              </select>
+              {selectedPackageId && (
+                <p className="text-[11px] text-indigo-700 mt-1">
+                  Linked to this project and the selected Extra Package. The main contract value is not changed.
+                </p>
+              )}
             </div>
 
             {activeProject && (
@@ -887,7 +923,16 @@ export const QuotationGeneratorPage: React.FC = () => {
               {quotationHistory.length > 0 ? (
                 quotationHistory.map((q) => (
                   <tr key={q.id} className="hover:bg-slate-50">
-                    <td className="p-3 font-mono font-bold text-[#184E9C]">{q.quotationNumber}</td>
+                    <td className="p-3 font-mono font-bold text-[#184E9C]">
+                      {q.quotationNumber}
+                      <span className="block font-sans text-[10px] font-semibold text-slate-500">
+                        {q.workPackage
+                          ? `Extra Package: ${q.workPackage.packageName}`
+                          : String(q.quotationNumber).includes('-ADD-')
+                          ? 'Additional work (unlinked)'
+                          : 'Main contract'}
+                      </span>
+                    </td>
                     <td className="p-3 font-semibold text-slate-800">Version {q.version}</td>
                     <td className="p-3 text-slate-600">{new Date(q.createdAt).toLocaleDateString('en-IN')}</td>
                     <td className="p-3 text-right text-slate-700">₹{q.totalQuotationAmount.toLocaleString('en-IN')}</td>

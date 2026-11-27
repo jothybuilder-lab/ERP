@@ -11,6 +11,7 @@ import { Modal } from '../../components/common/Modal';
 import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { Card, CardHeader, CardTitle, CardDescription } from '../../components/common/Card';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
+import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import {
   Check,
   X,
@@ -51,7 +52,8 @@ export const ExpenseApprovalsPage: React.FC = () => {
       projectId: e.projectId,
       projectName: e.project?.projectName || 'Project Site',
       projectCode: e.project?.projectCode || '',
-      category: e.category,
+      // Custom "Other" categories are shown by the name the user supplied
+      category: (e.category === 'OTHER' && e.customCategory ? e.customCategory : e.category) as any,
       amount: Number(e.amount) || 0,
       date: e.expenseDate ? new Date(e.expenseDate).toISOString().split('T')[0] : '',
       submissionFrequency: (e.submissionFrequency || e.frequency || 'DAILY') as 'DAILY' | 'WEEKLY',
@@ -113,7 +115,26 @@ export const ExpenseApprovalsPage: React.FC = () => {
 
   const totalFilteredAmount = filteredExpenses.reduce((sum, e) => sum + e.amount, 0);
 
+  // Rejections always go through the mandatory-reason dialog
+  const [rejectExpense, setRejectExpense] = useState<ExpenseItem | null>(null);
+
+  const submitRejection = async (reason: string) => {
+    if (!rejectExpense) return;
+    const res = await apiFetch(`/api/expenses/${rejectExpense.id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ rejectionReason: reason, reason }),
+    });
+    if (!res.success) throw new Error(res.message || 'Failed to reject expense.');
+    const projectId = rejectExpense.projectId;
+    setRejectExpense(null);
+    await invalidateCache.afterExpenseChange(projectId);
+  };
+
   const handleAction = (exp: ExpenseItem, type: 'approve' | 'reject' | 'verify' | 'delete') => {
+    if (type === 'reject') {
+      setRejectExpense(exp);
+      return;
+    }
     setSelectedExpense(exp);
     setActionType(type);
     setRejectionReason('');
@@ -615,6 +636,19 @@ export const ExpenseApprovalsPage: React.FC = () => {
             ? 'Yes, Delete Record'
             : 'Confirm Outflow Settled'
         }
+      />
+
+      {/* Mandatory rejection reason */}
+      <RejectReasonModal
+        isOpen={Boolean(rejectExpense)}
+        title="Reject Expense Submission"
+        subjectLabel={
+          rejectExpense
+            ? `${rejectExpense.category} · ${formatInrCurrency(rejectExpense.amount)} · ${rejectExpense.vendorOrPerson} · ${rejectExpense.projectName} · submitted by ${rejectExpense.submittedBy}`
+            : undefined
+        }
+        onClose={() => setRejectExpense(null)}
+        onSubmit={submitRejection}
       />
 
       {/* Admin Post-Approval Edit Modal */}

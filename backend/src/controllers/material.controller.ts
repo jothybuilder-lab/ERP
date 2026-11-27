@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
+import { requireRejectionReason, resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
 import { z } from 'zod';
 
 const MATERIAL_CATEGORIES = [
@@ -68,6 +69,9 @@ export class MaterialController {
       if (recordedById && typeof recordedById === 'string') {
         whereClause.recordedById = recordedById;
       }
+
+      // Optional Extra Package scope: ?workPackageId=<id> | ORIGINAL
+      Object.assign(whereClause, workPackageFilter(req.query.workPackageId));
 
       const materials = await prisma.materialRecord.findMany({
         where: whereClause,
@@ -143,6 +147,12 @@ export class MaterialController {
         return;
       }
 
+      const wpCheck = await resolveWorkPackageForProject(data.projectId, data.workPackageId);
+      if (!wpCheck.ok) {
+        res.status(wpCheck.status).json({ success: false, error: 'BadRequest', message: wpCheck.message });
+        return;
+      }
+
       const computedTotal = data.totalCost ?? Number((data.quantity * data.unitPrice).toFixed(2));
 
       const parsedPurchase = data.purchaseDate && !isNaN(new Date(data.purchaseDate).getTime())
@@ -156,7 +166,7 @@ export class MaterialController {
       const material = await prisma.materialRecord.create({
         data: {
           projectId: data.projectId,
-          workPackageId: data.workPackageId || null,
+          workPackageId: wpCheck.workPackageId,
           recordedById: user.id,
           materialCategory: data.materialCategory,
           materialName: data.materialName,
@@ -286,7 +296,9 @@ export class MaterialController {
     try {
       const user = req.user!;
       const { materialId } = req.params;
-      const reason = req.body.reason || req.body.rejectionReason || 'Delivery rejected by Admin.';
+      // Mandatory, non-whitespace rejection reason (accepts `reason` or `rejectionReason`)
+      const reason = requireRejectionReason(req.body, res);
+      if (reason === null) return;
 
       const record = await prisma.materialRecord.findUnique({
         where: { id: materialId },

@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { ReportController } from '../controllers/report.controller';
-import { authenticate } from '../middleware/auth';
+import { authenticate, requireAdmin } from '../middleware/auth';
 
 const router = Router();
 
-// Authenticated access for Admins and Site Engineers (role-based security enforced in controller/service)
+// Reports & Exports are Admin-only: Site Engineers are blocked at the API level, not just in the UI.
+// (PDF / Excel generation itself is unchanged.)
 router.use(authenticate);
+router.use(requireAdmin);
 
 // Get structured JSON report data
 router.get('/data', ReportController.getReportData);

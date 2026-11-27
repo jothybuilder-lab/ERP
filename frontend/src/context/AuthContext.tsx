@@ -99,6 +99,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (token) {
       localStorage.setItem('jb_token', token);
     } else {
+      // No implicit sign-in: without a server-issued token the user is not authenticated.
       await ensureAuthToken(role);
     }
 

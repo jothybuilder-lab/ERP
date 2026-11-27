@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useProjectsQuery, useExpensesQuery } from '../../hooks/useQueries';
+import { useProjectsQuery, useExpensesQuery, useMySubmissionsQuery } from '../../hooks/useQueries';
+import { RejectedSubmissionsPanel } from '../../components/submissions/RejectedSubmissionsPanel';
+import { expenseCategoryLabel } from '../../utils/financeLabels';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
@@ -25,9 +27,17 @@ export const SiteEngineerDashboardPage: React.FC = () => {
 
   // TanStack Query: Load-Once & Smart Cache
   const { data: projects = [], isLoading: isProjectsLoading } = useProjectsQuery();
-  const { data: expData, isLoading: isExpLoading } = useExpensesQuery();
-  const expenses = Array.isArray(expData) ? expData : expData?.expenses || [];
+  // Only this engineer's own expense submissions
+  const { data: expData, isLoading: isExpLoading } = useExpensesQuery(
+    currentUser?.id ? { submittedById: currentUser.id } : undefined,
+    { enabled: Boolean(currentUser?.id) }
+  );
+  const expenses = (Array.isArray(expData) ? expData : expData?.expenses || []).slice(0, 10);
   const loading = (isProjectsLoading || isExpLoading) && projects.length === 0 && expenses.length === 0;
+
+  // Rejected submissions (all types) with the Admin's reason, straight from the database
+  const { data: rejectedData } = useMySubmissionsQuery({ status: 'REJECTED' });
+  const rejected = (rejectedData?.submissions || []).slice(0, 8);
 
   return (
     <div className="space-y-6 pb-8 select-none">
@@ -127,6 +137,9 @@ export const SiteEngineerDashboardPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Rejected submissions that need correction (reason from Admin) */}
+      <RejectedSubmissionsPanel items={rejected} />
+
       {/* Assigned Construction Sites */}
       <Card>
         <CardHeader>
@@ -155,16 +168,22 @@ export const SiteEngineerDashboardPage: React.FC = () => {
                   key={p.id}
                   className="p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 space-y-3"
                 >
-                  <div className="flex items-start justify-between">
-                    <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <span className="text-[10px] font-mono text-slate-500 font-bold">{p.projectCode}</span>
-                      <h4 className="font-bold text-sm text-slate-900">{p.projectName}</h4>
-                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                        <MapPin className="w-3 h-3 text-slate-400" />
+                      {/* Opens this project's workspace directly — no re-selection needed */}
+                      <Link
+                        to={`/projects/${p.id}?tab=assignments`}
+                        className="block font-bold text-sm text-slate-900 hover:text-[#184E9C] hover:underline break-words"
+                      >
+                        {p.projectName}
+                      </Link>
+                      <p className="text-xs text-slate-500 flex items-center gap-1 mt-0.5 break-words">
+                        <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
                         {p.siteAddress}
                       </p>
                     </div>
-                    <StatusBadge status={p.status} />
+                    <StatusBadge status={p.status === 'Completed' ? 'COMPLETED' : p.status === 'Ongoing' ? 'IN_PROGRESS' : 'PLANNED'} />
                   </div>
 
                   <div className="text-xs text-slate-600 bg-white p-3 rounded-xl border border-slate-200/80 space-y-1.5">
@@ -176,30 +195,23 @@ export const SiteEngineerDashboardPage: React.FC = () => {
                       <span className="text-slate-500">Contact:</span>
                       <span>{p.client?.phone || 'N/A'}</span>
                     </div>
-                    {p.allocatedBudget !== undefined && (
-                      <div className="flex justify-between pt-1 border-t border-slate-100">
-                        <span className="text-slate-500 font-medium">Allocated Budget:</span>
-                        <span className="font-extrabold text-indigo-900">
-                          ₹{Number(p.allocatedBudget || 0).toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    )}
                   </div>
 
+                  {/* Shortcuts open the matching section of THIS project's workspace */}
                   <div className="grid grid-cols-3 gap-2 pt-1">
-                    <Link to="/submit-expense">
+                    <Link to={`/projects/${p.id}?tab=expenses`} aria-label={`Expenses for ${p.projectName}`}>
                       <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1">
-                        + Expense
+                        Expenses
                       </Button>
                     </Link>
-                    <Link to="/materials-delivered">
+                    <Link to={`/projects/${p.id}?tab=materials`} aria-label={`Materials for ${p.projectName}`}>
                       <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1">
-                        + Material
+                        Materials
                       </Button>
                     </Link>
-                    <Link to="/labour-log">
+                    <Link to={`/projects/${p.id}?tab=labour`} aria-label={`Labour for ${p.projectName}`}>
                       <Button variant="outline" size="sm" fullWidth className="text-[11px] px-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50">
-                        + Labour
+                        Labour
                       </Button>
                     </Link>
                   </div>
@@ -213,7 +225,7 @@ export const SiteEngineerDashboardPage: React.FC = () => {
       {/* Recent Submissions Status */}
       <Card>
         <CardHeader>
-          <CardTitle>Recent Field Expense Submissions ({expenses.length})</CardTitle>
+          <CardTitle>My Recent Expense Submissions ({expenses.length})</CardTitle>
           <CardDescription>
             Live approval and verification status tracked against the central company database
           </CardDescription>
@@ -237,7 +249,7 @@ export const SiteEngineerDashboardPage: React.FC = () => {
                 <div key={exp.id} className="py-3 px-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50/70">
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
-                      <StatusBadge status={exp.category} />
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">{expenseCategoryLabel(exp)}</span>
                       <span className="text-xs text-slate-400 font-medium">
                         {new Date(exp.expenseDate || exp.createdAt).toLocaleDateString('en-IN', {
                           month: 'short',
@@ -259,6 +271,11 @@ export const SiteEngineerDashboardPage: React.FC = () => {
 
                     <p className="text-sm font-semibold text-slate-900 mt-0.5">{exp.description || exp.category}</p>
                     <p className="text-xs text-slate-500">Paid to: {exp.paidToVendor || 'Site Staff'} ({exp.paymentMode})</p>
+                    {exp.status === 'REJECTED' && (
+                      <p className="text-xs text-rose-700 font-semibold mt-1 break-words">
+                        Rejected: {exp.rejectionReason || 'No reason recorded'}
+                      </p>
+                    )}
                   </div>
 
                   <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1">

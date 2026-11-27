@@ -8,6 +8,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '../../components/commo
 import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
 import { Input } from '../../components/common/Input';
+import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import {
   CalendarCheck,
   Receipt,
@@ -59,81 +60,65 @@ export const DailyUpdatesPage: React.FC = () => {
 
   const loading = (isProjectsLoading || isEngineersLoading || isSubmissionsLoading) && submissions.length === 0;
 
-  // Handle Approve / Reject
-  const handleApprove = async (item: any) => {
-    try {
-      if (item.submissionType === 'EXPENSE') {
-        const res = await apiFetch<any>(`/api/expenses/${item.id}/approve`, {
-          method: 'POST',
-        });
-        if (res.success) {
-          showToast('Expense approved successfully.');
-          await invalidateCache.afterExpenseChange(item.projectId);
-          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
-        } else {
-          alert(res.message || 'Failed to approve expense.');
-        }
-      } else if (item.submissionType === 'MATERIAL') {
-        const res = await apiFetch<any>(`/api/materials/${item.id}/verify`, {
-          method: 'POST',
-        });
-        if (res.success) {
-          showToast('Material delivery verified successfully.');
-          await invalidateCache.afterMaterialChange(item.projectId);
-          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
-        } else {
-          alert(res.message || 'Failed to verify material delivery.');
-        }
-      } else if (item.submissionType === 'LABOUR') {
-        const res = await apiFetch<any>(`/api/labour/${item.id}/disburse`, {
-          method: 'PATCH',
-        });
-        if (res.success) {
-          showToast('Labour wage marked as disbursed.');
-          await invalidateCache.afterLabourChange(item.projectId);
-          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
-        } else {
-          alert(res.message || 'Failed to disburse labour wage.');
-        }
-      }
-    } catch (err: any) {
-      alert(err.message || 'Action failed.');
-    }
+  // Mandatory-reason rejection target (expenses, materials and labour)
+  const [rejectItem, setRejectItem] = useState<any | null>(null);
+
+  const refreshAfter = async (item: any) => {
+    if (item.submissionType === 'EXPENSE') await invalidateCache.afterExpenseChange(item.projectId);
+    else if (item.submissionType === 'MATERIAL') await invalidateCache.afterMaterialChange(item.projectId);
+    else if (item.submissionType === 'LABOUR') await invalidateCache.afterLabourChange(item.projectId);
+    queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
   };
 
-  const handleReject = async (item: any) => {
-    const reason = prompt('Please specify rejection reason:');
-    if (reason === null) return;
+  // Approve: expenses are approved, materials verified, labour APPROVED (wages are NOT disbursed here)
+  const handleApprove = async (item: any) => {
+    const endpoint =
+      item.submissionType === 'EXPENSE'
+        ? `/api/expenses/${item.id}/approve`
+        : item.submissionType === 'MATERIAL'
+        ? `/api/materials/${item.id}/verify`
+        : item.submissionType === 'LABOUR'
+        ? `/api/labour/${item.id}/approve`
+        : null;
+    if (!endpoint) return;
+    const res = await apiFetch<any>(endpoint, { method: 'POST' });
+    if (!res.success) return alert(res.message || 'Approval failed.');
+    showToast(
+      item.submissionType === 'LABOUR'
+        ? 'Labour record approved. Disburse wages separately once paid.'
+        : item.submissionType === 'MATERIAL'
+        ? 'Material delivery verified successfully.'
+        : 'Expense approved successfully.'
+    );
+    await refreshAfter(item);
+  };
 
-    try {
-      if (item.submissionType === 'EXPENSE') {
-        const res = await apiFetch<any>(`/api/expenses/${item.id}/reject`, {
-          method: 'POST',
-          body: JSON.stringify({ rejectionReason: reason }),
-        });
-        if (res.success) {
-          showToast('Expense rejected.');
-          await invalidateCache.afterExpenseChange(item.projectId);
-          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
-        } else {
-          alert(res.message || 'Failed to reject expense.');
-        }
-      } else if (item.submissionType === 'MATERIAL') {
-        const res = await apiFetch<any>(`/api/materials/${item.id}/reject`, {
-          method: 'POST',
-          body: JSON.stringify({ reason, rejectionReason: reason }),
-        });
-        if (res.success) {
-          showToast('Material submission rejected.');
-          await invalidateCache.afterMaterialChange(item.projectId);
-          queryClient.invalidateQueries({ queryKey: ['daily-updates'] });
-        } else {
-          alert(res.message || 'Failed to reject material.');
-        }
-      }
-    } catch (err: any) {
-      alert(err.message || 'Action failed.');
-    }
+  // Explicit, separate wage disbursement for an already-approved labour record
+  const handleDisburse = async (item: any) => {
+    if (!confirm('Confirm that the wages for this labour record have been paid out?')) return;
+    const res = await apiFetch<any>(`/api/labour/${item.id}/disburse`, { method: 'POST' });
+    if (!res.success) return alert(res.message || 'Failed to disburse labour wages.');
+    showToast('Labour wages marked as disbursed.');
+    await refreshAfter(item);
+  };
+
+  const submitRejection = async (reason: string) => {
+    if (!rejectItem) return;
+    const endpoint =
+      rejectItem.submissionType === 'EXPENSE'
+        ? `/api/expenses/${rejectItem.id}/reject`
+        : rejectItem.submissionType === 'MATERIAL'
+        ? `/api/materials/${rejectItem.id}/reject`
+        : `/api/labour/${rejectItem.id}/reject`;
+    const res = await apiFetch<any>(endpoint, {
+      method: 'POST',
+      body: JSON.stringify({ rejectionReason: reason, reason }),
+    });
+    if (!res.success) throw new Error(res.message || 'Failed to reject submission.');
+    const item = rejectItem;
+    setRejectItem(null);
+    showToast('Submission rejected. The Site Engineer can now see the reason.');
+    await refreshAfter(item);
   };
 
   return (
@@ -210,6 +195,7 @@ export const DailyUpdatesPage: React.FC = () => {
             <option value="ALL">All Statuses</option>
             <option value="PENDING">Pending Approval</option>
             <option value="APPROVED">Approved / Verified</option>
+            <option value="DISBURSED">Labour Disbursed</option>
             <option value="REJECTED">Rejected</option>
           </Select>
         </div>
@@ -310,8 +296,13 @@ export const DailyUpdatesPage: React.FC = () => {
                             : 'bg-amber-100 text-amber-800 border border-amber-200'
                         }`}
                       >
-                        {item.status}
+                        {item.submissionType === 'LABOUR' && item.status === 'APPROVED' ? 'APPROVED · AWAITING DISBURSAL' : item.status}
                       </span>
+                      {item.status === 'REJECTED' && item.rejectionReason && (
+                        <p className="mt-1 text-[10px] text-rose-700 max-w-[200px] whitespace-normal break-words text-left mx-auto" title={item.rejectionReason}>
+                          Reason: {item.rejectionReason}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       {item.canApproveOrReject ? (
@@ -323,8 +314,23 @@ export const DailyUpdatesPage: React.FC = () => {
                             Approve
                           </button>
                           <button
-                            onClick={() => handleReject(item)}
+                            onClick={() => setRejectItem(item)}
                             className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold transition-colors"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      ) : item.canDisburse ? (
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleDisburse(item)}
+                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors"
+                          >
+                            Disburse
+                          </button>
+                          <button
+                            onClick={() => setRejectItem(item)}
+                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[11px] font-bold transition-colors"
                           >
                             Reject
                           </button>
@@ -340,6 +346,26 @@ export const DailyUpdatesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <RejectReasonModal
+        isOpen={Boolean(rejectItem)}
+        title={
+          rejectItem?.submissionType === 'MATERIAL'
+            ? 'Reject Material Delivery'
+            : rejectItem?.submissionType === 'LABOUR'
+            ? 'Reject Labour Attendance'
+            : 'Reject Expense Submission'
+        }
+        subjectLabel={
+          rejectItem
+            ? `${rejectItem.title} · ${rejectItem.projectName} · ${rejectItem.submittedByName}${
+                rejectItem.amount !== undefined ? ` · ${formatIndianCurrency(rejectItem.amount)}` : ''
+              }`
+            : undefined
+        }
+        onClose={() => setRejectItem(null)}
+        onSubmit={submitRejection}
+      />
     </div>
   );
 };
