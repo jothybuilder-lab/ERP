@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
+import { displayExpenseCategory } from '../services/projectFinance';
+import { requireRejectionReason, resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
 import { z } from 'zod';
 
 const EXPENSE_CATEGORIES = [
@@ -23,6 +25,7 @@ const createExpenseSchema = z.object({
   reportingPeriodStartDate: z.string().nullable().optional(),
   reportingPeriodEndDate: z.string().nullable().optional(),
   category: z.enum(EXPENSE_CATEGORIES),
+  customCategory: z.string().max(100, 'Custom category must be 100 characters or fewer.').nullable().optional(),
   expenseDate: z.string(),
   amount: z.coerce.number().positive('Expense amount must be greater than zero.'),
   paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).default('CASH'),
@@ -30,17 +33,38 @@ const createExpenseSchema = z.object({
   description: z.string().min(1, 'Detailed description is required.'),
   invoiceNumber: z.string().nullable().optional(),
   billNumber: z.string().nullable().optional(),
+}).superRefine((data, ctx) => {
+  if (data.category === 'OTHER' && !(data.customCategory || '').trim()) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['customCategory'],
+      message: 'Please enter a custom category name when "Other" is selected.',
+    });
+  }
 });
 
 const updateExpenseSchema = z.object({
   amount: z.coerce.number().positive().optional(),
   category: z.enum(EXPENSE_CATEGORIES).optional(),
+  customCategory: z.string().max(100).nullable().optional(),
   description: z.string().min(1).optional(),
   paidToVendor: z.string().min(1).optional(),
   paymentMode: z.enum(['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE']).optional(),
   invoiceNumber: z.string().nullable().optional(),
   reason: z.string().optional(), // Required for Admin post-approval edits
 });
+
+/** Normalises the custom category: kept only for OTHER, trimmed, never an empty string. */
+function normaliseCustomCategory(category: string, customCategory?: string | null): string | null {
+  if (category !== 'OTHER') return null;
+  const v = (customCategory || '').trim();
+  return v || null;
+}
+
+/** Adds a user-facing `displayCategory` (custom name when supplied) to an expense row. */
+function withDisplayCategory<T extends { category: string; customCategory?: string | null }>(e: T) {
+  return { ...e, displayCategory: displayExpenseCategory(e.category, e.customCategory) };
+}
 
 export class ExpenseController {
   /**
@@ -75,6 +99,9 @@ export class ExpenseController {
       if (submittedById && typeof submittedById === 'string') {
         whereClause.submittedById = submittedById;
       }
+
+      // Optional Extra Package scope: ?workPackageId=<id> | ORIGINAL
+      Object.assign(whereClause, workPackageFilter(req.query.workPackageId));
 
       const [expenses, dailyPending, weeklyPending, totalApproved, totalUnpaid] = await Promise.all([
         prisma.expense.findMany({
@@ -135,7 +162,7 @@ export class ExpenseController {
           countApprovedUnpaid: totalUnpaid,
         },
         data: expenses.map((e) => ({
-          ...e,
+          ...withDisplayCategory(e),
           approvalStatus: e.status,
         })),
       });
@@ -189,9 +216,16 @@ export class ExpenseController {
         return;
       }
 
+      const wpCheck = await resolveWorkPackageForProject(data.projectId, data.workPackageId);
+      if (!wpCheck.ok) {
+        res.status(wpCheck.status).json({ success: false, error: 'BadRequest', message: wpCheck.message });
+        return;
+      }
+
       const targetExpenseDate = new Date(data.expenseDate);
       const effectiveFrequency = data.frequency || data.submissionFrequency || 'DAILY';
       const effectiveInvoice = data.invoiceNumber || data.billNumber || null;
+      const customCategory = normaliseCustomCategory(data.category, data.customCategory);
 
       // Duplicate Prevention Check
       const potentialDuplicate = await prisma.expense.findFirst({
@@ -220,7 +254,7 @@ export class ExpenseController {
       const expense = await prisma.expense.create({
         data: {
           projectId: data.projectId,
-          workPackageId: data.workPackageId,
+          workPackageId: wpCheck.workPackageId,
           submittedById: user.id,
           submissionFrequency: effectiveFrequency,
           reportingPeriodStartDate: data.reportingPeriodStartDate
@@ -230,6 +264,7 @@ export class ExpenseController {
             ? new Date(data.reportingPeriodEndDate)
             : null,
           category: data.category,
+          customCategory,
           expenseDate: targetExpenseDate,
           amount: data.amount,
           paymentMode: data.paymentMode,
@@ -249,6 +284,7 @@ export class ExpenseController {
               newValues: JSON.stringify({
                 amount: data.amount,
                 category: data.category,
+                customCategory,
                 vendor: data.paidToVendor,
               }),
             },
@@ -266,13 +302,13 @@ export class ExpenseController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `${data.submissionFrequency} expense of ₹${data.amount} for "${data.paidToVendor}" (${data.category}) submitted by ${user.fullName}.`,
+        details: `${data.submissionFrequency} expense of ₹${data.amount} for "${data.paidToVendor}" (${displayExpenseCategory(data.category, customCategory)}) submitted by ${user.fullName}.`,
       });
 
       res.status(201).json({
         success: true,
         message: 'Expense submitted successfully and queued for Admin review.',
-        data: expense,
+        data: withDisplayCategory(expense),
       });
     } catch (error) {
       res.status(500).json({
@@ -335,9 +371,26 @@ export class ExpenseController {
       const data = validation.data;
       const isPostApprovalAdminEdit = existing.status === 'APPROVED' && user.role === 'ADMIN';
 
+      // Custom category must stay consistent with the (possibly changed) category
+      const nextCategory = data.category || existing.category;
+      const categoryTouched = data.category !== undefined || data.customCategory !== undefined;
+      const nextCustomCategory = normaliseCustomCategory(
+        nextCategory,
+        data.customCategory !== undefined ? data.customCategory : existing.customCategory
+      );
+      if (categoryTouched && nextCategory === 'OTHER' && !nextCustomCategory) {
+        res.status(400).json({
+          success: false,
+          error: 'BadRequest',
+          message: 'Please enter a custom category name when "Other" is selected.',
+        });
+        return;
+      }
+
       const previousValues = {
         amount: existing.amount,
         category: existing.category,
+        customCategory: existing.customCategory,
         description: existing.description,
         paidToVendor: existing.paidToVendor,
       };
@@ -347,6 +400,7 @@ export class ExpenseController {
         data: {
           ...(data.amount && { amount: data.amount }),
           ...(data.category && { category: data.category }),
+          ...(categoryTouched && { customCategory: nextCustomCategory }),
           ...(data.description && { description: data.description }),
           ...(data.paidToVendor && { paidToVendor: data.paidToVendor }),
           ...(data.paymentMode && { paymentMode: data.paymentMode }),
@@ -383,7 +437,7 @@ export class ExpenseController {
       res.status(200).json({
         success: true,
         message: 'Expense updated successfully.',
-        data: updated,
+        data: withDisplayCategory(updated),
       });
     } catch (error) {
       res.status(500).json({
@@ -477,7 +531,10 @@ export class ExpenseController {
     try {
       const user = req.user!;
       const { expenseId } = req.params;
-      const { rejectionReason } = req.body;
+
+      // Mandatory, non-whitespace rejection reason (accepts `rejectionReason` or `reason`)
+      const reason = requireRejectionReason(req.body, res);
+      if (reason === null) return;
 
       const expense = await prisma.expense.findUnique({
         where: { id: expenseId },
@@ -496,8 +553,6 @@ export class ExpenseController {
         });
         return;
       }
-
-      const reason = rejectionReason || 'Rejected by Administrator without specific note.';
 
       const updated = await prisma.expense.update({
         where: { id: expenseId },

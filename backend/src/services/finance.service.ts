@@ -1,4 +1,11 @@
 import { prisma } from '../lib/prisma';
+import {
+  computeProjectFinancials,
+  financeInputFromProject,
+  financeRecordSelects,
+  SpendBreakdown,
+  PackageFinancials,
+} from './projectFinance';
 
 export interface ProjectFinancialSummary {
   id: string;
@@ -10,23 +17,33 @@ export interface ProjectFinancialSummary {
   plannedEndDate: Date;
   clientName: string;
   clientPhone: string;
-  finalAcceptedQuotation: number; // Q_contract
-  allocatedBudget: number;        // B_allocated
-  actualExpenditure: number;      // E_approved
+  finalAcceptedQuotation: number; // Total Quoted Value (main contract + Extra Packages)
+  allocatedBudget: number;        // Total Allocated Budget (main + Extra Packages)
+  actualExpenditure: number;      // E_approved (all scopes, counted once)
   actualDisbursedSpend: number;   // E_paid
-  clientPaymentsReceived: number; // C_received
+  clientPaymentsReceived: number; // C_received = Σ recorded ClientPayment.amountReceived
   outstandingReceivable: number;  // R_client
-  budgetRemaining: number;        // B_remaining
+  budgetRemaining: number;        // B_remaining (floored at 0)
   budgetBurnPercent: number;      // Burn rate %
   fundingGap: number;             // Δ_funding
-  projectedProfit: number;        // P_projected
-  projectedMarginPercent: number; // Projected Margin %
-  realizedProfit: number;         // P_realized
+  projectedProfit: number;        // Expected Profit = Quoted − Allocated
+  projectedMarginPercent: number; // Expected Margin %
+  realizedProfit: number;         // Collections − Actual Expenditure (separate concept)
   isOverBudget: boolean;
   budgetOverrunAmount: number;
   hasFundingGap: boolean;
   isPaymentOverdue: boolean;
   daysOverdue: number;
+  // Consolidation detail (original contract + Extra Packages)
+  originalQuotedValue: number;
+  originalAllocatedBudget: number;
+  packagesQuotedValue: number;
+  packagesAllocatedBudget: number;
+  packageCount: number;
+  expectedProfit: number; // == projectedProfit (Quoted − Allocated)
+  budgetRemainingSigned: number; // Allocated − Actual (negative when over budget)
+  categoryBreakdown: SpendBreakdown;
+  packages: PackageFinancials[];
 }
 
 export interface AdminDashboardOverviewData {
@@ -89,10 +106,13 @@ export interface AdminDashboardOverviewData {
     budgetVsActualVsCollection: Array<{
       projectCode: string;
       projectName: string;
+      quoted: number;
       budget: number;
       expenditure: number;
       collection: number;
     }>;
+    /** Exactly four buckets: Materials, Labour, Expenses, Miscellaneous / Others (portfolio-wide). */
+    categoryBreakdown: Array<{ key: string; category: string; amount: number; percentage: number }>;
     expenseCategories: Array<{
       category: string;
       amount: number;
@@ -115,327 +135,207 @@ export interface AdminDashboardOverviewData {
   };
 }
 
+export const CATEGORY_BUCKETS: Array<{ key: 'materials' | 'labour' | 'expenses' | 'miscellaneous'; label: string }> = [
+  { key: 'materials', label: 'Materials' },
+  { key: 'labour', label: 'Labour' },
+  { key: 'expenses', label: 'Expenses' },
+  { key: 'miscellaneous', label: 'Miscellaneous / Others' },
+];
+
+/** Converts a SpendBreakdown into the four-slice chart dataset with automatic percentages. */
+export function toCategorySlices(b: SpendBreakdown) {
+  return CATEGORY_BUCKETS.map(({ key, label }) => ({
+    key,
+    category: label,
+    amount: b[key],
+    percentage: b.total > 0 ? Number(((b[key] / b.total) * 100).toFixed(1)) : 0,
+  }));
+}
+
+const projectFinanceInclude = {
+  client: true,
+  ...financeRecordSelects,
+};
+
+function buildSummary(project: any, now: Date): ProjectFinancialSummary {
+  const f = computeProjectFinancials(financeInputFromProject(project));
+  const c = f.consolidated;
+  const isPastDue = new Date(project.plannedEndDate) < now;
+  const isPaymentOverdue = isPastDue && c.outstandingReceivable > 0;
+  const daysOverdue = isPaymentOverdue
+    ? Math.floor((now.getTime() - new Date(project.plannedEndDate).getTime()) / (1000 * 60 * 60 * 24))
+    : 0;
+
+  return {
+    id: project.id,
+    projectCode: project.projectCode,
+    projectName: project.projectName,
+    status: project.status,
+    siteAddress: project.siteAddress,
+    plannedStartDate: project.plannedStartDate,
+    plannedEndDate: project.plannedEndDate,
+    clientName: project.client?.name || 'Unknown Client',
+    clientPhone: project.client?.phone || 'N/A',
+    finalAcceptedQuotation: c.quotedValue,
+    allocatedBudget: c.allocatedBudget,
+    actualExpenditure: c.actualExpenditure,
+    actualDisbursedSpend: c.disbursedSpend,
+    clientPaymentsReceived: c.clientPaymentsReceived,
+    outstandingReceivable: c.outstandingReceivable,
+    budgetRemaining: c.remainingBudget,
+    budgetBurnPercent: c.budgetBurnPercent,
+    fundingGap: c.fundingGap,
+    projectedProfit: c.expectedProfit,
+    projectedMarginPercent: c.expectedMarginPercent,
+    realizedProfit: c.realizedProfit,
+    isOverBudget: c.isOverBudget,
+    budgetOverrunAmount: c.budgetOverrunAmount,
+    hasFundingGap: c.hasFundingGap,
+    isPaymentOverdue,
+    daysOverdue,
+    originalQuotedValue: f.original.quotedValue,
+    originalAllocatedBudget: f.original.allocatedBudget,
+    packagesQuotedValue: c.packagesQuotedValue,
+    packagesAllocatedBudget: c.packagesAllocatedBudget,
+    packageCount: c.packageCount,
+    expectedProfit: c.expectedProfit,
+    budgetRemainingSigned: c.remainingBudgetSigned,
+    categoryBreakdown: c.breakdown,
+    packages: f.packages,
+  };
+}
+
 export class FinanceService {
   /**
-   * Calculate comprehensive financial metrics for a single project according to approved Phase 8 formulas.
+   * Consolidated financial metrics for a single project (original contract + Extra Packages).
+   * Client collections = sum of recorded ClientPayment rows (never the quotation amount).
    */
   static async calculateProjectFinancials(projectId: string): Promise<ProjectFinancialSummary | null> {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      include: {
-        client: true,
-        budgets: {
-          include: {
-            revisions: { orderBy: { createdAt: 'desc' } },
-          },
-        },
-        quotations: {
-          orderBy: { createdAt: 'desc' },
-        },
-        expenses: true,
-        materialRecords: true,
-        labourRecords: true,
-        clientPayments: true,
-      },
+      include: projectFinanceInclude,
     });
-
     if (!project) return null;
-
-    // 1. Final Accepted Quotation (Q_contract)
-    const acceptedQuotation = project.quotations.find((q) => q.status === 'ACCEPTED') || project.quotations[0];
-    const finalAcceptedQuotation = acceptedQuotation?.grandTotal || 0.0;
-
-    // 2. Approved Allocated Budget (B_allocated)
-    const activeBudget = project.budgets[0];
-    const allocatedBudget = activeBudget?.totalAllocatedBudget || 0.0;
-
-    // 3. Actual Project Expenditure (E_approved & E_paid = Verified Expenses + Verified Materials + Disbursed Labour)
-    const approvedExpenses = project.expenses.filter((e) => e.status === 'APPROVED');
-    const expSpend = approvedExpenses.reduce((sum, e) => sum + e.amount, 0);
-    const paidExpSpend = approvedExpenses.filter((e) => e.paymentStatus === 'PAID').reduce((sum, e) => sum + e.amount, 0);
-
-    const verifiedMaterials = (project.materialRecords || []).filter((m) => m.verificationStatus === 'VERIFIED');
-    const matSpend = verifiedMaterials.reduce((sum, m) => sum + m.totalCost, 0);
-    const paidMatSpend = verifiedMaterials.filter((m) => m.paymentStatus === 'PAID').reduce((sum, m) => sum + m.totalCost, 0);
-
-    const disbursedLabour = (project.labourRecords || []).filter((l) => l.paymentStatus === 'DISBURSED');
-    const labourSpend = disbursedLabour.reduce((sum, l) => sum + l.totalWage, 0);
-
-    const actualExpenditure = expSpend + matSpend + labourSpend;
-    const actualDisbursedSpend = paidExpSpend + paidMatSpend + labourSpend;
-
-    // 4. Client Payments Received (C_received)
-    const clientPaymentsReceived = project.clientPayments.reduce((sum, p) => sum + p.amountReceived, 0);
-
-    // 5. Remaining Client Receivable (R_client = max(0, Q_contract - C_received))
-    const outstandingReceivable = Math.max(0, finalAcceptedQuotation - clientPaymentsReceived);
-
-    // 6. Budget Remaining (B_remaining = max(0, B_allocated - E_approved)) & Burn Rate
-    const budgetRemaining = Math.max(0, allocatedBudget - actualExpenditure);
-    const budgetBurnPercent = allocatedBudget > 0 ? Number(((actualExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;
-
-    // 7. Company-Funded Expenditure Gap (Δ_funding = max(0, E_approved - C_received))
-    const fundingGap = Math.max(0, actualExpenditure - clientPaymentsReceived);
-
-    // 8. Profit Metrics (P_projected = Q_contract - B_allocated, P_realized = C_received - E_approved)
-    const projectedProfit = finalAcceptedQuotation - allocatedBudget;
-    const projectedMarginPercent = finalAcceptedQuotation > 0 
-      ? Number(((projectedProfit / finalAcceptedQuotation) * 100).toFixed(1)) 
-      : 0;
-    const realizedProfit = clientPaymentsReceived - actualExpenditure;
-
-    // Alert indicators
-    const isOverBudget = actualExpenditure > allocatedBudget;
-    const budgetOverrunAmount = Math.max(0, actualExpenditure - allocatedBudget);
-    const hasFundingGap = actualExpenditure > clientPaymentsReceived;
-
-    // Overdue indicator
-    const now = new Date();
-    const isCompleted = project.status === 'Completed';
-    const isPastDue = new Date(project.plannedEndDate) < now;
-    const isPaymentOverdue = isPastDue && outstandingReceivable > 0;
-    const daysOverdue = isPaymentOverdue 
-      ? Math.floor((now.getTime() - new Date(project.plannedEndDate).getTime()) / (1000 * 60 * 60 * 24))
-      : 0;
-
-    return {
-      id: project.id,
-      projectCode: project.projectCode,
-      projectName: project.projectName,
-      status: project.status,
-      siteAddress: project.siteAddress,
-      plannedStartDate: project.plannedStartDate,
-      plannedEndDate: project.plannedEndDate,
-      clientName: project.client?.name || 'Unknown Client',
-      clientPhone: project.client?.phone || 'N/A',
-      finalAcceptedQuotation,
-      allocatedBudget,
-      actualExpenditure,
-      actualDisbursedSpend,
-      clientPaymentsReceived,
-      outstandingReceivable,
-      budgetRemaining,
-      budgetBurnPercent,
-      fundingGap,
-      projectedProfit,
-      projectedMarginPercent,
-      realizedProfit,
-      isOverBudget,
-      budgetOverrunAmount,
-      hasFundingGap,
-      isPaymentOverdue,
-      daysOverdue,
-    };
+    return buildSummary(project, new Date());
   }
 
   /**
-   * Generate complete Executive Overview for the Admin Dashboard.
+   * Generate complete Executive Overview for the Admin Dashboard / Financial Overview.
    */
   static async getAdminDashboardOverview(): Promise<AdminDashboardOverviewData> {
     const projects = await prisma.project.findMany({
-      include: {
-        client: true,
-        budgets: {
-          include: {
-            revisions: { orderBy: { createdAt: 'desc' } },
-          },
-        },
-        quotations: {
-          orderBy: { createdAt: 'desc' },
-        },
-        expenses: true,
-        materialRecords: true,
-        labourRecords: true,
-        clientPayments: true,
-      },
+      include: projectFinanceInclude,
       orderBy: { createdAt: 'desc' },
     });
 
-    const projectSummaries: ProjectFinancialSummary[] = [];
+    const now = new Date();
+    const projectSummaries = projects.map((p) => buildSummary(p, now));
 
-    let totalAllocatedBudget = 0;
-    let totalActualExpenditure = 0;
-    let totalDisbursedSpend = 0;
-    let totalClientPaymentsReceived = 0;
-    let totalOutstandingClientReceivables = 0;
-    let totalCompanyFundingGap = 0;
-    let totalProjectedProfit = 0;
+    const sum = (fn: (p: ProjectFinancialSummary) => number) => projectSummaries.reduce((s, p) => s + fn(p), 0);
+    const totalAllocatedBudget = sum((p) => p.allocatedBudget);
+    const totalActualExpenditure = sum((p) => p.actualExpenditure);
+    const totalDisbursedSpend = sum((p) => p.actualDisbursedSpend);
+    const totalClientPaymentsReceived = sum((p) => p.clientPaymentsReceived);
+    const totalOutstandingClientReceivables = sum((p) => p.outstandingReceivable);
+    const totalCompanyFundingGap = sum((p) => p.fundingGap);
+    const totalProjectedProfit = sum((p) => p.projectedProfit);
 
     const budgetExceededAlerts: AdminDashboardOverviewData['alerts']['budgetExceeded'] = [];
     const fundingGapAlerts: AdminDashboardOverviewData['alerts']['fundingGap'] = [];
     const paymentOverdueAlerts: AdminDashboardOverviewData['alerts']['paymentOverdue'] = [];
 
-    const now = new Date();
-
-    for (const project of projects) {
-      const acceptedQuotation = project.quotations.find((q) => q.status === 'ACCEPTED') || project.quotations[0];
-      const finalAcceptedQuotation = acceptedQuotation?.grandTotal || 0.0;
-      const activeBudget = project.budgets[0];
-      const allocatedBudget = activeBudget?.totalAllocatedBudget || 0.0;
-
-      // 3-way combined verified expenditure (Daily Expenses + Materials + Disbursed Labour)
-      const approvedExpenses = project.expenses.filter((e) => e.status === 'APPROVED');
-      const expSpend = approvedExpenses.reduce((sum, e) => sum + e.amount, 0);
-      const paidExpSpend = approvedExpenses.filter((e) => e.paymentStatus === 'PAID').reduce((sum, e) => sum + e.amount, 0);
-
-      const verifiedMaterials = (project.materialRecords || []).filter((m) => m.verificationStatus === 'VERIFIED');
-      const matSpend = verifiedMaterials.reduce((sum, m) => sum + m.totalCost, 0);
-      const paidMatSpend = verifiedMaterials.filter((m) => m.paymentStatus === 'PAID').reduce((sum, m) => sum + m.totalCost, 0);
-
-      const disbursedLabour = (project.labourRecords || []).filter((l) => l.paymentStatus === 'DISBURSED');
-      const labourSpend = disbursedLabour.reduce((sum, l) => sum + l.totalWage, 0);
-
-      const actualExpenditure = expSpend + matSpend + labourSpend;
-      const actualDisbursedSpend = paidExpSpend + paidMatSpend + labourSpend;
-
-      const clientPaymentsReceived = project.clientPayments.reduce((sum, p) => sum + p.amountReceived, 0);
-      const outstandingReceivable = Math.max(0, finalAcceptedQuotation - clientPaymentsReceived);
-      const budgetRemaining = Math.max(0, allocatedBudget - actualExpenditure);
-      const budgetBurnPercent = allocatedBudget > 0 ? Number(((actualExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;
-      const fundingGap = Math.max(0, actualExpenditure - clientPaymentsReceived);
-
-      const projectedProfit = finalAcceptedQuotation - allocatedBudget;
-      const projectedMarginPercent = finalAcceptedQuotation > 0 
-        ? Number(((projectedProfit / finalAcceptedQuotation) * 100).toFixed(1)) 
-        : 0;
-      const realizedProfit = clientPaymentsReceived - actualExpenditure;
-
-      const isOverBudget = actualExpenditure > allocatedBudget;
-      const budgetOverrunAmount = Math.max(0, actualExpenditure - allocatedBudget);
-      const hasFundingGap = actualExpenditure > clientPaymentsReceived;
-
-      const isPastDue = new Date(project.plannedEndDate) < now;
-      const isPaymentOverdue = isPastDue && outstandingReceivable > 0;
-      const daysOverdue = isPaymentOverdue 
-        ? Math.floor((now.getTime() - new Date(project.plannedEndDate).getTime()) / (1000 * 60 * 60 * 24))
-        : 0;
-
-      // Accumulate aggregates
-      totalAllocatedBudget += allocatedBudget;
-      totalActualExpenditure += actualExpenditure;
-      totalDisbursedSpend += actualDisbursedSpend;
-      totalClientPaymentsReceived += clientPaymentsReceived;
-      totalOutstandingClientReceivables += outstandingReceivable;
-      totalCompanyFundingGap += fundingGap;
-      totalProjectedProfit += projectedProfit;
-
-      // Check Alerts
-      if (isOverBudget) {
+    for (const p of projectSummaries) {
+      if (p.isOverBudget) {
         budgetExceededAlerts.push({
-          projectId: project.id,
-          projectCode: project.projectCode,
-          projectName: project.projectName,
-          allocatedBudget,
-          actualExpenditure,
-          overrunAmount: budgetOverrunAmount,
+          projectId: p.id,
+          projectCode: p.projectCode,
+          projectName: p.projectName,
+          allocatedBudget: p.allocatedBudget,
+          actualExpenditure: p.actualExpenditure,
+          overrunAmount: p.budgetOverrunAmount,
           severity: 'CRITICAL',
         });
       }
-
-      if (hasFundingGap) {
+      if (p.hasFundingGap) {
         fundingGapAlerts.push({
-          projectId: project.id,
-          projectCode: project.projectCode,
-          projectName: project.projectName,
-          actualExpenditure,
-          clientPaymentsReceived,
-          fundingGapAmount: fundingGap,
+          projectId: p.id,
+          projectCode: p.projectCode,
+          projectName: p.projectName,
+          actualExpenditure: p.actualExpenditure,
+          clientPaymentsReceived: p.clientPaymentsReceived,
+          fundingGapAmount: p.fundingGap,
           severity: 'WARNING',
         });
       }
-
-      if (isPaymentOverdue) {
+      if (p.isPaymentOverdue) {
         paymentOverdueAlerts.push({
-          projectId: project.id,
-          projectCode: project.projectCode,
-          projectName: project.projectName,
-          clientName: project.client?.name || 'Unknown',
-          clientPhone: project.client?.phone || 'N/A',
-          outstandingReceivable,
-          plannedEndDate: project.plannedEndDate.toISOString(),
-          daysOverdue,
+          projectId: p.id,
+          projectCode: p.projectCode,
+          projectName: p.projectName,
+          clientName: p.clientName,
+          clientPhone: p.clientPhone,
+          outstandingReceivable: p.outstandingReceivable,
+          plannedEndDate: new Date(p.plannedEndDate).toISOString(),
+          daysOverdue: p.daysOverdue,
           severity: 'WARNING',
         });
       }
-
-      projectSummaries.push({
-        id: project.id,
-        projectCode: project.projectCode,
-        projectName: project.projectName,
-        status: project.status,
-        siteAddress: project.siteAddress,
-        plannedStartDate: project.plannedStartDate,
-        plannedEndDate: project.plannedEndDate,
-        clientName: project.client?.name || 'Unknown Client',
-        clientPhone: project.client?.phone || 'N/A',
-        finalAcceptedQuotation,
-        allocatedBudget,
-        actualExpenditure,
-        actualDisbursedSpend,
-        clientPaymentsReceived,
-        outstandingReceivable,
-        budgetRemaining,
-        budgetBurnPercent,
-        fundingGap,
-        projectedProfit,
-        projectedMarginPercent,
-        realizedProfit,
-        isOverBudget,
-        budgetOverrunAmount,
-        hasFundingGap,
-        isPaymentOverdue,
-        daysOverdue,
-      });
     }
 
-    // Pending counts
-    const pendingExpensesCount = await prisma.expense.count({
-      where: { status: 'PENDING' },
-    });
+    const [pendingExpensesCount, pendingMaterialsCount, unpaidExpensesCount, unpaidMaterialsCount] = await Promise.all([
+      prisma.expense.count({ where: { status: 'PENDING' } }),
+      prisma.materialRecord.count({ where: { verificationStatus: 'PENDING' } }),
+      prisma.expense.count({ where: { status: 'APPROVED', paymentStatus: 'UNPAID' } }),
+      prisma.materialRecord.count({ where: { verificationStatus: 'VERIFIED', paymentStatus: 'UNPAID' } }),
+    ]);
 
-    const pendingMaterialsCount = await prisma.materialRecord.count({
-      where: { verificationStatus: 'PENDING' },
-    });
-
-    const unpaidExpensesCount = await prisma.expense.count({
-      where: { status: 'APPROVED', paymentStatus: 'UNPAID' },
-    });
-
-    const unpaidMaterialsCount = await prisma.materialRecord.count({
-      where: { verificationStatus: 'VERIFIED', paymentStatus: 'UNPAID' },
-    });
-
-    // Chart 1: Budget vs Actual vs Collection per project
+    // Chart 1: Quoted vs Budget vs Actual vs Collection per project (consolidated incl. packages)
     const budgetVsActualVsCollection = projectSummaries.map((p) => ({
       projectCode: p.projectCode,
       projectName: p.projectName,
+      quoted: p.finalAcceptedQuotation,
       budget: p.allocatedBudget,
       expenditure: p.actualExpenditure,
       collection: p.clientPaymentsReceived,
     }));
 
-    // Chart 2: Expense categories distribution across approved expenses
+    // Chart 2: Four-bucket category breakdown (portfolio-wide).
+    // Per-project buckets are available in projectBreakdown[].categoryBreakdown.
+    const portfolioBreakdown: SpendBreakdown = projectSummaries.reduce(
+      (acc, p) => ({
+        materials: acc.materials + p.categoryBreakdown.materials,
+        labour: acc.labour + p.categoryBreakdown.labour,
+        expenses: acc.expenses + p.categoryBreakdown.expenses,
+        miscellaneous: acc.miscellaneous + p.categoryBreakdown.miscellaneous,
+        total: acc.total + p.categoryBreakdown.total,
+        disbursed: acc.disbursed + p.categoryBreakdown.disbursed,
+      }),
+      { materials: 0, labour: 0, expenses: 0, miscellaneous: 0, total: 0, disbursed: 0 }
+    );
+    const categoryBreakdown = toCategorySlices(portfolioBreakdown);
+
+    // Raw approved expense categories (kept for backward compatibility of the API contract)
     const approvedExpensesList = await prisma.expense.findMany({
       where: { status: 'APPROVED' },
       select: { category: true, amount: true },
     });
-
     const expenseCategoryMap: Record<string, { amount: number; count: number }> = {};
     for (const exp of approvedExpensesList) {
       const cat = exp.category || 'MISCELLANEOUS';
-      if (!expenseCategoryMap[cat]) {
-        expenseCategoryMap[cat] = { amount: 0, count: 0 };
-      }
+      if (!expenseCategoryMap[cat]) expenseCategoryMap[cat] = { amount: 0, count: 0 };
       expenseCategoryMap[cat].amount += exp.amount;
       expenseCategoryMap[cat].count += 1;
     }
-
-    const expenseCategories = Object.entries(expenseCategoryMap).map(([category, val]) => ({
-      category,
-      amount: val.amount,
-      count: val.count,
-      percentage: totalActualExpenditure > 0 ? Number(((val.amount / totalActualExpenditure) * 100).toFixed(1)) : 0,
-    })).sort((a, b) => b.amount - a.amount);
+    const totalApprovedExpenseAmount = approvedExpensesList.reduce((s, e) => s + e.amount, 0);
+    const expenseCategories = Object.entries(expenseCategoryMap)
+      .map(([category, val]) => ({
+        category,
+        amount: val.amount,
+        count: val.count,
+        percentage:
+          totalApprovedExpenseAmount > 0 ? Number(((val.amount / totalApprovedExpenseAmount) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.amount - a.amount);
 
     // Chart 3: Material category costs & quantities across verified materials
     const verifiedMaterialsList = await prisma.materialRecord.findMany({
@@ -462,20 +362,23 @@ export class FinanceService {
       materialCategoryMap[cat].count += 1;
     }
 
-    const materialCategories = Object.entries(materialCategoryMap).map(([category, data]) => ({
-      category,
-      totalCost: data.totalCost,
-      totalQuantity: data.totalQuantity,
-      percentage: totalVerifiedMaterialCost > 0 ? Number(((data.totalCost / totalVerifiedMaterialCost) * 100).toFixed(1)) : 0,
-      itemsCount: data.count,
-    })).sort((a, b) => b.totalCost - a.totalCost);
+    const materialCategories = Object.entries(materialCategoryMap)
+      .map(([category, data]) => ({
+        category,
+        totalCost: data.totalCost,
+        totalQuantity: data.totalQuantity,
+        percentage:
+          totalVerifiedMaterialCost > 0 ? Number(((data.totalCost / totalVerifiedMaterialCost) * 100).toFixed(1)) : 0,
+        itemsCount: data.count,
+      }))
+      .sort((a, b) => b.totalCost - a.totalCost);
 
     // Chart 4: Labour cost breakdown
     const labourRecords = await prisma.labourRecord.findMany({
       select: { tradeType: true, totalWage: true, workerCount: true },
     });
 
-    const totalLabourWage = labourRecords.reduce((sum, l) => sum + l.totalWage, 0);
+    const totalLabourWage = labourRecords.reduce((s, l) => s + l.totalWage, 0);
     const labourMap: Record<string, { totalWage: number; workerCount: number }> = {};
     for (const l of labourRecords) {
       const trade = l.tradeType || 'General Worker';
@@ -486,17 +389,18 @@ export class FinanceService {
       labourMap[trade].workerCount += l.workerCount;
     }
 
-    const labourCosts = Object.entries(labourMap).map(([tradeType, data]) => ({
-      tradeType,
-      totalWage: data.totalWage,
-      workerCount: data.workerCount,
-      percentage: totalLabourWage > 0 ? Number(((data.totalWage / totalLabourWage) * 100).toFixed(1)) : 0,
-    })).sort((a, b) => b.totalWage - a.totalWage);
+    const labourCosts = Object.entries(labourMap)
+      .map(([tradeType, data]) => ({
+        tradeType,
+        totalWage: data.totalWage,
+        workerCount: data.workerCount,
+        percentage: totalLabourWage > 0 ? Number(((data.totalWage / totalLabourWage) * 100).toFixed(1)) : 0,
+      }))
+      .sort((a, b) => b.totalWage - a.totalWage);
 
     const totalBudgetRemaining = Math.max(0, totalAllocatedBudget - totalActualExpenditure);
-    const overallBurnPercent = totalAllocatedBudget > 0 
-      ? Number(((totalActualExpenditure / totalAllocatedBudget) * 100).toFixed(1)) 
-      : 0;
+    const overallBurnPercent =
+      totalAllocatedBudget > 0 ? Number(((totalActualExpenditure / totalAllocatedBudget) * 100).toFixed(1)) : 0;
     const totalRealizedProfit = totalClientPaymentsReceived - totalActualExpenditure;
 
     return {
@@ -531,6 +435,7 @@ export class FinanceService {
       projectBreakdown: projectSummaries,
       charts: {
         budgetVsActualVsCollection,
+        categoryBreakdown,
         expenseCategories,
         materialCategories,
         labourCosts,
@@ -563,8 +468,8 @@ export class FinanceService {
       orderBy: { deliveryDate: 'desc' },
     });
 
-    const totalCost = records.reduce((sum, r) => sum + r.totalCost, 0);
-    const totalQuantity = records.reduce((sum, r) => sum + r.quantity, 0);
+    const totalCost = records.reduce((s, r) => s + r.totalCost, 0);
+    const totalQuantity = records.reduce((s, r) => s + r.quantity, 0);
 
     return {
       category,
@@ -600,7 +505,7 @@ export class FinanceService {
       orderBy: { expenseDate: 'desc' },
     });
 
-    const totalAmount = records.reduce((sum, r) => sum + r.amount, 0);
+    const totalAmount = records.reduce((s, r) => s + r.amount, 0);
 
     return {
       category: category.toUpperCase(),
@@ -610,4 +515,3 @@ export class FinanceService {
     };
   }
 }
-

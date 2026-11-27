@@ -32,6 +32,7 @@ model User {
   labourLogs         LabourRecord[]      @relation("LabourRecorded")
   materialLogs       MaterialRecord[]    @relation("MaterialsRecorded")
   materialsVerified  MaterialRecord[]    @relation("MaterialsVerified")
+  labourReviewed     LabourRecord[]      @relation("LabourReviewed")
   paymentsRecorded   ClientPayment[]     @relation("PaymentsRecorded")
   updatesSubmitted   ProjectUpdate[]     @relation("UpdatesSubmitted")
   auditLogs          AuditLog[]          @relation("UserAuditLogs")
@@ -116,15 +117,21 @@ model WorkPackage {
   quotationAmount  Float     @default(0.0) // SENSITIVE: Quotation value if billed separately
   startDate        DateTime?
   endDate          DateTime?
+  // Extra Package lifecycle: archived packages are read-only but their history and
+  // financials stay part of the consolidated project figures.
+  isArchived       Boolean   @default(false)
+  archivedAt       DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
   expenses         Expense[]
   labourRecords    LabourRecord[]
   materialRecords  MaterialRecord[]
+  quotations       Quotation[]
 
   @@index([projectId])
   @@index([status])
+  @@index([isArchived])
 }
 
 model ProjectAssignment {
@@ -144,6 +151,8 @@ model Quotation {
   id                   String          @id @default(uuid())
   projectId            String
   project              Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  workPackageId        String?         // Set when the quotation belongs to an Extra Package (not the main contract)
+  workPackage          WorkPackage?    @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
   quotationNumber      String          @unique
   version              Int             @default(1)
   totalQuotationAmount Float           @default(0.0) // SENSITIVE: Subtotal of items
@@ -168,6 +177,7 @@ model Quotation {
   clientPayments ClientPayment[]
 
   @@index([projectId])
+  @@index([workPackageId])
   @@index([quotationNumber])
 }
 
@@ -236,6 +246,7 @@ model Expense {
   reportingPeriodStartDate  DateTime?        // For weekly consolidated reports
   reportingPeriodEndDate    DateTime?        // For weekly consolidated reports
   category                  String           // TRANSPORT, FUEL, FOOD, MISCELLANEOUS, MATERIAL, LABOUR, EQUIPMENT, UTILITIES, OTHER
+  customCategory            String?          // Admin/Engineer supplied name when category = OTHER (e.g. "Equipment Rental")
   expenseDate               DateTime
   amount                    Float
   paymentMode               String           @default("CASH") // CASH, UPI, BANK_TRANSFER, CHEQUE
@@ -303,13 +314,20 @@ model LabourRecord {
   totalHours        Float        @default(8.0)
   wageRate          Float        @default(0.0)
   totalWage         Float
-  paymentStatus     String       @default("PENDING") // PENDING, DISBURSED
+  paymentStatus     String       @default("PENDING") // PENDING, DISBURSED (REJECTED kept for legacy rows)
+  approvalStatus    String       @default("PENDING") // PENDING, APPROVED, REJECTED — Admin-only review, separate from disbursement
+  reviewedById      String?
+  reviewedBy        User?        @relation("LabourReviewed", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt        DateTime?
+  rejectionReason   String?
+  disbursedAt       DateTime?
   notes         String?
   createdAt     DateTime     @default(now())
 
   @@index([projectId])
   @@index([workPackageId])
   @@index([workDate])
+  @@index([approvalStatus])
 }
 
 model MaterialRecord {

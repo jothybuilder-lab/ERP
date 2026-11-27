@@ -214,7 +214,7 @@ describe('Phase 4: Project Management, Work Packages & Budget Rules Test Suite',
       expect(res.status).toBe(403);
     });
 
-    it('Site Engineer sees ONLY the new approved allocated budget, NOT quotation or profit info', async () => {
+    it('Site Engineer sees NO budget, quotation or profit info (operational view only)', async () => {
       const res = await request(app)
         .get(`/api/projects/${createdProjectId}`)
         .set('Authorization', `Bearer ${engineerToken}`);
@@ -222,14 +222,18 @@ describe('Phase 4: Project Management, Work Packages & Budget Rules Test Suite',
       expect(res.status).toBe(200);
       const data = res.body.data;
 
-      // Engineer sees new approved budget
-      expect(data.financialSummary.approvedAllocatedBudget).toBe(4600000);
+      // Engineer sees operational details only
+      expect(data.projectName).toBeDefined();
 
-      // Engineer CANNOT see contract quotation or profit
-      expect(data.financialSummary.finalAcceptedQuotationAmount).toBeUndefined();
-      expect(data.financialSummary.estimatedProfit).toBeUndefined();
-      expect(data.financialSummary.realizedProfit).toBeUndefined();
+      // Engineer CANNOT see allocated budget, contract quotation or profit
+      expect(data.financialSummary).toBeUndefined();
+      expect(data.approvedAllocatedBudget).toBeUndefined();
+      expect(data.allocatedBudget).toBeUndefined();
+      expect(data.finalAcceptedQuotationAmount).toBeUndefined();
+      expect(data.estimatedProfit).toBeUndefined();
+      expect(data.realizedProfit).toBeUndefined();
       expect(data.quotations).toBeUndefined();
+      expect(data.budgets).toBeUndefined();
     });
   });
 

@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
-import { QuotationService } from '../services/quotation.service';
+import { QuotationService, QuotationValidationError } from '../services/quotation.service';
 import { z } from 'zod';
 
 const createQuotationSchema = z.object({
   projectId: z.string().min(1, 'Project ID is required.'),
+  workPackageId: z.string().min(1).nullable().optional(),
   quotationNumber: z.string().optional(),
   isAdditionalWork: z.boolean().optional().default(false),
   validityDays: z.number().int().positive().optional().default(30),
@@ -68,6 +69,10 @@ export class QuotationController {
         data: quotation,
       });
     } catch (error: any) {
+      if (error instanceof QuotationValidationError) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: error.message });
+        return;
+      }
       console.error('Error creating quotation:', error);
       res.status(500).json({
         success: false,
@@ -239,6 +244,35 @@ export class QuotationController {
         error: 'InternalServerError',
         message: error.message || 'Failed to accept quotation.',
       });
+    }
+  }
+
+  /**
+   * Link / unlink an existing quotation to an Extra Package of the same project (Strictly Admin).
+   * Body: { workPackageId: string | null }
+   */
+  static async linkToPackage(req: Request, res: Response): Promise<void> {
+    try {
+      const user = req.user!;
+      const { id } = req.params;
+      const raw = req.body?.workPackageId;
+      if (raw !== null && raw !== undefined && typeof raw !== 'string') {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'workPackageId must be a string or null.' });
+        return;
+      }
+      const updated = await QuotationService.linkQuotationToPackage(id, raw || null, user.id);
+      res.status(200).json({
+        success: true,
+        message: raw ? `Quotation linked to Extra Package "${updated.workPackage?.packageName}".` : 'Quotation detached from Extra Package.',
+        data: updated,
+      });
+    } catch (error: any) {
+      if (error instanceof QuotationValidationError) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: error.message });
+        return;
+      }
+      console.error('Error linking quotation to package:', error);
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to link quotation.' });
     }
   }
 }

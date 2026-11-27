@@ -245,14 +245,14 @@ describe('Phase 11: Reports and PDF/Excel Exports Test Suite', () => {
       expect(res.body.success).toBe(false);
     });
 
-    it('should allow assigned Site Engineer to access operational EXPENSES report with commercial figures stripped', async () => {
-      const res = await request(app)
-        .get(`/api/reports/data?projectId=${testProject.id}&reportType=EXPENSES`)
-        .set('Authorization', `Bearer ${engineerToken}`);
-
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
-      expect(res.body.data.records.length).toBe(2);
+    it('should block Site Engineers from ALL report endpoints (Reports & Exports is Admin-only)', async () => {
+      for (const path of ['data', 'pdf', 'preview', 'excel']) {
+        const res = await request(app)
+          .get(`/api/reports/${path}?projectId=${testProject.id}&reportType=EXPENSES`)
+          .set('Authorization', `Bearer ${engineerToken}`);
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+      }
     });
   });
 

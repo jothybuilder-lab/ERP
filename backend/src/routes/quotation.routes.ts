@@ -26,5 +26,8 @@ router.get('/:id/preview', QuotationController.previewPdf);
 // Accept quotation: Strictly Admin
 router.post('/:id/accept', QuotationController.acceptQuotation);
 
+// Link / unlink a quotation to an Extra Package of the same project: Strictly Admin
+router.patch('/:id/package', QuotationController.linkToPackage);
+
 export default router;
 
