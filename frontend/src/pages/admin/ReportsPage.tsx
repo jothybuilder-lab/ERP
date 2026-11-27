@@ -321,24 +321,29 @@ export const ReportsPage: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="flex flex-col items-stretch gap-2.5 sm:flex-row sm:items-center sm:flex-wrap">
             <button
               type="button"
               onClick={() => handleExport('pdf')}
-              disabled={!selectedProjectId || isExportingPdf}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-rose-600 via-rose-500 to-red-600 hover:from-rose-500 hover:to-red-500 active:scale-[0.98] border border-rose-400/40 transition-all shadow-md shadow-rose-950/40 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              disabled={isExportingPdf}
+              style={{
+                background: 'linear-gradient(to right, #e11d48, #f43f5e, #dc2626)',
+                color: '#ffffff',
+                opacity: isExportingPdf ? 0.7 : 1,
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black border border-rose-400/50 transition-all shadow-lg active:scale-[0.98] cursor-pointer whitespace-nowrap"
               title="Download formatted Corporate PDF report"
             >
               {isExportingPdf ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                  <span>Generating PDF...</span>
+                  <RefreshCw className="w-4 h-4 animate-spin" style={{ color: '#fff' }} />
+                  <span style={{ color: '#fff' }}>Generating PDF...</span>
                 </>
               ) : (
                 <>
-                  <Download className="w-4 h-4 text-white" />
-                  <span>Download PDF</span>
-                  <span className="text-[10px] font-mono bg-black/25 text-rose-100 px-1.5 py-0.5 rounded font-black tracking-wide">
+                  <Download className="w-4 h-4" style={{ color: '#fff' }} />
+                  <span style={{ color: '#fff' }}>Download PDF</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded font-black tracking-wide" style={{ background: 'rgba(0,0,0,0.25)', color: '#fecdd3' }}>
                     PDF
                   </span>
                 </>
@@ -347,20 +352,25 @@ export const ReportsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => handleExport('excel')}
-              disabled={!selectedProjectId || isExportingExcel}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-black text-white bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] border border-emerald-400/40 transition-all shadow-md shadow-emerald-950/40 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+              disabled={isExportingExcel}
+              style={{
+                background: 'linear-gradient(to right, #059669, #10b981, #0d9488)',
+                color: '#ffffff',
+                opacity: isExportingExcel ? 0.7 : 1,
+              }}
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black border border-emerald-400/50 transition-all shadow-lg active:scale-[0.98] cursor-pointer whitespace-nowrap"
               title="Export multi-sheet Excel spreadsheet"
             >
               {isExportingExcel ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                  <span>Exporting Excel...</span>
+                  <RefreshCw className="w-4 h-4 animate-spin" style={{ color: '#fff' }} />
+                  <span style={{ color: '#fff' }}>Exporting Excel...</span>
                 </>
               ) : (
                 <>
-                  <FileSpreadsheet className="w-4 h-4 text-white" />
-                  <span>Export Excel</span>
-                  <span className="text-[10px] font-mono bg-black/25 text-emerald-100 px-1.5 py-0.5 rounded font-black tracking-wide">
+                  <FileSpreadsheet className="w-4 h-4" style={{ color: '#fff' }} />
+                  <span style={{ color: '#fff' }}>Export Excel</span>
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded font-black tracking-wide" style={{ background: 'rgba(0,0,0,0.25)', color: '#d1fae5' }}>
                     .XLSX
                   </span>
                 </>
@@ -547,11 +557,12 @@ export const ReportsPage: React.FC = () => {
                       handleExport('pdf', rc.type);
                     }}
                     disabled={isExportingPdf}
-                    className="flex-1 py-2 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs hover:shadow-sm cursor-pointer disabled:opacity-50"
+                    style={{ background: '#dc2626', color: '#fff' }}
+                    className="flex-1 py-2 hover:opacity-90 active:scale-95 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
                     title={`Download ${rc.title} as PDF`}
                   >
-                    <Download className="w-3.5 h-3.5 text-rose-100" />
-                    <span>PDF</span>
+                    <Download className="w-3.5 h-3.5" style={{ color: '#fca5a5' }} />
+                    <span style={{ color: '#fff' }}>PDF</span>
                   </button>
                   <button
                     type="button"
@@ -560,11 +571,12 @@ export const ReportsPage: React.FC = () => {
                       handleExport('excel', rc.type);
                     }}
                     disabled={isExportingExcel}
-                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-xs hover:shadow-sm cursor-pointer disabled:opacity-50"
+                    style={{ background: '#059669', color: '#fff' }}
+                    className="flex-1 py-2 hover:opacity-90 active:scale-95 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all shadow-sm cursor-pointer disabled:opacity-50"
                     title={`Export ${rc.title} as Excel (.xlsx)`}
                   >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
-                    <span>Excel</span>
+                    <FileSpreadsheet className="w-3.5 h-3.5" style={{ color: '#6ee7b7' }} />
+                    <span style={{ color: '#fff' }}>Excel</span>
                   </button>
                 </div>
               </div>
@@ -783,21 +795,23 @@ export const ReportsPage: React.FC = () => {
                 type="button"
                 onClick={() => handleExport('pdf')}
                 disabled={!selectedProjectId || isExportingPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white text-xs font-black transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                style={{ background: '#dc2626', color: '#fff' }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:opacity-90 active:scale-95 text-xs font-black transition-all shadow-sm disabled:opacity-50 cursor-pointer"
                 title="Download report PDF"
               >
-                <Download className="w-3.5 h-3.5 text-rose-100" />
-                <span>{isExportingPdf ? 'PDF...' : 'PDF'}</span>
+                <Download className="w-3.5 h-3.5" style={{ color: '#fca5a5' }} />
+                <span style={{ color: '#fff' }}>{isExportingPdf ? 'PDF...' : 'PDF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleExport('excel')}
                 disabled={!selectedProjectId || isExportingExcel}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs font-black transition-all shadow-xs disabled:opacity-50 cursor-pointer"
+                style={{ background: '#059669', color: '#fff' }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl hover:opacity-90 active:scale-95 text-xs font-black transition-all shadow-sm disabled:opacity-50 cursor-pointer"
                 title="Export report Excel"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
-                <span>{isExportingExcel ? 'Excel...' : 'Excel'}</span>
+                <FileSpreadsheet className="w-3.5 h-3.5" style={{ color: '#6ee7b7' }} />
+                <span style={{ color: '#fff' }}>{isExportingExcel ? 'Excel...' : 'Excel'}</span>
               </button>
             </div>
           }
@@ -1107,19 +1121,21 @@ export const ReportsPage: React.FC = () => {
                 type="button"
                 onClick={() => handleExport('pdf')}
                 disabled={isExportingPdf}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                style={{ background: '#dc2626', color: '#fff' }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl hover:opacity-90 text-xs font-black shadow-sm transition-all disabled:opacity-50 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-rose-100" />
-                <span>{isExportingPdf ? 'Generating...' : 'Download PDF'}</span>
+                <Download className="w-3.5 h-3.5" style={{ color: '#fca5a5' }} />
+                <span style={{ color: '#fff' }}>{isExportingPdf ? 'Generating...' : 'Download PDF'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => handleExport('excel')}
                 disabled={isExportingExcel}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs transition-all disabled:opacity-50 cursor-pointer"
+                style={{ background: '#059669', color: '#fff' }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl hover:opacity-90 text-xs font-black shadow-sm transition-all disabled:opacity-50 cursor-pointer"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100" />
-                <span>{isExportingExcel ? 'Exporting...' : 'Export Excel'}</span>
+                <FileSpreadsheet className="w-3.5 h-3.5" style={{ color: '#6ee7b7' }} />
+                <span style={{ color: '#fff' }}>{isExportingExcel ? 'Exporting...' : 'Export Excel'}</span>
               </button>
             </div>
           </div>
