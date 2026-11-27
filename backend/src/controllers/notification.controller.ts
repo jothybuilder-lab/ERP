@@ -125,7 +125,7 @@ export class NotificationController {
           projectId: exp.projectId,
           projectCode: exp.project.projectCode,
           projectName: exp.project.projectName,
-          actionUrl: `/admin/expenses`,
+          actionUrl: `/daily-updates`,
           actionLabel: 'Approve or Reject',
           createdAt: exp.expenseDate,
         });

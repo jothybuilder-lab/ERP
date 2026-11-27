@@ -10,6 +10,7 @@ import {
   Users,
   TrendingUp,
   FileBarChart,
+  CalendarCheck,
   X,
 } from 'lucide-react';
 
@@ -65,7 +66,7 @@ export const MobileBottomBar: React.FC = () => {
     { label: 'Dashboard', path: '/', icon: <LayoutDashboard className="w-5 h-5" /> },
     { label: 'Projects', path: '/projects', icon: <Building2 className="w-5 h-5" /> },
     { label: 'Financials', path: '/financial-overview', icon: <TrendingUp className="w-5 h-5" /> },
-    { label: 'Expenses', path: '/expenses', icon: <Receipt className="w-5 h-5" /> },
+    { label: 'Updates', path: '/daily-updates', icon: <CalendarCheck className="w-5 h-5" /> },
     { label: 'Reports', path: '/reports', icon: <FileBarChart className="w-5 h-5" /> },
   ];
 
