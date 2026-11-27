@@ -178,9 +178,44 @@ export const ProjectsPage: React.FC = () => {
   const [wpDesc, setWpDesc] = useState('');
   const [wpStatus, setWpStatus] = useState<'Not Started' | 'Ongoing' | 'Completed'>('Not Started');
 
-  // Live state for work packages and budget revisions
-  const [workPackages, setWorkPackages] = useState<Record<string, WorkPackageUI[]>>({});
-  const [budgetRevisions, setBudgetRevisions] = useState<Record<string, BudgetRevisionUI[]>>({});
+  // Extra Packages and budget revisions come from the server (never local-only state),
+  // so what is shown here always matches the Project Workspace.
+  const workPackages: Record<string, WorkPackageUI[]> = useMemo(() => {
+    const map: Record<string, WorkPackageUI[]> = {};
+    rawProjects.forEach((p: any) => {
+      map[p.id] = (p.workPackages || [])
+        .filter((wp: any) => !wp.isArchived)
+        .map((wp: any) => ({
+          id: wp.id,
+          packageCode: wp.packageCode || '',
+          packageName: wp.packageName,
+          description: wp.description || '',
+          status: wp.status,
+          allocatedBudget: Number(wp.allocatedBudget || 0),
+          spentBudget: Number(wp.spend?.total || 0),
+        }));
+    });
+    return map;
+  }, [rawProjects]);
+
+  const budgetRevisions: Record<string, BudgetRevisionUI[]> = useMemo(() => {
+    const map: Record<string, BudgetRevisionUI[]> = {};
+    rawProjects.forEach((p: any) => {
+      map[p.id] = (p.budgetRevisions || []).map((r: any) => ({
+        id: r.id,
+        previousBudget: r.previousBudget,
+        newBudget: r.newBudget,
+        increaseAmount: r.increaseAmount,
+        reason: r.reason,
+        changedBy: r.changedBy || 'Administrator',
+        date: r.createdAt ? new Date(r.createdAt).toISOString().split('T')[0] : '',
+      }));
+    });
+    return map;
+  }, [rawProjects]);
+
+  const originalBudgetOf = (projectId: string) =>
+    Number(rawProjects.find((p: any) => p.id === projectId)?.originalAllocatedBudget ?? 0);
 
   const loadProjects = async () => {
     await invalidateCache.afterProjectChange();
@@ -319,7 +354,7 @@ export const ProjectsPage: React.FC = () => {
   const handleApplyBudgetIncrease = async () => {
     if (!selectedProject) return;
     const nBudget = Number(newBudgetVal);
-    const prev = selectedProject.allocatedBudget;
+    const prev = originalBudgetOf(selectedProject.id);
     const diff = nBudget - prev;
     const cleanReason = increaseReason.trim() || 'Administrative budget revision';
 
@@ -341,25 +376,10 @@ export const ProjectsPage: React.FC = () => {
       alert(err.message || 'Failed to update budget.');
     }
 
-    const revision: BudgetRevisionUI = {
-      id: `rev-${Date.now()}`,
-      previousBudget: prev,
-      newBudget: nBudget,
-      increaseAmount: diff,
-      reason: cleanReason,
-      changedBy: 'Managing Director (Admin)',
-      date: new Date().toISOString().split('T')[0],
-    };
-
-    // Invalidate project cache to refresh data from server
+    // Refresh from the server: budgets and revision history are never kept in local state
     await invalidateCache.afterProjectChange(selectedProject.id);
-    setSelectedProject({ ...selectedProject, allocatedBudget: nBudget });
-
-    // Append revision
-    setBudgetRevisions({
-      ...budgetRevisions,
-      [selectedProject.id]: [revision, ...(budgetRevisions[selectedProject.id] || [])],
-    });
+    void prev;
+    void diff;
 
     setConfirmIncreaseOpen(false);
     setIsIncreaseBudgetOpen(false);
@@ -367,30 +387,14 @@ export const ProjectsPage: React.FC = () => {
     setIncreaseReason('');
   };
 
+  // Extra Packages are created and managed in the Project Workspace (persisted via the API)
   const handleCreateWorkPackage = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProject) return;
-
-    const newWp: WorkPackageUI = {
-      id: `wp-${Date.now()}`,
-      packageCode: wpCode || `WP-${String((workPackages[selectedProject.id] || []).length + 1).padStart(2, '0')}`,
-      packageName: wpName,
-      description: wpDesc,
-      status: wpStatus,
-      allocatedBudget: Number(wpBudget) || 0,
-      spentBudget: 0,
-    };
-
-    setWorkPackages({
-      ...workPackages,
-      [selectedProject.id]: [...(workPackages[selectedProject.id] || []), newWp],
-    });
-
+    const id = selectedProject.id;
     setIsWorkPackageModalOpen(false);
-    setWpName('');
-    setWpCode('');
-    setWpBudget('');
-    setWpDesc('');
+    setSelectedProject(null);
+    navigate(`/projects/${id}?tab=packages`);
   };
 
   const renderProjectCard = (project: Project) => {
@@ -411,11 +415,15 @@ export const ProjectsPage: React.FC = () => {
                     value={project.status === 'COMPLETED' ? 'Completed' : project.status === 'IN_PROGRESS' ? 'Ongoing' : 'Not Started'}
                     onChange={async (e) => {
                       const newStatus = e.target.value;
-                      await apiFetch(`/api/projects/${project.id}/status`, {
+                      const res = await apiFetch(`/api/projects/${project.id}/status`, {
                         method: 'PATCH',
                         body: JSON.stringify({ status: newStatus }),
                       });
-                      loadProjects();
+                      if (!res.success) {
+                        alert(res.message || 'Failed to update project status.');
+                      }
+                      // Refreshes the list, this project's workspace and dashboards (single source of truth)
+                      await invalidateCache.afterProjectChange(project.id);
                     }}
                     className={`text-[11px] font-extrabold rounded-full px-2.5 py-1 border transition-all cursor-pointer shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#184E9C]/20 ${
                       project.status === 'COMPLETED'
@@ -497,11 +505,14 @@ export const ProjectsPage: React.FC = () => {
                 </>
               )}
 
-              <BudgetProgressBar
-                allocated={project.allocatedBudget}
-                spent={project.spentBudget}
-                label={isAdmin ? "Approved Cost Budget" : "Site Spending vs Budget"}
-              />
+              {/* Budget figures are Admin-only (Site Engineers never receive them from the API) */}
+              {isAdmin && (
+                <BudgetProgressBar
+                  allocated={project.allocatedBudget}
+                  spent={project.spentBudget}
+                  label="Approved Cost Budget"
+                />
+              )}
 
               {/* English Version of Budget Amount */}
               {isAdmin && project.allocatedBudget > 0 && (
@@ -765,8 +776,8 @@ export const ProjectsPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Financial Overview Card */}
-            <div className="p-4 bg-white rounded-2xl border border-slate-200 space-y-4 shadow-xs">
+            {/* Financial Overview Card (Admin only — not rendered for Site Engineers) */}
+            <div className={`p-4 bg-white rounded-2xl border border-slate-200 space-y-4 shadow-xs ${isAdmin ? '' : 'hidden'}`}>
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <div className="w-8 h-8 rounded-xl bg-blue-50 text-[#184E9C] flex items-center justify-center">
@@ -790,7 +801,9 @@ export const ProjectsPage: React.FC = () => {
                 )}
               </div>
 
-              <div className={`grid ${isAdmin ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'} gap-3 text-center`}>
+              {isAdmin && (
+              <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
                 {isAdmin && (
                   <div className="p-3 bg-slate-50 rounded-xl">
                     <p className="text-[11px] text-slate-500 font-medium">Contract Value</p>
@@ -843,6 +856,8 @@ export const ProjectsPage: React.FC = () => {
                 allocated={selectedProject.allocatedBudget}
                 spent={selectedProject.spentBudget}
               />
+              </>
+              )}
             </div>
 
             {/* Budget Revision History Log */}
@@ -875,10 +890,10 @@ export const ProjectsPage: React.FC = () => {
                 <div>
                   <h4 className="font-bold text-sm text-slate-900 flex items-center gap-1.5">
                     <Layers className="w-4 h-4 text-[#184E9C]" />
-                    Separate Work Packages (e.g. Interiors & Add-Ons)
+                    Extra Packages (e.g. Swimming Pool, Garden)
                   </h4>
                   <p className="text-xs text-slate-500">
-                    Scoped sub-projects with standalone budgets, expenses, and status.
+                    Additional work inside this project with its own quote, budget and expenses.
                   </p>
                 </div>
                 {isAdmin && (
@@ -886,16 +901,20 @@ export const ProjectsPage: React.FC = () => {
                     variant="outline"
                     size="sm"
                     leftIcon={<Plus className="w-3.5 h-3.5" />}
-                    onClick={() => setIsWorkPackageModalOpen(true)}
+                    onClick={() => {
+                      const id = selectedProject.id;
+                      setSelectedProject(null);
+                      navigate(`/projects/${id}?tab=packages`);
+                    }}
                   >
-                    Create Work Package
+                    Manage Extra Packages
                   </Button>
                 )}
               </div>
 
               {(workPackages[selectedProject.id] || []).length === 0 ? (
                 <div className="p-4 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
-                  No separate work packages created yet for this project.
+                  No Extra Packages created yet for this project.
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1317,14 +1336,14 @@ export const ProjectsPage: React.FC = () => {
                 {amountToEnglishWords(newBudgetVal)}
               </p>
 
-              {selectedProject && Number(newBudgetVal) > selectedProject.allocatedBudget && (
+              {selectedProject && Number(newBudgetVal) > originalBudgetOf(selectedProject.id) && (
                 <div className="pt-2 border-t border-blue-200/80 mt-2 text-amber-800 font-semibold">
                   <span>Additional Spending Allowance: </span>
                   <strong>
-                    +{formatInrCurrency(Number(newBudgetVal) - selectedProject.allocatedBudget)}
+                    +{formatInrCurrency(Number(newBudgetVal) - originalBudgetOf(selectedProject.id))}
                   </strong>
                   <span className="block text-[11px] text-amber-900">
-                    ({amountToEnglishWords(Number(newBudgetVal) - selectedProject.allocatedBudget)})
+                    ({amountToEnglishWords(Number(newBudgetVal) - originalBudgetOf(selectedProject.id))})
                   </span>
                 </div>
               )}

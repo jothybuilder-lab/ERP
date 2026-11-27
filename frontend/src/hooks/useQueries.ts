@@ -242,58 +242,57 @@ export function useMySubmissionsQuery(filters?: Record<string, any>, enabled: bo
  * Granular Cache Invalidation Utilities
  * Called after mutations to refresh only the affected data without full reload.
  */
+// Every financial mutation can change: dashboards, project list/detail (incl. Extra Packages),
+// the admin submissions console and the engineer's My Submissions. `projects.all` is a prefix of
+// `projects.detail(id)`, so a single invalidation refreshes both list and every workspace.
+const financialSurfaces = () => [
+  queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
+  queryClient.invalidateQueries({ queryKey: queryKeys.financial.all }),
+  queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
+  queryClient.invalidateQueries({ queryKey: ['daily-updates'] }),
+];
+
 export const invalidateCache = {
   // When an expense is created, edited, approved, rejected, or deleted
-  afterExpenseChange: async (projectId?: string) => {
+  afterExpenseChange: async (_projectId?: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.expenses.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.submissions.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }) : Promise.resolve(),
+      ...financialSurfaces(),
     ]);
   },
 
   // When a material delivery is recorded, verified, rejected, or deleted
-  afterMaterialChange: async (projectId?: string) => {
+  afterMaterialChange: async (_projectId?: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.materials.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.submissions.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }) : Promise.resolve(),
+      ...financialSurfaces(),
     ]);
   },
 
-  // When labour attendance is logged or updated
-  afterLabourChange: async (projectId?: string) => {
+  // When labour attendance is logged, approved, disbursed, rejected or deleted
+  afterLabourChange: async (_projectId?: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.labour.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.financial.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
       queryClient.invalidateQueries({ queryKey: queryKeys.submissions.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }) : Promise.resolve(),
+      ...financialSurfaces(),
     ]);
   },
 
-  // When a client payment is recorded
-  afterPaymentChange: async (projectId?: string) => {
+  // When a client payment is recorded or deleted
+  afterPaymentChange: async (_projectId?: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.payments.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }) : Promise.resolve(),
+      ...financialSurfaces(),
     ]);
   },
 
-  // When a project is created, budget updated, or quotation changed
-  afterProjectChange: async (projectId?: string) => {
+  // When a project is created, its status/budget changes, or a quotation / Extra Package changes
+  afterProjectChange: async (_projectId?: string) => {
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.all }),
-      queryClient.invalidateQueries({ queryKey: queryKeys.financial.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(projectId) }) : Promise.resolve(),
+      queryClient.invalidateQueries({ queryKey: queryKeys.quotations.all }),
+      ...financialSurfaces(),
     ]);
   },
 

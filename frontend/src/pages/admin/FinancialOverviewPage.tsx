@@ -98,7 +98,13 @@ interface DashboardOverviewResponse {
 
 export const FinancialOverviewPage: React.FC = () => {
   // Filter for single project view or consolidated portfolio
-  const [selectedProjectId, setSelectedProjectId] = useState<string>('ALL');
+  const [selectedProjectId, setSelectedProjectIdRaw] = useState<string>('ALL');
+  // Optional Extra Package drill-down for the category chart (only when one project is selected)
+  const [selectedPackageId, setSelectedPackageId] = useState<string>('ALL');
+  const setSelectedProjectId = (id: string) => {
+    setSelectedProjectIdRaw(id);
+    setSelectedPackageId('ALL');
+  };
 
   // Smart cached query: renders valid cached financial overview data immediately
   const { data: overviewData, isLoading: isOverviewLoading, error: overviewError } = useDashboardOverviewQuery();
@@ -219,6 +225,10 @@ export const FinancialOverviewPage: React.FC = () => {
       ? projectBreakdown.find((p: any) => p.id === selectedProjectId)
       : null;
 
+  const singleProjectPackages: any[] = (activeSingleProject as any)?.packages || [];
+  const scopedPackage =
+    selectedPackageId !== 'ALL' ? singleProjectPackages.find((p: any) => p.id === selectedPackageId) || null : null;
+
   // Metrics: either for single project or portfolio totals
   const displayMetrics = activeSingleProject
     ? {
@@ -252,7 +262,7 @@ export const FinancialOverviewPage: React.FC = () => {
   return (
     <div className="space-y-6 pb-12 select-none">
       {/* 1. Project Selection & Command Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
+      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 min-w-0 bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#184E9C] flex items-center justify-center flex-shrink-0 shadow-2xs">
             <Building2 className="w-5 h-5" />
@@ -270,15 +280,15 @@ export const FinancialOverviewPage: React.FC = () => {
         </div>
 
         {/* Right Controls: Project Selector & Record Payment */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0 max-w-full">
+          <div className="flex items-center gap-2 min-w-0 max-w-full">
             <span className="text-xs font-bold text-slate-600 hidden md:inline flex-shrink-0">
               Project Filter:
             </span>
             <select
               value={selectedProjectId}
               onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25 transition-all shadow-2xs cursor-pointer"
+              className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25 transition-all shadow-2xs cursor-pointer min-w-0 max-w-full sm:max-w-[320px] truncate"
             >
               <option value="ALL">All Projects (Consolidated Portfolio)</option>
               {projectBreakdown.map((p: any) => (
@@ -288,6 +298,22 @@ export const FinancialOverviewPage: React.FC = () => {
               ))}
             </select>
           </div>
+
+          {singleProjectPackages.length > 0 && (
+            <select
+              value={selectedPackageId}
+              onChange={(e) => setSelectedPackageId(e.target.value)}
+              className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25 cursor-pointer max-w-[240px]"
+              aria-label="Extra Package filter for category chart"
+            >
+              <option value="ALL">Whole project (incl. Extra Packages)</option>
+              {singleProjectPackages.map((p: any) => (
+                <option key={p.id} value={p.id}>
+                  Extra Package: {p.packageName}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             onClick={() => {
@@ -412,11 +438,11 @@ export const FinancialOverviewPage: React.FC = () => {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
               {/* Card 1: Total Accepted Contracts */}
               <CrmKpiCard
-                title="Contract Value"
-                subtitle="Accepted client contract baseline"
+                title="Total Quoted Value"
+                subtitle="Contract + Extra Packages"
                 value={formatIndianCurrency(displayMetrics.totalContractValue)}
                 icon={<FileSpreadsheet className="w-5 h-5" />}
                 iconBgColor="bg-blue-50 text-[#184E9C]"
@@ -457,8 +483,8 @@ export const FinancialOverviewPage: React.FC = () => {
 
               {/* Card 4: Client Collections Received */}
               <CrmKpiCard
-                title="Client Collections Received"
-                subtitle="Inflow disbursed by client"
+                title="Client Funding Received"
+                subtitle="Recorded client payments"
                 value={formatIndianCurrency(displayMetrics.totalClientPaymentsReceived)}
                 icon={<Wallet className="w-5 h-5" />}
                 iconBgColor="bg-emerald-50 text-emerald-600"
@@ -544,121 +570,28 @@ export const FinancialOverviewPage: React.FC = () => {
                 activeSingleProject ? [activeSingleProject] : projectBreakdown
               }
               chartsData={charts}
+              categoryBreakdownOverride={scopedPackage ? scopedPackage.spend : null}
+              categoryScopeLabel={scopedPackage ? `Extra Package only: ${scopedPackage.packageName}` : undefined}
             />
           </div>
 
-          {/* 4. Project Profitability & Commercial Margins Ledger */}
-          <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
-            <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900 tracking-tight font-sans">
-                  Project Profitability & Margin Matrix
-                </h3>
+          {/* Project Profitability & Margin Matrix moved to its own page */}
+          <Link
+            to="/project-profitability"
+            className="block bg-white rounded-2xl border border-slate-200/90 shadow-xs p-4 sm:p-5 hover:border-indigo-300 transition-colors"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h3 className="text-base font-extrabold text-slate-900 tracking-tight">Project Profitability &amp; Margin Matrix</h3>
                 <p className="text-xs text-slate-500">
-                  Granular financial margins, burn rates, collections, and receivables across all projects
+                  Compare quoted value, allocated budget, actual expenses, expected profit and budget remaining across all projects.
                 </p>
               </div>
-              <span className="text-xs font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
-                {projectBreakdown.length} Registered Projects
-              </span>
+              <span className="text-xs font-bold text-[#184E9C] whitespace-nowrap">Open Project Profitability →</span>
             </div>
+          </Link>
 
-            {projectBreakdown.length === 0 ? (
-              <div className="p-12 text-center text-xs text-slate-500">
-                <Building2 className="w-8 h-8 text-slate-300 mx-auto mb-2" />
-                <p className="font-semibold text-slate-700">No Project Financial Records Available</p>
-                <p className="mt-1">Add projects with allocated budgets and client quotations to view financial performance.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                      <th className="p-3.5">Project & Code</th>
-                      <th className="p-3.5">Client</th>
-                      <th className="p-3.5 text-right">Contract Value</th>
-                      <th className="p-3.5 text-right">Allocated Budget</th>
-                      <th className="p-3.5 text-right">Verified Spend</th>
-                      <th className="p-3.5 text-right">Collections</th>
-                      <th className="p-3.5 text-right">Receivable</th>
-                      <th className="p-3.5 text-center">Budget Burn</th>
-                      <th className="p-3.5 text-right">Net Profit</th>
-                      <th className="p-3.5 text-center">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {projectBreakdown.map((p: any) => {
-                      const burnPercent = Math.min(100, Math.round(p.budgetBurnPercent || 0));
-                      const isSelected = selectedProjectId === p.id;
-                      return (
-                        <tr
-                          key={p.id}
-                          className={`hover:bg-slate-50/80 transition-colors ${
-                            isSelected ? 'bg-blue-50/40 font-semibold' : ''
-                          }`}
-                        >
-                          <td className="p-3.5">
-                            <div className="font-bold text-slate-900">{p.projectName}</div>
-                            <div className="text-[10px] text-slate-400 font-mono">{p.projectCode}</div>
-                          </td>
-                          <td className="p-3.5 text-slate-700 font-medium">{p.clientName}</td>
-                          <td className="p-3.5 text-right font-semibold text-slate-900">
-                            {formatIndianCurrency(p.finalAcceptedQuotation || 0)}
-                          </td>
-                          <td className="p-3.5 text-right font-medium text-[#184E9C]">
-                            {formatIndianCurrency(p.allocatedBudget || 0)}
-                          </td>
-                          <td className="p-3.5 text-right font-medium text-[#F37021]">
-                            {formatIndianCurrency(p.actualExpenditure || 0)}
-                          </td>
-                          <td className="p-3.5 text-right font-semibold text-emerald-700">
-                            {formatIndianCurrency(p.clientPaymentsReceived || 0)}
-                          </td>
-                          <td className="p-3.5 text-right font-medium text-amber-700">
-                            {formatIndianCurrency(p.outstandingReceivable || 0)}
-                          </td>
-                          <td className="p-3.5 text-center">
-                            <div className="inline-flex items-center gap-1.5">
-                              <div className="w-16 bg-slate-200 h-1.5 rounded-full overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full ${
-                                    burnPercent > 90
-                                      ? 'bg-rose-500'
-                                      : burnPercent > 70
-                                      ? 'bg-amber-500'
-                                      : 'bg-[#184E9C]'
-                                  }`}
-                                  style={{ width: `${burnPercent}%` }}
-                                />
-                              </div>
-                              <span className="text-[10px] font-bold text-slate-600">{burnPercent}%</span>
-                            </div>
-                          </td>
-                          <td className="p-3.5 text-right font-bold text-emerald-700">
-                            {formatIndianCurrency(p.realizedProfit || 0)}
-                          </td>
-                          <td className="p-3.5 text-center">
-                            <button
-                              onClick={() => setSelectedProjectId(isSelected ? 'ALL' : p.id)}
-                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-colors ${
-                                isSelected
-                                  ? 'bg-[#184E9C] text-white shadow-2xs'
-                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                              }`}
-                            >
-                              {isSelected ? 'Viewing Single' : 'Filter Single'}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* 5. Client Remittances & Payment Receipts Ledger */}
+{/* 5. Client Remittances & Payment Receipts Ledger */}
           <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>

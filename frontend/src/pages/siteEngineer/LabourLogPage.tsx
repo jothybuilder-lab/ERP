@@ -11,6 +11,7 @@ import { Textarea } from '../../components/common/Textarea';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
+import { labourStatusOf, LABOUR_STATUS_LABELS, LABOUR_STATUS_STYLES, LabourStatus } from '../../utils/financeLabels';
 import {
   Plus,
   Users,
@@ -38,6 +39,8 @@ interface LabourRecordUI {
   wageRate: number;
   totalWage: number;
   paymentStatus: string;
+  status: LabourStatus;
+  rejectionReason?: string | null;
   recordedByName: string;
   notes?: string;
 }
@@ -114,6 +117,8 @@ export const LabourLogPage: React.FC = () => {
       wageRate: r.wageRate,
       totalWage: r.totalWage,
       paymentStatus: r.paymentStatus || 'PENDING',
+      status: labourStatusOf(r),
+      rejectionReason: r.rejectionReason || null,
       recordedByName: r.recordedBy?.fullName || 'Site Engineer',
       notes: r.notes || '',
     }));
@@ -256,62 +261,47 @@ export const LabourLogPage: React.FC = () => {
       ),
     },
     {
-      key: 'paymentStatus',
+      key: 'status',
       header: 'Status',
       render: (row: LabourRecordUI) => (
-        <StatusBadge
-          status={row.paymentStatus === 'DISBURSED' ? 'APPROVED' : row.paymentStatus === 'REJECTED' ? 'REJECTED' : 'PENDING'}
-        />
+        <div className="space-y-1 max-w-[220px]">
+          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${LABOUR_STATUS_STYLES[row.status]}`}>
+            {LABOUR_STATUS_LABELS[row.status]}
+          </span>
+          {row.status === 'REJECTED' && (
+            <p className="text-[11px] text-rose-700 font-semibold break-words">
+              Reason: {row.rejectionReason || 'No reason recorded'}
+            </p>
+          )}
+        </div>
       ),
     },
     {
       key: 'actions',
       header: 'Actions',
       align: 'right' as const,
+      // Approval and wage disbursement are Admin-only actions; engineers can only remove
+      // their own records that have not been approved yet.
       render: (row: LabourRecordUI) => (
         <div className="flex items-center justify-end gap-1.5">
-          {row.paymentStatus !== 'DISBURSED' ? (
-            <>
-              <button
-                onClick={() => handleDisburseWage(row.id)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors shadow-2xs cursor-pointer"
-                title="Confirm wage payout to workforce"
-              >
-                <Coins className="w-3 h-3 text-emerald-600" />
-                <span>Disburse</span>
-              </button>
-              <button
-                onClick={() => promptDeleteLabour(row)}
-                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors shadow-2xs cursor-pointer"
-                title="Delete Un-disbursed Labour Record"
-              >
-                <Trash2 className="w-3 h-3 text-rose-600" />
-                <span>Delete</span>
-              </button>
-            </>
+          {row.status === 'PENDING' || row.status === 'REJECTED' ? (
+            <button
+              onClick={() => promptDeleteLabour(row)}
+              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-bold rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors shadow-2xs cursor-pointer"
+              title="Delete unapproved labour record"
+            >
+              <Trash2 className="w-3 h-3 text-rose-600" />
+              <span>Delete</span>
+            </button>
           ) : (
             <span className="text-[10px] text-slate-400 font-medium italic">
-              Disbursed (Locked)
+              {row.status === 'DISBURSED' ? 'Disbursed (Locked)' : 'Approved (Locked)'}
             </span>
           )}
         </div>
       ),
     },
   ];
-
-  const handleDisburseWage = async (id: string) => {
-    if (!confirm('Confirm disbursement of wage payout for this muster roll record?')) return;
-    try {
-      const res = await apiFetch(`/api/labour/${id}/disburse`, { method: 'POST' });
-      if (res.success) {
-        await invalidateCache.afterLabourChange();
-      } else {
-        alert(res.message || 'Failed to update disbursement status.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Error communicating with server.');
-    }
-  };
 
   const calculatedWagePreview = (parseInt(workerCount, 10) || 0) * (parseFloat(wageRate) || 0);
 
@@ -422,7 +412,7 @@ export const LabourLogPage: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         title="Log Daily Labour Attendance"
-        description="Record muster roll worker counts, trades, shift hours, and wage disbursements for site operations"
+        description="Record muster roll worker counts, trades and shift hours. Approval and wage disbursement are handled by the Admin."
         maxWidth="lg"
       >
         <form onSubmit={handleCreateLabour} className="space-y-4">
