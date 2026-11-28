@@ -5,7 +5,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '../../components/commo
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
 import { Input } from '../../components/common/Input';
-import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
+import { ResetEngineerPasswordModal, ChangeAdminPasswordModal } from '../../components/admin/PasswordModals';
+import { useAuth } from '../../context/AuthContext';
 import {
   UserCheck,
   Plus,
@@ -18,10 +19,14 @@ import {
   Shield,
   Search,
   UserX,
+  KeyRound,
 } from 'lucide-react';
 
 export const SiteEngineersPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
+  const { logout } = useAuth();
+  const [passwordTarget, setPasswordTarget] = useState<any | null>(null);
+  const [isAdminPasswordOpen, setIsAdminPasswordOpen] = useState(false);
 
   // TanStack Query: Load-Once & Smart Cache
   const { data: engineers = [], isLoading: isEngineersLoading } = useEngineersQuery();
@@ -162,6 +167,15 @@ export const SiteEngineersPage: React.FC = () => {
             Provision site engineer accounts, assign construction sites, and manage role-based field access.
           </p>
         </div>
+        <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => setIsAdminPasswordOpen(true)}
+          className="font-bold border-slate-300 text-slate-700"
+        >
+          <KeyRound className="w-4 h-4 mr-1.5" /> Change Admin Password
+        </Button>
         <Button
           variant="primary"
           size="sm"
@@ -177,6 +191,7 @@ export const SiteEngineersPage: React.FC = () => {
         >
           <Plus className="w-4 h-4 mr-1.5" /> Provision New Engineer
         </Button>
+        </div>
       </div>
 
       {/* Search Bar */}
@@ -268,7 +283,7 @@ export const SiteEngineersPage: React.FC = () => {
               </div>
 
               {/* Actions */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-y-2 pt-3 border-t border-slate-100">
                 <Button
                   variant="outline"
                   size="sm"
@@ -277,6 +292,14 @@ export const SiteEngineersPage: React.FC = () => {
                 >
                   <Edit className="w-3 h-3 mr-1" /> Edit & Assign
                 </Button>
+                <button
+                  type="button"
+                  onClick={() => setPasswordTarget(eng)}
+                  className="text-xs font-bold px-2.5 py-1.5 rounded-lg text-indigo-800 hover:bg-indigo-50 transition-colors inline-flex items-center gap-1 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+                  aria-label={`Change password for ${eng.fullName}`}
+                >
+                  <KeyRound className="w-3 h-3" /> Change Password
+                </button>
                 <button
                   onClick={() => handleToggleStatus(eng)}
                   className={`text-xs font-bold px-2.5 py-1.5 rounded-lg transition-colors ${
@@ -338,7 +361,7 @@ export const SiteEngineersPage: React.FC = () => {
             <Input
               type="password"
               required
-              placeholder="At least 6 characters"
+              placeholder="At least 12 characters"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -422,10 +445,11 @@ export const SiteEngineersPage: React.FC = () => {
 
           <div>
             <label className="block text-slate-700 font-bold mb-1">
-              Reset Password (leave empty to keep current)
+              Reset Password (leave empty to keep current; min 12 characters)
             </label>
             <Input
               type="password"
+              autoComplete="new-password"
               placeholder="Enter new password if updating"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -470,6 +494,20 @@ export const SiteEngineersPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <ResetEngineerPasswordModal
+        engineer={passwordTarget}
+        onClose={() => setPasswordTarget(null)}
+        onSuccess={showToast}
+      />
+      <ChangeAdminPasswordModal
+        isOpen={isAdminPasswordOpen}
+        onClose={() => setIsAdminPasswordOpen(false)}
+        onChanged={() => {
+          setIsAdminPasswordOpen(false);
+          logout();
+        }}
+      />
     </div>
   );
 };

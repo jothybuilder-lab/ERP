@@ -2,7 +2,23 @@ import 'dotenv/config';
 import { prisma, disconnectPrisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/utils/crypto';
 
+function assertLocalDatabase(): void {
+  let host = '';
+  try {
+    host = new URL(process.env.DATABASE_URL || '').hostname;
+  } catch {
+    host = '';
+  }
+  if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(host) && process.env.ALLOW_DESTRUCTIVE_SEED !== '1') {
+    throw new Error(
+      `Refusing to run the demo seed against non-local database host "${host || 'unknown'}": it deletes every row. ` +
+        'Use a disposable local Postgres (or set ALLOW_DESTRUCTIVE_SEED=1 only for a throwaway database).'
+    );
+  }
+}
+
 async function main() {
+  assertLocalDatabase();
   console.log('--- Seeding Jothy Builder Construction ERP Multi-Year Demo Database ---');
 
   // 1. Safe Clean Existing Records

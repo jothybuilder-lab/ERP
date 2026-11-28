@@ -1,5 +1,5 @@
 import express from 'express';
-import cors from 'cors';
+import { buildCorsMiddleware } from './middleware/corsPolicy';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -7,31 +7,13 @@ import routes from './routes';
 
 export const app = express();
 
-// Trust reverse proxy (Nginx / Cloudflare)
-app.set('trust proxy', 1);
+// Trust exactly N reverse-proxy hops (Render's load balancer = 1). Forwarded headers from further out
+// are ignored, so clients cannot spoof their IP to dodge rate limits. Override with TRUST_PROXY_HOPS.
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
 
 app.use(helmet());
-// Permissive CORS for Production (Vercel, custom domain) & Localhost
-const configuredOrigin = process.env.CORS_ORIGIN;
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      // Allow requests with no origin (e.g. mobile apps, curl, server-to-server)
-      if (!origin) return callback(null, true);
-
-      if (
-        origin === 'http://localhost:5173' ||
-        origin === 'http://localhost:3000' ||
-        origin.endsWith('.vercel.app') ||
-        (configuredOrigin && (origin === configuredOrigin || origin === configuredOrigin.replace(/\/$/, '')))
-      ) {
-        return callback(null, true);
-      }
-      return callback(null, true);
-    },
-    credentials: true,
-  })
-);
+// Strict origin allowlist (CORS_ORIGIN) — see middleware/corsPolicy.ts
+app.use(buildCorsMiddleware());
 
 // Standard API Rate Limiter (Protection against brute-force and DDoS)
 const apiLimiter = rateLimit({
@@ -44,7 +26,7 @@ const apiLimiter = rateLimit({
     error: 'TooManyRequests',
     message: 'Too many requests from this IP. Please try again after 15 minutes.',
   },
-  skip: () => process.env.NODE_ENV === 'test', // Skip in automated test suites
+  skip: () => process.env.NODE_ENV === 'test' && process.env.ENABLE_RATE_LIMIT_IN_TESTS !== '1', // Skip in automated test suites
 });
 
 app.use('/api', apiLimiter);

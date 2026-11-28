@@ -9,6 +9,7 @@ import {
   invalidateCache,
 } from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
+import { getProjectXAxisProps } from '../../utils/financeLabels';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -205,7 +206,7 @@ export const AdminDashboardPage: React.FC = () => {
     const profit = (p.finalAcceptedQuotation || 0) - (p.actualExpenditure || 0);
     return {
       code: p.projectCode,
-      name: p.projectName,
+      name: p.projectName || p.projectCode,
       profit: profit,
       isProfit: profit >= 0,
     };
@@ -213,7 +214,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const budgetVsSpendData = projectBreakdown.map((p) => ({
     code: p.projectCode,
-    name: p.projectName,
+    name: p.projectName || p.projectCode,
     budget: p.allocatedBudget || 0,
     expenditure: p.actualExpenditure || 0,
     remaining: Math.max(0, (p.allocatedBudget || 0) - (p.actualExpenditure || 0)),
@@ -221,7 +222,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const burnRateData = projectBreakdown.map((p) => ({
     code: p.projectCode,
-    name: p.projectName,
+    name: p.projectName || p.projectCode,
     burnPercent: p.budgetBurnPercent || 0,
     isOver: (p.budgetBurnPercent || 0) > 100,
   }));
@@ -575,12 +576,19 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
 
                 {/* Footer Action */}
-                <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-400 text-[11px]">
+                <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400 text-[11px] truncate min-w-0">
                     Client: {proj.clientName}
                   </span>
-                  <span className="text-indigo-600 font-bold inline-flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                    Open Workspace <ArrowRight className="w-3.5 h-3.5" />
+                  <span
+                    style={{
+                      background: 'linear-gradient(135deg, #6250B5 0%, #3D3480 100%)',
+                      color: '#ffffff',
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-[11px] font-bold inline-flex items-center gap-1.5 shadow-sm group-hover:shadow-md group-hover:brightness-110 transition-all flex-shrink-0 whitespace-nowrap"
+                  >
+                    <span>Open Workspace</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                   </span>
                 </div>
               </div>
@@ -620,18 +628,21 @@ export const AdminDashboardPage: React.FC = () => {
               </CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-4">
-              <div className="h-64">
+              <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={profitComparisonData}>
-                    <XAxis dataKey="code" tick={{ fontSize: 11 }} />
+                  <BarChart data={profitComparisonData} margin={{ top: 10, right: 12, left: 10, bottom: 4 }}>
+                    <XAxis {...getProjectXAxisProps(profitComparisonData.length, '#475569')} />
                     <YAxis
                       tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                       tick={{ fontSize: 11 }}
                       width={65}
                     />
                     <Tooltip
-                      formatter={(val: any) => formatIndianCurrency(Number(val))}
-                      labelFormatter={(label: any) => `Project: ${label}`}
+                      formatter={(val: any) => [formatIndianCurrency(Number(val)), 'Est. Profit / Loss']}
+                      labelFormatter={(label: any, payload: any) => {
+                        const item = payload?.[0]?.payload;
+                        return `Project: ${item?.name || label}`;
+                      }}
                     />
                     <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
                       {profitComparisonData.map((entry, index) => (
@@ -655,10 +666,10 @@ export const AdminDashboardPage: React.FC = () => {
               </CardTitle>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-4">
-              <div className="h-64">
+              <div className="h-80">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={budgetVsSpendData}>
-                    <XAxis dataKey="code" tick={{ fontSize: 11 }} />
+                  <BarChart data={budgetVsSpendData} margin={{ top: 10, right: 12, left: 10, bottom: 4 }}>
+                    <XAxis {...getProjectXAxisProps(budgetVsSpendData.length, '#475569')} />
                     <YAxis
                       tickFormatter={(val) => `₹${(val / 100000).toFixed(1)}L`}
                       tick={{ fontSize: 11 }}
@@ -666,6 +677,10 @@ export const AdminDashboardPage: React.FC = () => {
                     />
                     <Tooltip
                       formatter={(val: any) => formatIndianCurrency(Number(val))}
+                      labelFormatter={(label: any, payload: any) => {
+                        const item = payload?.[0]?.payload;
+                        return `Project: ${item?.name || label}`;
+                      }}
                     />
                     <Legend wrapperStyle={{ fontSize: 11 }} />
                     <Bar dataKey="budget" name="Allocated Budget" fill="#312E81" radius={[4, 4, 0, 0]} />

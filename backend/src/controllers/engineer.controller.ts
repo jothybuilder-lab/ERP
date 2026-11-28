@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
-import { hashPassword } from '../utils/crypto';
+import { hashPassword, verifyPassword } from '../utils/crypto';
+import { validatePasswordPolicy } from '../utils/passwordPolicy';
 import { AuditService } from '../services/audit.service';
 import { z } from 'zod';
 
@@ -8,7 +9,7 @@ const createEngineerSchema = z.object({
   fullName: z.string().min(2, 'Full name is required (min 2 characters)'),
   email: z.string().email('Valid email is required'),
   phone: z.string().optional().nullable(),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
+  password: z.string().min(12, 'Password must be at least 12 characters'),
   assignedProjectIds: z.array(z.string()).optional().default([]),
 });
 
@@ -16,7 +17,7 @@ const updateEngineerSchema = z.object({
   fullName: z.string().min(2).optional(),
   email: z.string().email().optional(),
   phone: z.string().optional().nullable(),
-  password: z.string().min(6).optional(),
+  password: z.string().min(12, 'Password must be at least 12 characters').optional(),
   assignedProjectIds: z.array(z.string()).optional(),
 });
 
@@ -108,6 +109,12 @@ export class EngineerController {
           error: 'Conflict',
           message: `An account with email "${email}" already exists.`,
         });
+        return;
+      }
+
+      const policyError = validatePasswordPolicy(password, { email, fullName });
+      if (policyError) {
+        res.status(400).json({ success: false, error: 'WeakPassword', message: policyError });
         return;
       }
 
@@ -214,7 +221,13 @@ export class EngineerController {
         }
       }
       if (password) {
+        const policyError = validatePasswordPolicy(password, { email: updateData.email || existing.email });
+        if (policyError) {
+          res.status(400).json({ success: false, error: 'WeakPassword', message: policyError });
+          return;
+        }
         updateData.passwordHash = await hashPassword(password);
+        updateData.passwordChangedAt = new Date();
       }
 
       // Update assignments if provided
@@ -402,5 +415,69 @@ export class EngineerController {
       });
     }
   }
-}
 
+  /**
+   * Admin resets a Site Engineer's password.
+   * The target comes from the URL and must be a SITE_ENGINEER; no role is accepted from the client, and
+   * the existing password is never read back. Revokes the engineer's existing sessions.
+   */
+  static async resetPassword(req: Request, res: Response): Promise<void> {
+    try {
+      const admin = req.user!;
+      const { id } = req.params;
+      const { newPassword, confirmPassword } = req.body || {};
+
+      if (typeof newPassword !== 'string' || typeof confirmPassword !== 'string') {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'New password and confirmation are required.' });
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'New password and confirmation do not match.' });
+        return;
+      }
+
+      const target = await prisma.user.findUnique({ where: { id } });
+      if (!target || target.role !== 'SITE_ENGINEER') {
+        res.status(404).json({ success: false, error: 'NotFound', message: 'Site Engineer not found.' });
+        return;
+      }
+
+      const policyError = validatePasswordPolicy(newPassword, { email: target.email, fullName: target.fullName });
+      if (policyError) {
+        res.status(400).json({ success: false, error: 'WeakPassword', message: policyError });
+        return;
+      }
+      if (await verifyPassword(target.passwordHash, newPassword)) {
+        res.status(400).json({ success: false, error: 'WeakPassword', message: 'New password must be different from the current password.' });
+        return;
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+      await prisma.user.update({
+        where: { id: target.id },
+        data: { passwordHash, passwordChangedAt: new Date() },
+      });
+
+      await AuditService.record({
+        action: 'PASSWORD_RESET_BY_ADMIN',
+        entityType: 'USER',
+        entityId: target.id,
+        userId: admin.id,
+        userEmail: admin.email,
+        userRole: admin.role,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        details: `Admin ${admin.fullName} reset the password of Site Engineer ${target.fullName} (${target.email}).`,
+      });
+
+      res.status(200).json({
+        success: true,
+        message: `Password updated for ${target.fullName}. They must sign in again.`,
+        data: { id: target.id },
+      });
+    } catch (error) {
+      console.error('[EngineerController.resetPassword error]');
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to reset password.' });
+    }
+  }
+}

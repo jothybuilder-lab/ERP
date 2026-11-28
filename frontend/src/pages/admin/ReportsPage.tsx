@@ -87,6 +87,7 @@ export const ReportsPage: React.FC = () => {
   const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportSuccess, setExportSuccess] = useState<string | null>(null);
+  const [isExportingAll, setIsExportingAll] = useState<boolean>(false);
 
   // Automatically select first project once loaded
   useEffect(() => {
@@ -191,6 +192,40 @@ export const ReportsPage: React.FC = () => {
     } finally {
       setIsExportingPdf(false);
       setIsExportingExcel(false);
+    }
+  };
+
+  // Admin-only: one workbook with every business record (streamed by the API; not a database backup)
+  const handleExportAll = async () => {
+    if (isExportingAll) return;
+    setExportError(null);
+    setExportSuccess(null);
+    setIsExportingAll(true);
+    try {
+      const token = localStorage.getItem('jb_token');
+      const res = await fetch(getApiUrl('/api/reports/export-all'), {
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      });
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => null);
+        throw new Error(errJson?.message || `Server returned error status ${res.status}`);
+      }
+      const blob = await res.blob();
+      const filename = `JothyBuilder_Full_Data_Export_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+      setExportSuccess(`Successfully downloaded full data export: ${filename}`);
+      setTimeout(() => setExportSuccess(null), 6000);
+    } catch (err: any) {
+      setExportError(err.message || 'Failed to generate the full data export.');
+    } finally {
+      setIsExportingAll(false);
     }
   };
 
@@ -494,6 +529,36 @@ export const ReportsPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Export All Data (Admin only) */}
+      {isAdmin && (
+        <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 flex items-center justify-center flex-shrink-0">
+              <FileSpreadsheet className="w-5 h-5 text-indigo-900" />
+            </div>
+            <div>
+              <h2 className="text-sm font-black text-slate-900">Export All Data</h2>
+              <p className="text-xs text-slate-500 mt-0.5 max-w-2xl leading-relaxed">
+                One Excel workbook with every project, client, quotation, payment, expense, labour, material and Site Engineer
+                record. Passwords and login tokens are never included. This is a business-data export, not a database backup.
+                It contains confidential financial information, so store it securely.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleExportAll}
+            disabled={isExportingAll}
+            aria-busy={isExportingAll}
+            style={{ background: '#1E1A4A', color: '#FFFFFF' }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold shadow-sm hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-indigo-400 whitespace-nowrap"
+          >
+            {isExportingAll ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            {isExportingAll ? 'Preparing workbook…' : 'Export All Data (.xlsx)'}
+          </button>
+        </div>
+      )}
 
       {/* 5 Distinct Report Action Cards (Requirement 8) */}
       <div>
@@ -1176,7 +1241,7 @@ export const ReportsPage: React.FC = () => {
             <div className="text-center py-6 text-slate-500 text-xs bg-slate-50/50 rounded-xl border border-dashed border-slate-200">
               <p className="font-semibold text-slate-700">Official Document Ready for Generation</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Your report includes formatted tabular ledgers, English currency word equivalents, and formal 3-way management certification signatures.
+                Your report includes formatted tabular ledgers, project summaries, and English currency word equivalents.
               </p>
             </div>
 

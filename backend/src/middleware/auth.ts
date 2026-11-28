@@ -59,13 +59,13 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
     // Verify user is still active in database (lookup by id, fallback to email if reseeded)
     let user = await prisma.user.findUnique({
       where: { id: payload.userId },
-      select: { id: true, email: true, fullName: true, role: true, isActive: true },
+      select: { id: true, email: true, fullName: true, role: true, isActive: true, passwordChangedAt: true },
     });
 
     if (!user && payload.email) {
       user = await prisma.user.findUnique({
         where: { email: payload.email },
-        select: { id: true, email: true, fullName: true, role: true, isActive: true },
+        select: { id: true, email: true, fullName: true, role: true, isActive: true, passwordChangedAt: true },
       });
     }
 
@@ -76,6 +76,20 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
         message: 'User account is deactivated or no longer exists.',
       });
       return;
+    }
+
+    // Per-user session revocation: a token issued before the user's last password change is no longer valid.
+    // Legacy tokens without `iat` are rejected too once the password has changed.
+    if (user.passwordChangedAt) {
+      const changedAtSec = Math.floor(user.passwordChangedAt.getTime() / 1000);
+      if (!payload.iat || payload.iat < changedAtSec) {
+        res.status(401).json({
+          success: false,
+          error: 'Unauthorized',
+          message: 'Your password was changed. Please sign in again.',
+        });
+        return;
+      }
     }
 
     const effectiveRole = (user.role?.toUpperCase() || payload.role?.toUpperCase() || 'SITE_ENGINEER') as 'ADMIN' | 'SITE_ENGINEER';

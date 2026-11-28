@@ -330,9 +330,9 @@ export const ProjectProfitabilityPage: React.FC = () => {
             {visibleRows.length === 0 ? (
               <p className="p-8 text-center text-xs text-slate-500">No projects match the current filters.</p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse min-w-[1040px]">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <div className="max-h-[62vh] overflow-auto">
+                <table className="w-full text-left text-xs border-collapse min-w-[960px]">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0 z-10">
                     <tr>
                       <SortHeader k="projectName" label="Project" align="left" />
                       <SortHeader k="quoted" label="Quoted Value" />

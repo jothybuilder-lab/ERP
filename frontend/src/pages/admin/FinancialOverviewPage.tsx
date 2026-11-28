@@ -615,9 +615,9 @@ export const FinancialOverviewPage: React.FC = () => {
                 <p className="mt-1">Click "Record Client Inflow" above to register bank transfers, cheques or NEFT milestone receipts.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="max-h-[68vh] overflow-auto">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10">
                     <tr className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                       <th className="p-3.5">Receipt #</th>
                       <th className="p-3.5">Date</th>

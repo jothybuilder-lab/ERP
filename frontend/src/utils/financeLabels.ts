@@ -108,3 +108,27 @@ export function compactInr(value: number): string {
   if (abs >= 1e3) return `${sign}₹${(abs / 1e3).toFixed(0)}K`;
   return `${sign}₹${abs.toFixed(0)}`;
 }
+
+/** Shortens a project name for dense chart X-axis ticks while keeping full names in tooltips. */
+export function formatChartProjectName(name?: string | null, maxLen = 15): string {
+  const clean = (name || '').trim();
+  if (!clean) return '—';
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1).trimEnd()}…`;
+}
+
+/** Shared Recharts XAxis props for project comparison bar charts so project names stay legible. */
+export function getProjectXAxisProps(projectCount: number, tickColor = '#64748B') {
+  const angled = projectCount > 3;
+  return {
+    dataKey: 'name' as const,
+    interval: 0 as const,
+    height: angled ? 72 : 34,
+    angle: angled ? -35 : 0,
+    textAnchor: (angled ? 'end' : 'middle') as 'end' | 'middle',
+    tickMargin: angled ? 4 : 8,
+    tickLine: false,
+    tick: { fill: tickColor, fontSize: angled ? 10 : 11 },
+    tickFormatter: (val: any) => formatChartProjectName(String(val ?? ''), angled ? 15 : 26),
+  };
+}

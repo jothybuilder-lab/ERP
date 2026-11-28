@@ -12,7 +12,7 @@ import {
 import { TrendingUp, PieChart as PieIcon, BarChart3, Wallet, Filter } from 'lucide-react';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
 import { CategoryBreakdownChart } from './CategoryBreakdownChart';
-import { SERIES_COLORS, SpendBreakdown, sumBreakdowns, compactInr } from '../../utils/financeLabels';
+import { SERIES_COLORS, SpendBreakdown, sumBreakdowns, compactInr, getProjectXAxisProps } from '../../utils/financeLabels';
 
 export interface CrmFinancialChartsProps {
   projectBreakdown?: Array<{
@@ -83,7 +83,7 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
     const quoted = p.finalAcceptedQuotation || 0;
     const allocated = p.allocatedBudget || 0;
     return {
-      name: p.projectCode || p.projectName,
+      name: p.projectName || p.projectCode,
       fullName: p.projectName,
       quoted,
       allocated,
@@ -140,20 +140,20 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
             )}
           </div>
 
-          <div className="h-64 sm:h-72 mt-4">
+          <div className="h-72 sm:h-80 mt-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={displayedProjects.map((p) => ({
-                  name: p.projectCode || p.projectName,
+                  name: p.projectName || p.projectCode,
                   fullName: p.projectName,
                   allocated: p.allocatedBudget || 0,
                   actual: p.actualExpenditure || 0,
                 }))}
-                margin={{ top: 15, right: 10, left: 0, bottom: 0 }}
+                margin={{ top: 15, right: 12, left: 8, bottom: 4 }}
                 barGap={4}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                <XAxis dataKey="name" tick={{ fill: '#64748B', fontSize: 11 }} axisLine={{ stroke: '#E2E8F0' }} tickLine={false} />
+                <XAxis {...getProjectXAxisProps(displayedProjects.length)} axisLine={{ stroke: '#E2E8F0' }} />
                 <YAxis tick={{ fill: '#64748B', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => compactInr(Number(v))} width={64} />
                 <Tooltip
                   cursor={{ fill: 'rgba(148,163,184,0.12)' }}
@@ -211,11 +211,11 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
             </p>
           </div>
 
-          <div className="h-64 sm:h-72 mt-4">
+          <div className="h-72 sm:h-80 mt-4">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={profitData} margin={{ top: 15, right: 10, left: 0, bottom: 0 }} barGap={3}>
+              <BarChart data={profitData} margin={{ top: 15, right: 12, left: 8, bottom: 4 }} barGap={3}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
-                <XAxis dataKey="name" tick={{ fill: '#64748B', fontSize: 11 }} axisLine={{ stroke: '#E2E8F0' }} tickLine={false} />
+                <XAxis {...getProjectXAxisProps(profitData.length)} axisLine={{ stroke: '#E2E8F0' }} />
                 <YAxis tick={{ fill: '#64748B', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={(v) => compactInr(Number(v))} width={64} />
                 {hasNegativeProfit && <ReferenceLine y={0} stroke="#94A3B8" />}
                 <Tooltip

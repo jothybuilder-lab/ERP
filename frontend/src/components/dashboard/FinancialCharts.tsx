@@ -13,6 +13,7 @@ import {
   Cell,
 } from 'recharts';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
+import { getProjectXAxisProps } from '../../utils/financeLabels';
 import { ChevronRight, HardHat } from 'lucide-react';
 
 const EXPENSE_COLORS: Record<string, string> = {
@@ -73,15 +74,15 @@ export const BudgetComparisonChart: React.FC<{
   data?: BudgetComparisonItem[];
 }> = ({ data = [] }) => {
   const chartData = data.length > 0 ? data.map(item => ({
-    name: item.projectCode,
+    name: item.projectName || item.projectCode,
     fullName: item.projectName,
     budgetLakhs: Number((item.budget / 100000).toFixed(2)),
     spentLakhs: Number((item.expenditure / 100000).toFixed(2)),
     collectedLakhs: Number((item.collection / 100000).toFixed(2)),
   })) : [
-    { name: 'JB-VIL-01', fullName: 'Green Meadows Villa', budgetLakhs: 85.0, spentLakhs: 38.2, collectedLakhs: 45.0 },
-    { name: 'JB-APT-02', fullName: 'Skyline Commercial', budgetLakhs: 120.0, spentLakhs: 84.5, collectedLakhs: 70.0 },
-    { name: 'JB-RES-03', fullName: 'Palm Grove Residency', budgetLakhs: 60.0, spentLakhs: 14.8, collectedLakhs: 20.0 },
+    { name: 'Green Meadows Villa', fullName: 'Green Meadows Villa', budgetLakhs: 85.0, spentLakhs: 38.2, collectedLakhs: 45.0 },
+    { name: 'Skyline Commercial', fullName: 'Skyline Commercial', budgetLakhs: 120.0, spentLakhs: 84.5, collectedLakhs: 70.0 },
+    { name: 'Palm Grove Residency', fullName: 'Palm Grove Residency', budgetLakhs: 60.0, spentLakhs: 14.8, collectedLakhs: 20.0 },
   ];
 
   return (
@@ -97,17 +98,17 @@ export const BudgetComparisonChart: React.FC<{
           </span>
         </div>
       </CardHeader>
-      <CardContent className="flex-1 min-h-[320px]">
-        <ResponsiveContainer width="100%" height={300}>
-          <BarChart data={chartData} margin={{ top: 20, right: 20, left: -10, bottom: 5 }}>
+      <CardContent className="flex-1 min-h-[340px]">
+        <ResponsiveContainer width="100%" height={320}>
+          <BarChart data={chartData} margin={{ top: 20, right: 20, left: 0, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-            <XAxis dataKey="name" tick={{ fill: '#64748B', fontSize: 12 }} axisLine={false} />
+            <XAxis {...getProjectXAxisProps(chartData.length)} axisLine={false} />
             <YAxis tick={{ fill: '#64748B', fontSize: 12 }} axisLine={false} unit="L" />
             <Tooltip
               formatter={(val: any, name: any) => [`₹${val} Lakhs`, name]}
-              labelFormatter={(label: any) => {
-                const item = chartData.find(c => c.name === label);
-                return item ? `${item.fullName} (${label})` : label;
+              labelFormatter={(label: any, payload: any) => {
+                const item = payload?.[0]?.payload;
+                return item?.fullName || label;
               }}
               contentStyle={{ backgroundColor: '#FFFFFF', borderRadius: '8px', border: '1px solid #E2E8F0', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
             />

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jothy-builder-pwa-v2';
+const CACHE_NAME = 'jothy-builder-pwa-v3';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -43,13 +43,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Network-first for APIs and navigation, cache-first for static assets
+// Fetch: Never intercept Vite dev modules; network-first for HTML/JS/CSS & APIs;
+// cache-first only for static images/fonts.
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Ignore non-GET requests or chrome-extension URLs
-  if (request.method !== 'GET' || url.protocol.startsWith('chrome-extension')) {
+  // Ignore non-GET requests, browser extensions, and Vite dev module paths
+  if (
+    request.method !== 'GET' ||
+    url.protocol.startsWith('chrome-extension') ||
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
     return;
   }
 
@@ -85,11 +94,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static Assets (scripts, styles, images, fonts): Cache-first with background network revalidation
+  // JS/CSS bundles: Network-first so deploys never serve mismatched lazy chunks
+  if (/\.(?:js|mjs|css)(\?.*)?$/i.test(url.pathname)) {
+    event.respondWith(
+      fetch(request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, responseToCache));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Static binary assets (images, icons, fonts): Cache-first with background revalidation
   event.respondWith(
     caches.match(request).then((cachedResponse) => {
       if (cachedResponse) {
-        // Revalidate in background
         fetch(request)
           .then((networkResponse) => {
             if (networkResponse && networkResponse.status === 200) {

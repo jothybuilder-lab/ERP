@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma, withRetry, isTransientConnectionError } from '../lib/prisma';
 import { verifyPassword, generateToken, hashPassword } from '../utils/crypto';
+import { validatePasswordPolicy } from '../utils/passwordPolicy';
+import { lockoutRemainingSeconds, recordLoginFailure, clearLoginFailures } from '../utils/loginThrottle';
 import { AuditService } from '../services/audit.service';
 import { z } from 'zod';
 
@@ -12,52 +14,15 @@ const loginSchema = z.object({
   message: 'Username or email is required.',
 });
 
-/**
- * Seeds default admin + site engineer accounts if the users table is empty.
- * Called once at server startup (server.ts), NOT on every login request.
- * Wrapped in withRetry so it survives Neon cold-start wake-up.
- */
-export async function ensureDefaultUsersExist(): Promise<void> {
-  try {
-    const count = await withRetry(() => prisma.user.count());
-    if (count === 0) {
-      const passwordHash = await hashPassword('SecurePass123!');
-      await withRetry(() =>
-        prisma.user.createMany({
-          data: [
-            {
-              fullName: 'Managing Director (Admin)',
-              email: 'admin@jothybuilder.com',
-              passwordHash,
-              role: 'ADMIN',
-              phone: '+91 94440 00001',
-              isActive: true,
-            },
-            {
-              fullName: 'R. Rajesh (Lead Site Engineer)',
-              email: 'rajesh.site@jothybuilder.com',
-              passwordHash,
-              role: 'SITE_ENGINEER',
-              phone: '+91 98401 22334',
-              isActive: true,
-            },
-          ],
-        })
-      );
-      console.log('[Auth] Default users seeded successfully.');
-    }
-  } catch (err) {
-    // Non-fatal: log and continue — users may already exist or DB is unreachable
-    console.error('[Auth] ensureDefaultUsersExist failed (non-fatal):', err);
-  }
-}
+const changeOwnPasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(256),
+  newPassword: z.string().min(1).max(256),
+  confirmPassword: z.string().min(1).max(256),
+});
 
 export class AuthController {
   static async login(req: Request, res: Response): Promise<void> {
     try {
-      // NOTE: ensureDefaultUsersExist() is called at server startup (server.ts).
-      // We do NOT call it here on every login — that caused the cold-start crash.
-
       const validation = loginSchema.safeParse(req.body);
       if (!validation.success) {
         res.status(400).json({
@@ -111,13 +76,14 @@ export class AuthController {
 
       // Fallback search if not found by alias
       if (!user) {
-        user = await withRetry(() =>
-          prisma.user.findFirst({
-            where: {
-              email: { contains: rawIdentifier },
-            },
-          })
-        );
+        // Partial-match shorthand (e.g. "rajesh") is only honoured when it identifies exactly ONE account,
+        // so a short/ambiguous string can never be used to target an arbitrary user.
+        if (rawIdentifier.length >= 3) {
+          const matches = await withRetry(() =>
+            prisma.user.findMany({ where: { email: { contains: rawIdentifier } }, take: 2 })
+          );
+          if (matches.length === 1) user = matches[0];
+        }
       }
 
       if (!user || !user.isActive) {
@@ -129,8 +95,20 @@ export class AuthController {
         return;
       }
 
+      const lockedFor = lockoutRemainingSeconds(user.id);
+      if (lockedFor > 0) {
+        res.setHeader('Retry-After', String(lockedFor));
+        res.status(429).json({
+          success: false,
+          error: 'TooManyRequests',
+          message: `Too many failed sign-in attempts for this account. Try again in ${Math.ceil(lockedFor / 60)} minute(s).`,
+        });
+        return;
+      }
+
       const isValid = await verifyPassword(user.passwordHash, password);
       if (!isValid) {
+        recordLoginFailure(user.id);
         res.status(401).json({
           success: false,
           error: 'Unauthorized',
@@ -138,6 +116,8 @@ export class AuthController {
         });
         return;
       }
+
+      clearLoginFailures(user.id);
 
       const token = generateToken({
         userId: user.id,
@@ -241,5 +221,74 @@ export class AuthController {
       success: true,
       message: 'Logged out successfully.',
     });
+  }
+
+  /**
+   * Admin changes THEIR OWN password. The target is always the authenticated user (no id in the request).
+   * Requires the current password; revokes all of this user's earlier tokens.
+   */
+  static async changeOwnPassword(req: Request, res: Response): Promise<void> {
+    try {
+      const parsed = changeOwnPasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'Current password, new password and confirmation are required.' });
+        return;
+      }
+      const { currentPassword, newPassword, confirmPassword } = parsed.data;
+
+      if (newPassword !== confirmPassword) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'New password and confirmation do not match.' });
+        return;
+      }
+
+      const user = await withRetry(() => prisma.user.findUnique({ where: { id: req.user!.id } }));
+      if (!user || !user.isActive || user.role !== 'ADMIN') {
+        res.status(403).json({ success: false, error: 'Forbidden', message: 'Access denied: Administrative privileges required.' });
+        return;
+      }
+
+      // 400 (not 401) so the SPA does not mistake a wrong current password for an expired session.
+      if (!(await verifyPassword(user.passwordHash, currentPassword))) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'Current password is incorrect.' });
+        return;
+      }
+
+      const policyError = validatePasswordPolicy(newPassword, { email: user.email, fullName: user.fullName });
+      if (policyError) {
+        res.status(400).json({ success: false, error: 'WeakPassword', message: policyError });
+        return;
+      }
+      if (await verifyPassword(user.passwordHash, newPassword)) {
+        res.status(400).json({ success: false, error: 'WeakPassword', message: 'New password must be different from the current password.' });
+        return;
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+      await withRetry(() =>
+        prisma.user.update({ where: { id: user.id }, data: { passwordHash, passwordChangedAt: new Date() } })
+      );
+
+      await AuditService.record({
+        action: 'PASSWORD_CHANGE_SELF',
+        entityType: 'USER',
+        entityId: user.id,
+        userId: user.id,
+        userEmail: user.email,
+        userRole: user.role,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        details: `Admin ${user.fullName} changed their own password.`,
+      });
+
+      res.clearCookie('token');
+      res.status(200).json({
+        success: true,
+        message: 'Password changed successfully. Please sign in again with your new password.',
+        data: { requiresReauth: true },
+      });
+    } catch (error) {
+      console.error('[AuthController.changeOwnPassword error]');
+      res.status(500).json({ success: false, error: 'InternalServerError', message: 'Failed to change password.' });
+    }
   }
 }

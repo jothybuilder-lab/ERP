@@ -68,7 +68,7 @@ export const ProjectsPage: React.FC = () => {
 
   // Smart cached query: renders valid cached data immediately without waiting
   const { data: rawProjects = [], isLoading: isProjectsLoading, isFetching } = useProjectsQuery();
-  const { data: rawEngineers = [] } = useEngineersQuery();
+  const { data: rawEngineers = [] } = useEngineersQuery(isAdmin);
 
   const [filter, setFilter] = useState<string>('ALL');
   const [selectedYear, setSelectedYear] = useState<string>('ALL');

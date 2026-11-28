@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '../../utils/apiClient';
 import { useProjectsQuery, useEngineersQuery, invalidateCache } from '../../hooks/useQueries';
@@ -20,9 +21,27 @@ import {
   XCircle,
   AlertCircle,
   RefreshCw,
+  ArrowUpRight,
 } from 'lucide-react';
 
+const WORKSPACE_TAB_BY_TYPE: Record<string, string> = {
+  EXPENSE: 'expenses',
+  MATERIAL: 'materials',
+  LABOUR: 'labour',
+  PROGRESS_UPDATE: 'updates',
+};
+
+function getWorkspaceUrl(item: any): string {
+  const tab = WORKSPACE_TAB_BY_TYPE[item.submissionType] || 'financial';
+  const params = new URLSearchParams({ tab });
+  if (item.workPackageId && ['EXPENSE', 'MATERIAL', 'LABOUR'].includes(item.submissionType)) {
+    params.set('scope', item.workPackageId);
+  }
+  return `/projects/${item.projectId}?${params.toString()}`;
+}
+
 export const DailyUpdatesPage: React.FC = () => {
+  const navigate = useNavigate();
   // Filters
   const [filterProject, setFilterProject] = useState('ALL');
   const [filterEngineer, setFilterEngineer] = useState('ALL');
@@ -212,18 +231,18 @@ export const DailyUpdatesPage: React.FC = () => {
 
       {/* Submissions List */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200">
+        <div className="max-h-[60vh] lg:max-h-[calc(100vh-355px)] min-h-[260px] overflow-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-slate-50 text-slate-600 uppercase font-extrabold text-[10px] tracking-wider border-b border-slate-200 sticky top-0 z-20">
               <tr>
-                <th className="py-3 px-4">Date</th>
-                <th className="py-3 px-4">Type</th>
-                <th className="py-3 px-4">Project</th>
-                <th className="py-3 px-4">Submitted By</th>
-                <th className="py-3 px-4">Item / Details</th>
-                <th className="py-3 px-4 text-right">Amount (₹)</th>
-                <th className="py-3 px-4 text-center">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+                <th className="py-3 px-2.5 sm:px-3 whitespace-nowrap">Date</th>
+                <th className="py-3 px-2.5 sm:px-3 whitespace-nowrap">Type</th>
+                <th className="py-3 px-2.5 sm:px-3">Project</th>
+                <th className="py-3 px-2.5 sm:px-3">Submitted By</th>
+                <th className="py-3 px-2.5 sm:px-3">Item / Details</th>
+                <th className="py-3 px-2.5 sm:px-3 text-right whitespace-nowrap">Amount (₹)</th>
+                <th className="py-3 px-2.5 sm:px-3 text-center whitespace-nowrap">Status</th>
+                <th className="py-3 px-2.5 sm:px-3 text-right whitespace-nowrap sticky right-0 z-30 bg-slate-50 shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -241,14 +260,21 @@ export const DailyUpdatesPage: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                submissions.map((item: any) => (
-                  <tr key={`${item.submissionType}-${item.id}`} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="py-3 px-4 font-medium text-slate-700 whitespace-nowrap">
+                submissions.map((item: any) => {
+                  const targetUrl = getWorkspaceUrl(item);
+                  return (
+                  <tr
+                    key={`${item.submissionType}-${item.id}`}
+                    onClick={() => navigate(targetUrl)}
+                    title="Click to open in Project Workspace"
+                    className="group hover:bg-[#f4f6fb] transition-colors cursor-pointer"
+                  >
+                    <td className="py-3 px-2.5 sm:px-3 font-medium text-slate-700 whitespace-nowrap align-top">
                       {new Date(item.submissionDate).toLocaleDateString('en-IN')}
                     </td>
-                    <td className="py-3 px-4">
+                    <td className="py-3 px-2.5 sm:px-3 whitespace-nowrap align-top">
                       <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded text-[10px] font-bold ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
                           item.submissionType === 'EXPENSE'
                             ? 'bg-blue-100 text-blue-800'
                             : item.submissionType === 'MATERIAL'
@@ -265,28 +291,41 @@ export const DailyUpdatesPage: React.FC = () => {
                         {item.submissionType.replace('_', ' ')}
                       </span>
                     </td>
-                    <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
-                      <span className="font-mono text-slate-400 mr-1.5">{item.projectCode}</span>
-                      {item.projectName}
+                    <td className="py-3 px-2.5 sm:px-3 min-w-[125px] max-w-[170px] align-top">
+                      <span className="font-mono text-[10px] text-slate-400 block">{item.projectCode}</span>
+                      <Link
+                        to={targetUrl}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-bold text-slate-900 group-hover:text-indigo-700 hover:underline leading-snug break-words inline-flex items-center gap-1"
+                      >
+                        <span>{item.projectName}</span>
+                        <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 text-indigo-600 transition-opacity flex-shrink-0" />
+                      </Link>
                     </td>
-                    <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-2.5 sm:px-3 text-slate-700 min-w-[100px] max-w-[135px] break-words leading-snug align-top">
                       {item.submittedByName}
                     </td>
-                    <td className="py-3 px-4 max-w-sm">
-                      <p className="font-bold text-slate-900 truncate">{item.title}</p>
-                      <p className="text-slate-500 text-[11px] truncate">{item.details}</p>
+                    <td className="py-3 px-2.5 sm:px-3 min-w-[150px] max-w-[220px] align-top">
+                      <Link
+                        to={targetUrl}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-bold text-slate-900 group-hover:text-indigo-700 hover:underline break-words leading-snug block"
+                      >
+                        {item.title}
+                      </Link>
+                      <p className="text-slate-500 text-[11px] line-clamp-2 break-words">{item.details}</p>
                       {item.invoiceNumber && (
-                        <span className="text-[10px] text-slate-400 font-mono">
+                        <span className="text-[10px] text-slate-400 font-mono block">
                           Invoice: {item.invoiceNumber}
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-black font-mono text-slate-900 whitespace-nowrap">
+                    <td className="py-3 px-2.5 sm:px-3 text-right font-black font-mono text-slate-900 whitespace-nowrap align-top">
                       {item.amount !== undefined ? formatIndianCurrency(item.amount) : '—'}
                     </td>
-                    <td className="py-3 px-4 text-center whitespace-nowrap">
+                    <td className="py-3 px-2.5 sm:px-3 text-center max-w-[155px] align-top">
                       <span
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight ${
                           item.status === 'APPROVED' || item.status === 'VERIFIED' || item.status === 'DISBURSED'
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                             : item.status === 'REJECTED'
@@ -299,22 +338,33 @@ export const DailyUpdatesPage: React.FC = () => {
                         {item.submissionType === 'LABOUR' && item.status === 'APPROVED' ? 'APPROVED · AWAITING DISBURSAL' : item.status}
                       </span>
                       {item.status === 'REJECTED' && item.rejectionReason && (
-                        <p className="mt-1 text-[10px] text-rose-700 max-w-[200px] whitespace-normal break-words text-left mx-auto" title={item.rejectionReason}>
+                        <p className="mt-1 text-[10px] text-rose-700 whitespace-normal break-words text-left leading-snug" title={item.rejectionReason}>
                           Reason: {item.rejectionReason}
                         </p>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td
+                      onClick={(e) => {
+                        if (item.canApproveOrReject || item.canDisburse) e.stopPropagation();
+                      }}
+                      className="py-3 px-2.5 sm:px-3 text-right whitespace-nowrap align-top sticky right-0 z-10 bg-white group-hover:bg-[#f4f6fb] shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]"
+                    >
                       {item.canApproveOrReject ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
-                            onClick={() => handleApprove(item)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleApprove(item);
+                            }}
                             className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition-colors"
                           >
                             Approve
                           </button>
                           <button
-                            onClick={() => setRejectItem(item)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRejectItem(item);
+                            }}
                             className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold transition-colors"
                           >
                             Reject
@@ -323,13 +373,19 @@ export const DailyUpdatesPage: React.FC = () => {
                       ) : item.canDisburse ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
-                            onClick={() => handleDisburse(item)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDisburse(item);
+                            }}
                             className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors"
                           >
                             Disburse
                           </button>
                           <button
-                            onClick={() => setRejectItem(item)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRejectItem(item);
+                            }}
                             className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[11px] font-bold transition-colors"
                           >
                             Reject
@@ -340,7 +396,8 @@ export const DailyUpdatesPage: React.FC = () => {
                       )}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>

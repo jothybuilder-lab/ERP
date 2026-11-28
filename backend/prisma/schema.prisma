@@ -20,6 +20,8 @@ model User {
   role         String   @default("SITE_ENGINEER") // Exactly "ADMIN" or "SITE_ENGINEER"
   phone        String?
   isActive     Boolean  @default(true)
+  // Set whenever the password changes. Tokens issued before this instant are rejected (per-user session revocation).
+  passwordChangedAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 

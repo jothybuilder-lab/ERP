@@ -8,6 +8,7 @@ export interface UnifiedSubmissionItem {
   projectId: string;
   projectCode: string;
   projectName: string;
+  workPackageId?: string | null;
   submittedById: string;
   submittedByName: string;
   submissionDate: Date;
@@ -72,6 +73,7 @@ export class DailyUpdateController {
             projectId: exp.projectId,
             projectCode: exp.project.projectCode,
             projectName: exp.project.projectName,
+            workPackageId: exp.workPackageId,
             submittedById: exp.submittedById,
             submittedByName: exp.submittedBy.fullName,
             submissionDate: exp.expenseDate,
@@ -119,6 +121,7 @@ export class DailyUpdateController {
             projectId: mat.projectId,
             projectCode: mat.project.projectCode,
             projectName: mat.project.projectName,
+            workPackageId: mat.workPackageId,
             submittedById: mat.recordedById,
             submittedByName: mat.recordedBy.fullName,
             submissionDate: mat.deliveryDate,
@@ -174,6 +177,7 @@ export class DailyUpdateController {
             projectId: lab.projectId,
             projectCode: lab.project.projectCode,
             projectName: lab.project.projectName,
+            workPackageId: lab.workPackageId,
             submittedById: lab.recordedById,
             submittedByName: lab.recordedBy.fullName,
             submissionDate: lab.workDate,

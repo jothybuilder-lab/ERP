@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { apiFetch, getApiUrl, authHeaders } from '../../utils/apiClient';
 import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import { ExtraPackagesPanel } from '../../components/projects/ExtraPackagesPanel';
+import { WorkPackageQuotationModal } from '../../components/projects/WorkPackageQuotationModal';
 import { CategoryBreakdownChart } from '../../components/dashboard/CategoryBreakdownChart';
 import {
   expenseCategoryLabel,
@@ -24,7 +25,6 @@ import {
   invalidateCache,
 } from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
-import { amountToEnglishWords } from '../../utils/numberToWords';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
@@ -255,17 +255,8 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [updChallenges, setUpdChallenges] = useState('');
   const [updNotes, setUpdNotes] = useState('');
 
-  // Additional Work Quotation generator state (Strictly Admin)
+  // Work package quotation generator (Strictly Admin) — form state lives in WorkPackageQuotationModal
   const [isAddQuotationOpen, setIsAddQuotationOpen] = useState(false);
-  const [quoteItems, setQuoteItems] = useState<
-    Array<{ id: string; category: string; description: string; price: string }>
-  >([
-    { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
-  ]);
-  const [quoteGstApplicable, setQuoteGstApplicable] = useState(true);
-  const [quotePackageId, setQuotePackageId] = useState('');
-  const [quoteGstRate, setQuoteGstRate] = useState(18);
-  const [isGeneratingQuote, setIsGeneratingQuote] = useState(false);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -338,11 +329,12 @@ export const ProjectWorkspacePage: React.FC = () => {
       : 'Whole project';
 
   // Figures for the currently selected scope (consolidated / original / single package)
+  // Note: Site Engineer responses omit financial/spend fields, so guard nested accesses safely.
   const scopedFin = scopedPackage
     ? {
-        quoted: scopedPackage.quotedValue,
-        allocated: scopedPackage.allocatedBudget,
-        actual: scopedPackage.spend.total,
+        quoted: Number(scopedPackage.quotedValue || 0),
+        allocated: Number(scopedPackage.allocatedBudget || 0),
+        actual: Number(scopedPackage.spend?.total || 0),
         breakdown: scopedPackage.spend,
       }
     : scope === 'original'
@@ -643,90 +635,39 @@ export const ProjectWorkspacePage: React.FC = () => {
   };
 
   // Authenticated PDF Download (Point 4.G)
-  const handleDownloadQuotationPdf = async (quotationId: string, quoteNum?: string) => {
-    try {
-      const res = await fetch(getApiUrl(`/api/quotations/${quotationId}/pdf`), {
-        headers: authHeaders(),
-        credentials: 'include',
-      });
-      if (!res.ok) {
-        throw new Error('Failed to generate or retrieve quotation PDF');
+  // Throws on failure so callers (e.g. the quotation generator) can surface the error inline.
+  const downloadQuotationPdfFile = async (quotationId: string, quoteNum?: string) => {
+    const res = await fetch(getApiUrl(`/api/quotations/${quotationId}/pdf`), {
+      headers: authHeaders(),
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      let message = 'Failed to generate or retrieve quotation PDF';
+      try {
+        const body = await res.json();
+        if (body?.message) message = body.message;
+      } catch {
+        /* non-JSON error body */
       }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Quotation-${quoteNum || quotationId}.pdf`;
-      document.body.appendChild(a);
-      a.click();
-      window.URL.revokeObjectURL(url);
-      document.body.removeChild(a);
-    } catch (err: any) {
-      alert(err.message || 'Error downloading quotation PDF.');
+      throw new Error(message);
     }
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Quotation-${quoteNum || quotationId}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    // Revoke on the next tick so the browser has started the download.
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
   };
 
-  // Create Additional Work Quotation (Point 4)
-  const handleCreateAdditionalQuotation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const validItems = quoteItems.filter(
-      (item) => (parseFloat(item.price) || 0) > 0 || item.description.trim().length > 0
-    );
-
-    if (validItems.length === 0) {
-      alert('Please add at least one line item with a valid price.');
-      return;
-    }
-
-    const invalidPrice = validItems.some(
-      (item) => isNaN(parseFloat(item.price)) || parseFloat(item.price) <= 0
-    );
-    if (invalidPrice) {
-      alert('Please enter a valid positive price for all quotation line items.');
-      return;
-    }
-
-    setIsGeneratingQuote(true);
+  const handleDownloadQuotationPdf = async (quotationId: string, quoteNum?: string) => {
     try {
-      const quoteNum = `QUO-${project.projectCode}-ADD-${Date.now().toString().slice(-4)}`;
-      const payload = {
-        projectId,
-        workPackageId: quotePackageId || null,
-        quotationNumber: quoteNum,
-        isAdditionalWork: true,
-        isGstApplicable: quoteGstApplicable,
-        taxPercentage: quoteGstApplicable ? quoteGstRate : 0,
-        items: validItems.map((item) => ({
-          category: item.category.trim() || 'Additional Construction Work',
-          itemDescription: item.description.trim() || item.category.trim() || 'Additional Work Item',
-          unit: 'LS',
-          quantity: 1,
-          unitRate: parseFloat(item.price),
-        })),
-      };
-
-      const res = await apiFetch<any>('/api/quotations', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-
-      if (res.success && res.data) {
-        showToast(`Work package quotation "${res.data.quotationNumber}" generated successfully.`);
-        setIsAddQuotationOpen(false);
-        setQuoteItems([
-          { id: '1', category: 'Additional Ground Floor Work', description: 'Additional Ground Floor Work', price: '' },
-        ]);
-        // Trigger authenticated PDF download immediately
-        await handleDownloadQuotationPdf(res.data.id, res.data.quotationNumber);
-        // Refresh quotations list in tab & project cache
-        await invalidateCache.afterProjectChange(projectId);
-      } else {
-        alert(res.message || 'Failed to create quotation.');
-      }
+      await downloadQuotationPdfFile(quotationId, quoteNum);
     } catch (err: any) {
-      alert(err.message || 'Error generating quotation.');
-    } finally {
-      setIsGeneratingQuote(false);
+      alert(err.message || 'Error downloading quotation PDF.');
     }
   };
 
@@ -3049,256 +2990,20 @@ export const ProjectWorkspacePage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* 7. Additional Work Quotation Generator Modal (Requirement 4) */}
-      {isAdmin && (
-        <Modal
+      {/* 7. Work Package & Additional Scope Quotation Generator (Admin only) */}
+      {isAdmin && projectId && (
+        <WorkPackageQuotationModal
           isOpen={isAddQuotationOpen}
           onClose={() => setIsAddQuotationOpen(false)}
-          title="Work Package & Additional Scope Quotation Generator"
-          maxWidth="lg"
-        >
-          <form onSubmit={handleCreateAdditionalQuotation} className="space-y-4 text-xs">
-            {activePackages.length > 0 && (
-              <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-xl">
-                <label className="block text-slate-700 font-bold mb-1">Link to Extra Package</label>
-                <select
-                  value={quotePackageId}
-                  onChange={(e) => setQuotePackageId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm bg-white"
-                >
-                  <option value="">Not linked (general additional work)</option>
-                  {activePackages.map((p: any) => (
-                    <option key={p.id} value={p.id}>{p.packageName}</option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-500 mt-1">The quotation is linked to both this project and the selected package.</p>
-              </div>
-            )}
-            {/* Company Branding & Letterhead */}
-            <div className="p-3.5 bg-gradient-to-r from-purple-900 via-indigo-900 to-indigo-950 text-white rounded-xl shadow-xs">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] tracking-wider font-extrabold uppercase text-indigo-300">
-                    Official Work Package Quotation
-                  </span>
-                  <h3 className="text-base font-extrabold tracking-tight">JOTHY BUILDER</h3>
-                  <p className="text-[11px] text-indigo-200 mt-0.5">
-                    ISO 9001:2015 Certified • Civil Engineering & Construction Management
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-amber-950">
-                    Work Package Scope
-                  </span>
-                  <p className="font-mono text-[10px] text-indigo-200 mt-1">
-                    Date: {new Date().toLocaleDateString('en-IN')}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Auto-populated Project Information */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-[11px]">
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Project Name</span>
-                <strong className="text-slate-900 font-bold block truncate">{project.projectName}</strong>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Project ID</span>
-                <span className="font-mono font-bold text-indigo-900 block">{project.projectCode}</span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Location</span>
-                <span className="text-slate-700 block truncate">{project.siteAddress}, {project.city}</span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Client Name</span>
-                <strong className="text-slate-900 font-bold block">{project.client?.name || 'Valued Client'}</strong>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Client Contact</span>
-                <span className="text-slate-700 font-mono block">{project.client?.phone || 'N/A'}</span>
-              </div>
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase block">Quotation Number</span>
-                <span className="font-mono text-indigo-700 font-bold block">
-                  QUO-{project.projectCode}-ADD-{Date.now().toString().slice(-4)}
-                </span>
-              </div>
-            </div>
-
-            {/* Dynamic Manual Expense / Work Entry Table */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
-                    Quotation Line Items (Additional Scope)
-                  </h4>
-                  <p className="text-[11px] text-slate-400">
-                    Enter custom work description/category and price for each item.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setQuoteItems([
-                      ...quoteItems,
-                      { id: String(Date.now()), category: '', description: '', price: '' },
-                    ])
-                  }
-                  className="px-2.5 py-1 text-xs font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded-lg flex items-center gap-1 transition-colors border border-indigo-200"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Work Item
-                </button>
-              </div>
-
-              <div className="border border-slate-200 rounded-xl overflow-hidden divide-y divide-slate-100 bg-white">
-                <div className="bg-slate-50 px-3 py-2 grid grid-cols-12 gap-2 text-[10px] font-extrabold uppercase text-slate-500 tracking-wider">
-                  <span className="col-span-1 text-center">#</span>
-                  <span className="col-span-7">Work Description / Category</span>
-                  <span className="col-span-3 text-right">Price (₹)</span>
-                  <span className="col-span-1 text-center">Action</span>
-                </div>
-
-                {quoteItems.map((item, idx) => (
-                  <div key={item.id} className="p-2.5 grid grid-cols-12 gap-2 items-start hover:bg-slate-50/50">
-                    <span className="col-span-1 font-bold text-slate-400 text-center pt-2">
-                      {idx + 1}
-                    </span>
-                    <div className="col-span-7">
-                      <Input
-                        type="text"
-                        placeholder="e.g. Additional Ground Floor Work, Electrical Modifications..."
-                        value={item.description}
-                        onChange={(e) => {
-                          const updated = [...quoteItems];
-                          updated[idx].description = e.target.value;
-                          updated[idx].category = e.target.value;
-                          setQuoteItems(updated);
-                        }}
-                        required
-                        className="text-xs"
-                      />
-                    </div>
-                    <div className="col-span-3">
-                      <Input
-                        type="number"
-                        placeholder="0.00"
-                        value={item.price}
-                        showWords={true}
-                        onChange={(e) => {
-                          const updated = [...quoteItems];
-                          updated[idx].price = e.target.value;
-                          setQuoteItems(updated);
-                        }}
-                        required
-                        min="1"
-                        className="font-mono font-bold text-right text-xs"
-                      />
-                    </div>
-                    <div className="col-span-1 text-center pt-1.5">
-                      {quoteItems.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => setQuoteItems(quoteItems.filter((_, i) => i !== idx))}
-                          className="p-1 text-slate-400 hover:text-rose-600 rounded transition-colors cursor-pointer"
-                          title="Remove item"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Calculations & GST Toggle */}
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 font-semibold">Subtotal (Items Total):</span>
-                <span className="font-mono font-bold text-slate-900">
-                  {formatIndianCurrency(
-                    quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0)
-                  )}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60">
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={quoteGstApplicable}
-                    onChange={(e) => setQuoteGstApplicable(e.target.checked)}
-                    className="rounded text-indigo-600 focus:ring-indigo-500 w-4 h-4"
-                  />
-                  <span className="text-slate-700 font-semibold">
-                    Apply GST (18% Statutory Rate)
-                  </span>
-                </label>
-                <span className="font-mono font-semibold text-slate-600">
-                  {quoteGstApplicable
-                    ? formatIndianCurrency(
-                        (quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0) * quoteGstRate) / 100
-                      )
-                    : '₹0.00'}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between text-sm font-extrabold pt-2 border-t border-slate-300">
-                <span className="text-slate-900">Grand Total:</span>
-                <span className="font-mono text-indigo-950 text-base">
-                  {formatIndianCurrency(
-                    (() => {
-                      const sub = quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0);
-                      const tax = quoteGstApplicable ? (sub * quoteGstRate) / 100 : 0;
-                      return sub + tax;
-                    })()
-                  )}
-                </span>
-              </div>
-
-              {/* Amount in Words */}
-              {(() => {
-                const sub = quoteItems.reduce((acc, curr) => acc + (parseFloat(curr.price) || 0), 0);
-                const tax = quoteGstApplicable ? (sub * quoteGstRate) / 100 : 0;
-                const total = sub + tax;
-                return total > 0 ? (
-                  <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-950">
-                    <span className="text-[10px] font-bold uppercase tracking-wider block text-emerald-800">
-                      Amount in Words:
-                    </span>
-                    <strong className="text-xs font-bold block mt-0.5">
-                      {amountToEnglishWords(total)}
-                    </strong>
-                  </div>
-                ) : null;
-              })()}
-            </div>
-
-            {/* Actions */}
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-              <Button
-                variant="outline"
-                size="sm"
-                type="button"
-                onClick={() => setIsAddQuotationOpen(false)}
-                disabled={isGeneratingQuote}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                type="submit"
-                isLoading={isGeneratingQuote}
-                className="bg-indigo-900 hover:bg-indigo-800 font-bold"
-              >
-                <Download className="w-4 h-4 mr-1.5" /> Save & Download Quotation PDF
-              </Button>
-            </div>
-          </form>
-        </Modal>
+          projectId={projectId}
+          project={project}
+          activePackages={activePackages}
+          downloadPdf={downloadQuotationPdfFile}
+          onCreated={async (q) => {
+            showToast(`Work package quotation "${q.quotationNumber}" generated successfully.`);
+            await invalidateCache.afterProjectChange(projectId);
+          }}
+        />
       )}
 
       {/* Delete Record Confirmation Dialog */}

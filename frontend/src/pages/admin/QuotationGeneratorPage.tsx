@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { apiFetch } from '../../utils/apiClient';
+import { apiFetch, downloadAuthenticatedFile } from '../../utils/apiClient';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../../components/common/Card';
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
@@ -372,6 +372,15 @@ export const QuotationGeneratorPage: React.FC = () => {
 
   const numberToWords = (num: number): string => {
     return amountToEnglishWords(num);
+  };
+
+  // Authenticated quotation PDF download (Bearer token, Render API base URL)
+  const handleDownloadQuotationPdf = async (quotationId: string, quotationNumber?: string) => {
+    try {
+      await downloadAuthenticatedFile(`/api/quotations/${quotationId}/pdf`, `Quotation-${quotationNumber || quotationId}.pdf`);
+    } catch (err: any) {
+      alert(err.message || 'Failed to download quotation PDF.');
+    }
   };
 
   return (
@@ -963,11 +972,14 @@ export const QuotationGeneratorPage: React.FC = () => {
                       >
                         Preview
                       </Button>
-                      <a href={`/api/quotations/${q.id}/pdf`} download={`Quotation-${q.quotationNumber}.pdf`}>
-                        <Button variant="secondary" size="sm" leftIcon={<Download className="w-3 h-3" />}>
-                          PDF
-                        </Button>
-                      </a>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        leftIcon={<Download className="w-3 h-3" />}
+                        onClick={() => handleDownloadQuotationPdf(q.id, q.quotationNumber)}
+                      >
+                        PDF
+                      </Button>
                     </td>
                   </tr>
                 ))
@@ -1006,14 +1018,16 @@ export const QuotationGeneratorPage: React.FC = () => {
                 Print Quotation
               </Button>
               {activeQuotationForPreview?.id && (
-                <a
-                  href={`/api/quotations/${activeQuotationForPreview.id}/pdf`}
-                  download={`Quotation-${activeQuotationForPreview.quotationNumber}.pdf`}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<Download className="w-3.5 h-3.5" />}
+                  onClick={() =>
+                    handleDownloadQuotationPdf(activeQuotationForPreview.id, activeQuotationForPreview.quotationNumber)
+                  }
                 >
-                  <Button variant="primary" size="sm" leftIcon={<Download className="w-3.5 h-3.5" />}>
-                    Download PDF
-                  </Button>
-                </a>
+                  Download PDF
+                </Button>
               )}
             </div>
           </div>

@@ -120,3 +120,25 @@ export async function apiFetch<T = any>(
     };
   }
 }
+
+/**
+ * Downloads a protected file (PDF / Excel) from the API with the signed-in user's token.
+ * A plain <a href="/api/..."> cannot be used: it sends no Authorization header and, in production,
+ * points at the Vercel origin instead of the Render API.
+ */
+export async function downloadAuthenticatedFile(endpoint: string, filename: string): Promise<void> {
+  const res = await fetch(getApiUrl(endpoint), { headers: authHeaders(), credentials: 'include' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => null);
+    throw new Error(err?.message || `Download failed (HTTP ${res.status}).`);
+  }
+  const blob = await res.blob();
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+}
