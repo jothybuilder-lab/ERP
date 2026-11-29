@@ -31,7 +31,8 @@ export const LoginPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Set by apiClient when the server answered 401 (expired / revoked session)
+  const [errorMessage, setErrorMessage] = useState<string | null>(() => sessionStorage.getItem('jb_session_expired'));
   const [showForgotModal, setShowForgotModal] = useState(false);
 
   // Role Switcher Handler

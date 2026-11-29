@@ -16,6 +16,8 @@ model User {
   id           String   @id @default(uuid())
   fullName     String
   email        String   @unique
+  // Optional exact-match login handle (e.g. "rajesh.site"). Login accepts the exact email OR the exact username.
+  username     String?  @unique
   passwordHash String
   role         String   @default("SITE_ENGINEER") // Exactly "ADMIN" or "SITE_ENGINEER"
   phone        String?
@@ -132,9 +134,19 @@ model WorkPackage {
   materialRecords  MaterialRecord[]
   quotations       Quotation[]
 
+  // Extra Package codes (EP-01, EP-02 ...) are unique within a project. NULL codes are allowed (legacy rows).
+  @@unique([projectId, packageCode])
   @@index([projectId])
   @@index([status])
   @@index([isArchived])
+}
+
+// Monotonic counters used for gap-tolerant, never-reused numbering (receipts, quotations, extra packages).
+// Incremented atomically with a single INSERT ... ON CONFLICT DO UPDATE ... RETURNING statement.
+model SequenceCounter {
+  key       String   @id
+  value     Int
+  updatedAt DateTime @default(now())
 }
 
 model ProjectAssignment {
@@ -267,6 +279,12 @@ model Expense {
   paymentVerifiedById       String?
   paymentVerifiedBy         User?            @relation("ExpensesVerified", fields: [paymentVerifiedById], references: [id], onDelete: SetNull)
   paymentVerifiedAt         DateTime?
+  // Payment confirmation details (captured by the Admin "Mark as Paid" action; nullable for legacy rows)
+  paidAmount                Float?
+  paymentDate               DateTime?
+  paymentMethod             String?          // CASH, UPI, BANK_TRANSFER, CHEQUE, NEFT, RTGS, OTHER
+  paymentReference          String?
+  paymentRemarks            String?
   createdAt                 DateTime         @default(now())
   updatedAt                 DateTime         @updatedAt
 
@@ -324,6 +342,13 @@ model LabourRecord {
   reviewedAt        DateTime?
   rejectionReason   String?
   disbursedAt       DateTime?
+  paymentDate       DateTime?
+  paidAmount        Float?
+  paymentMethod     String?      // CASH, UPI, BANK_TRANSFER, CHEQUE, NEFT, RTGS, OTHER
+  paymentReference  String?
+  paymentRemarks    String?
+  paymentConfirmedById   String?
+  paymentConfirmedByName String?
   notes         String?
   createdAt     DateTime     @default(now())
 
@@ -361,6 +386,13 @@ model MaterialRecord {
   rejectionReason    String?
   paymentStatus      String            @default("UNPAID") // UNPAID, PAID (Separate from verification!)
   paidAt             DateTime?
+  paymentDate        DateTime?
+  paidAmount         Float?
+  paymentMethod      String?           // CASH, UPI, BANK_TRANSFER, CHEQUE, NEFT, RTGS, OTHER
+  paymentReference   String?
+  paymentRemarks     String?
+  paymentConfirmedById   String?
+  paymentConfirmedByName String?
   notes              String?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt

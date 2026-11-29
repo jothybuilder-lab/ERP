@@ -41,3 +41,43 @@ backfill correct.
 
 `backend/tests/*` delete every row in every table. `tests/setup.ts` now refuses to run unless
 `DATABASE_URL` points at `localhost`. Never run `npm test` against Neon.
+
+## 2026-11-29_payment_confirmation_details.sql
+
+Two-stage workflow (approve, then separately **Mark as Paid**). Adds nullable payment-detail columns only
+(no drops, no renames, no data changes; existing PAID / DISBURSED rows keep their status and get NULL details):
+
+| Table | Columns |
+|---|---|
+| `Expense` | `paidAmount`, `paymentDate`, `paymentMethod`, `paymentReference`, `paymentRemarks` (confirmer/time reuse `paymentVerifiedById` / `paymentVerifiedAt`) |
+| `MaterialRecord` | `paidAmount`, `paymentDate`, `paymentMethod`, `paymentReference`, `paymentRemarks`, `paymentConfirmedById`, `paymentConfirmedByName` (time reuses `paidAt`) |
+| `LabourRecord` | same as `MaterialRecord` (time reuses `disbursedAt`) |
+
+Apply once, before deploying the backend (take a Neon branch first):
+
+```bash
+npx prisma db execute --file prisma/manual-migrations/2026-11-29_payment_confirmation_details.sql --schema prisma/schema.prisma
+npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma   # must print "No difference detected."
+```
+
+Verified on a database built from the previous schema containing an APPROVED + PAID expense: applied twice
+(idempotent), the row was unchanged, and the diff above was empty.
+
+## 2026-11-29_sequences_username_package_unique.sql
+
+Production-readiness hardening. Additive and idempotent; never drops or rewrites business data.
+
+| Change | Why |
+|---|---|
+| `SequenceCounter` table | Atomic, never-reused numbering for client receipts (`RCP-YYYY-NNNN`), quotation numbers/versions and Extra Package codes (`EP-NN`). Replaces `count() + 1`. Counters start after the highest existing number, so existing records keep their numbering. |
+| `User.username` (nullable, unique) | Login is now exact-match on e-mail OR username. Existing users are back-filled with the lower-cased part of their e-mail before `@` **only when that handle is unique** (e.g. `admin`, `rajesh.site`); ambiguous ones stay NULL and use their e-mail. |
+| Unique `(projectId, packageCode)` on `WorkPackage` | Prevents duplicate `EP-01`-style codes. **Created only if no duplicates exist**; otherwise a NOTICE is printed - rename the duplicates and run the script again. |
+
+```bash
+npx prisma db execute --file prisma/manual-migrations/2026-11-29_sequences_username_package_unique.sql --schema prisma/schema.prisma
+npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma   # must print an empty migration
+```
+
+Verified on a database built from the previous schema (users, a project and two Extra Packages sharing one code):
+applied twice with no error, back-fill gave `admin` / `rajesh.site` and left an ambiguous handle NULL, the unique
+index was skipped while duplicates existed and created after they were renamed, and `migrate diff` was empty.

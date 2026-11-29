@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword, generateToken } from '../src/utils/crypto';
+import { paymentBody } from './helpers';
 
 describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
   let adminUser: any;
@@ -221,26 +222,45 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
       expect(res.body.data.some((p: any) => p.projectCode === 'JB-2026-002')).toBe(true);
     });
 
-    it('Site Engineer 1 should ONLY see projects allocated to them (Project A)', async () => {
+    // POLICY (client requirement): projects are SHARED - every active Site Engineer can see every Admin-created
+    // project. What engineers must never see is financial data (see group 3).
+    it('Site Engineer 1 sees ALL admin-created projects (shared access policy)', async () => {
       const res = await request(app)
         .get('/api/projects')
         .set('Authorization', `Bearer ${engineer1Token}`);
 
       expect(res.status).toBe(200);
-      expect(res.body.count).toBe(1);
-      expect(res.body.data[0].projectCode).toBe('JB-2026-001');
-      // Must NOT see Project B
-      expect(res.body.data.some((p: any) => p.projectCode === 'JB-2026-002')).toBe(false);
+      expect(res.body.count).toBe(2);
+      expect(res.body.data.some((p: any) => p.projectCode === 'JB-2026-001')).toBe(true);
+      expect(res.body.data.some((p: any) => p.projectCode === 'JB-2026-002')).toBe(true);
+      // ...but never any commercial figures or colleagues' contact details
+      for (const p of res.body.data) {
+        expect(p.finalAcceptedQuotationAmount).toBeUndefined();
+        expect(p.estimatedProfit).toBeUndefined();
+        expect(p.clientPaymentsReceived).toBeUndefined();
+        for (const e of p.assignedEngineers || []) {
+          expect(e.email).toBeUndefined();
+          expect(e.phone).toBeUndefined();
+        }
+      }
     });
 
-    it('Site Engineer 1 accessing unallocated Project B directly via URL must be rejected with 403 Forbidden', async () => {
+    it('Site Engineer 1 can open another admin-created project by URL, without financial fields', async () => {
       const res = await request(app)
         .get(`/api/projects/${projectB.id}`)
         .set('Authorization', `Bearer ${engineer1Token}`);
 
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('not allocated to this construction project site');
+      expect(res.status).toBe(200);
+      expect(res.body.data.id).toBe(projectB.id);
+      expect(res.body.data.finalAcceptedQuotationAmount).toBeUndefined();
+      expect(res.body.data.estimatedProfit).toBeUndefined();
+    });
+
+    it('a made-up project id is rejected with 404 for Site Engineers (no data leaks via guessed ids)', async () => {
+      const res = await request(app)
+        .get('/api/projects/00000000-0000-0000-0000-000000000000')
+        .set('Authorization', `Bearer ${engineer1Token}`);
+      expect(res.status).toBe(404);
     });
 
     it('Site Engineer 1 accessing their allocated Project A directly via URL should succeed', async () => {
@@ -324,24 +344,27 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
       expenseOnA = res.body.data;
     });
 
-    it('Site Engineer 1 CANNOT submit expenses for unallocated Project B (403 Forbidden)', async () => {
-      const res = await request(app)
+    it('Site Engineer 1 CAN submit expenses for any existing project (shared policy) but not for a made-up one', async () => {
+      const body = {
+        submissionFrequency: 'DAILY',
+        category: 'MATERIAL',
+        expenseDate: '2026-11-05',
+        amount: 10000,
+        paymentMode: 'CASH',
+        paidToVendor: 'Local Vendor',
+        description: 'Shared project expense',
+      };
+      const ok = await request(app)
         .post('/api/expenses')
         .set('Authorization', `Bearer ${engineer1Token}`)
-        .send({
-          projectId: projectB.id,
-          submissionFrequency: 'DAILY',
-          category: 'MATERIAL',
-          expenseDate: '2026-11-05',
-          amount: 10000,
-          paymentMode: 'CASH',
-          paidToVendor: 'Local Vendor',
-          description: 'Unauthorized expense attempt',
-        });
+        .send({ ...body, projectId: projectB.id });
+      expect(ok.status).toBe(201);
 
-      expect(res.status).toBe(403);
-      expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('only submit expenses for projects allocated to you');
+      const bad = await request(app)
+        .post('/api/expenses')
+        .set('Authorization', `Bearer ${engineer1Token}`)
+        .send({ ...body, projectId: '00000000-0000-0000-0000-000000000000' });
+      expect(bad.status).toBe(404);
     });
 
     it('Site Engineer CANNOT approve expenses (403 Forbidden - Admin only)', async () => {
@@ -377,9 +400,11 @@ describe('Phase 3: Authentication and Role Permissions Test Suite', () => {
     });
 
     it('Admin can verify payment disbursement', async () => {
+      const exp = await prisma.expense.findUnique({ where: { id: expenseOnA.id } });
       const res = await request(app)
         .post(`/api/expenses/${expenseOnA.id}/verify-payment`)
-        .set('Authorization', `Bearer ${adminToken}`);
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(paymentBody(exp!.amount));
 
       expect(res.status).toBe(200);
       expect(res.body.data.paymentVerified).toBe(true);

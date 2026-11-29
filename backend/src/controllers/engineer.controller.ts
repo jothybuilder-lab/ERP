@@ -8,6 +8,8 @@ import { z } from 'zod';
 const createEngineerSchema = z.object({
   fullName: z.string().min(2, 'Full name is required (min 2 characters)'),
   email: z.string().email('Valid email is required'),
+  // Optional exact-match login handle (in addition to the e-mail)
+  username: z.string().trim().regex(/^[A-Za-z0-9._-]{3,40}$/, 'Username must be 3-40 letters, digits, dot, dash or underscore.').optional(),
   phone: z.string().optional().nullable(),
   password: z.string().min(12, 'Password must be at least 12 characters'),
   assignedProjectIds: z.array(z.string()).optional().default([]),
@@ -97,6 +99,19 @@ export class EngineerController {
       }
 
       const { fullName, email, phone, password, assignedProjectIds } = validation.data;
+      const username = validation.data.username?.toLowerCase();
+
+      // A username must not collide with another user's username OR e-mail (login accepts either, exactly)
+      if (username) {
+        const clash = await prisma.user.findFirst({
+          where: { OR: [{ username: { equals: username, mode: 'insensitive' } }, { email: { equals: username, mode: 'insensitive' } }] },
+          select: { id: true },
+        });
+        if (clash) {
+          res.status(409).json({ success: false, error: 'Conflict', message: `The username "${username}" is already taken.` });
+          return;
+        }
+      }
 
       // Check duplicate email
       const existing = await prisma.user.findUnique({
@@ -124,6 +139,7 @@ export class EngineerController {
         data: {
           fullName: fullName.trim(),
           email: email.trim().toLowerCase(),
+          username: username ?? null,
           phone: phone?.trim() || null,
           passwordHash,
           role: 'SITE_ENGINEER',

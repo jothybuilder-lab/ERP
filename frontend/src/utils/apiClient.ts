@@ -3,6 +3,8 @@
  * Handles authenticated API calls with the signed-in user's Bearer token and HTTP-only credentials.
  */
 
+import { SESSION_EXPIRED_MESSAGE } from './sessionPolicy';
+
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
 
 export function getApiUrl(endpoint: string): string {
@@ -43,6 +45,44 @@ export function parseTokenRole(token: string): string | null {
  */
 export async function ensureAuthToken(_role?: 'ADMIN' | 'SITE_ENGINEER'): Promise<string | null> {
   return localStorage.getItem('jb_token');
+}
+
+// ---------------------------------------------------------------------------
+// Session expiry (HTTP 401) handling
+// ---------------------------------------------------------------------------
+export const SESSION_EXPIRED_KEY = 'jb_session_expired';
+let unauthorizedHandler: (() => void) | null = null;
+let sessionEnding = false;
+
+/** AuthContext registers how to log out; apiClient calls it at most once per session. */
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
+}
+
+/** Re-arm the one-shot guard (called after a successful sign-in). */
+export function resetSessionGuard(): void {
+  sessionEnding = false;
+  sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+}
+
+/** Public endpoints where a 401 means "wrong credentials", not "session expired". */
+const PUBLIC_ENDPOINT = /^\/api\/auth\/(login|logout|register|forgot-password|reset-password)/;
+
+/**
+ * Called for a 401 on a request that carried `tokenUsed`. Ignored when: the endpoint is public, no token was
+ * sent, the stored token is no longer that token (user already signed in again), or logout is already running -
+ * so concurrent 401s cause exactly one logout and no redirect loop.
+ */
+export function handleUnauthorized(endpoint: string, tokenUsed: string | null): boolean {
+  if (!tokenUsed || PUBLIC_ENDPOINT.test(endpoint.startsWith('/') ? endpoint : `/${endpoint}`)) return false;
+  if (localStorage.getItem('jb_token') !== tokenUsed) return false;
+  if (sessionEnding) return false;
+  sessionEnding = true;
+  localStorage.removeItem('jb_token');
+  localStorage.removeItem('jb_role');
+  sessionStorage.setItem(SESSION_EXPIRED_KEY, SESSION_EXPIRED_MESSAGE);
+  unauthorizedHandler?.();
+  return true;
 }
 
 /** Authorization header for raw `fetch` calls (e.g. file downloads). */
@@ -92,6 +132,7 @@ export async function apiFetch<T = any>(
     });
 
     if (res.status === 401) {
+      handleUnauthorized(endpoint, token);
       return {
         success: false,
         error: 'Unauthorized',

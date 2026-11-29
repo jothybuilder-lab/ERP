@@ -302,8 +302,9 @@ describe('Security hardening, password management and Export All Data', () => {
       }
 
       const projects = wb.getWorksheet('Projects')!;
-      expect(projects.getRow(4).getCell(1).value).toBe('Project Code');
-      expect(projects.getRow(5).getCell(1).value).toBe('SEC-001');
+      expect(projects.getRow(4).getCell(1).value).toBe('Record ID');
+      expect(projects.getRow(4).getCell(2).value).toBe('Project Code');
+      expect(projects.getRow(5).getCell(2).value).toBe('SEC-001');
       expect(projects.views[0].state).toBe('frozen');
 
       const payments = wb.getWorksheet('Client Payments')!;

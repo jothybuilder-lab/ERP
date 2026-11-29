@@ -10,6 +10,8 @@ import { Button } from '../../components/common/Button';
 import { Select } from '../../components/common/Select';
 import { Input } from '../../components/common/Input';
 import { RejectReasonModal } from '../../components/common/RejectReasonModal';
+import { MarkPaidModal, MarkPaidPayload, paymentMethodLabel } from '../../components/common/MarkPaidModal';
+import { Modal } from '../../components/common/Modal';
 import {
   CalendarCheck,
   Receipt,
@@ -112,14 +114,42 @@ export const DailyUpdatesPage: React.FC = () => {
     await refreshAfter(item);
   };
 
-  // Explicit, separate wage disbursement for an already-approved labour record
-  const handleDisburse = async (item: any) => {
-    if (!confirm('Confirm that the wages for this labour record have been paid out?')) return;
-    const res = await apiFetch<any>(`/api/labour/${item.id}/disburse`, { method: 'POST' });
-    if (!res.success) return alert(res.message || 'Failed to disburse labour wages.');
-    showToast('Labour wages marked as disbursed.');
+  // Payment confirmation is a separate Admin action from approval (expenses, materials and labour wages).
+  const [payItem, setPayItem] = useState<any | null>(null);
+  const [detailItem, setDetailItem] = useState<any | null>(null);
+  const [detailHistory, setDetailHistory] = useState<{ approval: any[]; payment: any[] } | null>(null);
+
+  const submitPayment = async (payload: MarkPaidPayload) => {
+    if (!payItem) return;
+    const endpoint =
+      payItem.submissionType === 'EXPENSE'
+        ? `/api/expenses/${payItem.id}/payment`
+        : payItem.submissionType === 'MATERIAL'
+        ? `/api/materials/${payItem.id}/confirm-payment`
+        : `/api/labour/${payItem.id}/disburse`;
+    const res = await apiFetch<any>(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+    if (!res.success) throw new Error(res.message || 'Failed to confirm payment.');
+    const item = payItem;
+    setPayItem(null);
+    showToast('Payment confirmed. The record is now marked as PAID.');
     await refreshAfter(item);
   };
+
+  const openDetails = async (item: any) => {
+    setDetailItem(item);
+    setDetailHistory(null);
+    const url =
+      item.submissionType === 'EXPENSE' ? `/api/expenses/${item.id}/history` : item.submissionType === 'MATERIAL' ? `/api/materials/${item.id}/history` : null;
+    if (!url) return;
+    const res = await apiFetch<any>(url);
+    if (!res.success) return;
+    const rows: any[] = (res as any).data || [];
+    const isPay = (h: any) => h.action === 'PAYMENT_VERIFIED' || h.action === 'PAYMENT_CONFIRMED';
+    setDetailHistory({ approval: rows.filter((h) => !isPay(h)), payment: rows.filter(isPay) });
+  };
+
+  // Approval and payment are two independent stages shown side by side.
+  const approvalOf = (item: any) => (item.status === 'DISBURSED' || item.status === 'VERIFIED' ? 'APPROVED' : item.status);
 
   const submitRejection = async (reason: string) => {
     if (!rejectItem) return;
@@ -326,17 +356,28 @@ export const DailyUpdatesPage: React.FC = () => {
                     <td className="py-3 px-2.5 sm:px-3 text-center max-w-[155px] align-top">
                       <span
                         className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight ${
-                          item.status === 'APPROVED' || item.status === 'VERIFIED' || item.status === 'DISBURSED'
+                          approvalOf(item) === 'APPROVED'
                             ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                            : item.status === 'REJECTED'
+                            : approvalOf(item) === 'REJECTED'
                             ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                            : item.status === 'LOGGED'
+                            : approvalOf(item) === 'LOGGED'
                             ? 'bg-slate-100 text-slate-700'
                             : 'bg-amber-100 text-amber-800 border border-amber-200'
                         }`}
                       >
-                        {item.submissionType === 'LABOUR' && item.status === 'APPROVED' ? 'APPROVED · AWAITING DISBURSAL' : item.status}
+                        {item.submissionType === 'PROGRESS_UPDATE' ? 'LOGGED' : `Approval: ${approvalOf(item)}`}
                       </span>
+                      {item.paymentStatus && (
+                        <span
+                          className={`mt-1 block w-fit mx-auto px-2 py-0.5 rounded-full text-[10px] font-bold leading-tight ${
+                            item.paymentStatus === 'PAID'
+                              ? 'bg-blue-100 text-blue-800 border border-blue-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          Payment: {item.paymentStatus}
+                        </span>
+                      )}
                       {item.status === 'REJECTED' && item.rejectionReason && (
                         <p className="mt-1 text-[10px] text-rose-700 whitespace-normal break-words text-left leading-snug" title={item.rejectionReason}>
                           Reason: {item.rejectionReason}
@@ -344,56 +385,32 @@ export const DailyUpdatesPage: React.FC = () => {
                       )}
                     </td>
                     <td
-                      onClick={(e) => {
-                        if (item.canApproveOrReject || item.canDisburse) e.stopPropagation();
-                      }}
+                      onClick={(e) => e.stopPropagation()}
                       className="py-3 px-2.5 sm:px-3 text-right whitespace-nowrap align-top sticky right-0 z-10 bg-white group-hover:bg-[#f4f6fb] shadow-[-6px_0_8px_-6px_rgba(15,23,42,0.12)]"
                     >
-                      {item.canApproveOrReject ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleApprove(item);
-                            }}
-                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition-colors"
-                          >
-                            Approve
+                      <div className="flex items-center justify-end gap-1.5">
+                        {item.canApproveOrReject && (
+                          <>
+                            <button onClick={() => handleApprove(item)} className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition-colors">
+                              Approve
+                            </button>
+                            <button onClick={() => setRejectItem(item)} className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold transition-colors">
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {item.canMarkPaid && (
+                          <button onClick={() => setPayItem(item)} className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors">
+                            Mark as Paid
                           </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRejectItem(item);
-                            }}
-                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold transition-colors"
-                          >
-                            Reject
+                        )}
+                        {item.submissionType !== 'PROGRESS_UPDATE' && !item.canApproveOrReject && (
+                          <button onClick={() => openDetails(item)} className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded text-[11px] font-bold transition-colors">
+                            {item.paymentStatus === 'PAID' ? 'Payment Details' : approvalOf(item) === 'REJECTED' ? 'Rejection / History' : 'View Details'}
                           </button>
-                        </div>
-                      ) : item.canDisburse ? (
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDisburse(item);
-                            }}
-                            className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[11px] font-bold transition-colors"
-                          >
-                            Disburse
-                          </button>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setRejectItem(item);
-                            }}
-                            className="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded text-[11px] font-bold transition-colors"
-                          >
-                            Reject
-                          </button>
-                        </div>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Reviewed</span>
-                      )}
+                        )}
+                        {item.submissionType === 'PROGRESS_UPDATE' && <span className="text-slate-400 text-[11px]">—</span>}
+                      </div>
                     </td>
                   </tr>
                   );
@@ -403,6 +420,76 @@ export const DailyUpdatesPage: React.FC = () => {
           </table>
         </div>
       </div>
+
+      <MarkPaidModal
+        isOpen={Boolean(payItem)}
+        subject={
+          payItem
+            ? {
+                kind: payItem.submissionType === 'MATERIAL' ? 'Material delivery' : payItem.submissionType === 'LABOUR' ? 'Labour wages' : 'Expense',
+                title: payItem.title,
+                projectName: payItem.projectName,
+                submittedBy: payItem.submittedByName,
+                amount: payItem.amount ?? 0,
+                approvedBy: payItem.reviewedByName,
+              }
+            : null
+        }
+        onClose={() => setPayItem(null)}
+        onSubmit={submitPayment}
+      />
+
+      <Modal isOpen={Boolean(detailItem)} onClose={() => setDetailItem(null)} title="Approval & Payment Details" maxWidth="lg">
+        {detailItem && (
+          <div className="space-y-4 text-xs">
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
+              <div className="font-bold text-slate-900 text-sm break-words">{detailItem.title}</div>
+              <div className="text-slate-600">{detailItem.projectName} · Submitted by {detailItem.submittedByName} · {formatIndianCurrency(detailItem.amount ?? 0)}</div>
+            </div>
+            <section>
+              <h4 className="font-black text-slate-800 mb-1">Approval</h4>
+              <dl className="grid grid-cols-[130px_1fr] gap-y-1">
+                <dt className="text-slate-500">Status</dt><dd className="font-bold">{approvalOf(detailItem)}</dd>
+                <dt className="text-slate-500">Submitted</dt><dd>{new Date(detailItem.submissionDate).toLocaleDateString('en-IN')}</dd>
+                <dt className="text-slate-500">{approvalOf(detailItem) === 'REJECTED' ? 'Rejected by' : 'Approved by'}</dt><dd>{detailItem.reviewedByName || '—'}</dd>
+                <dt className="text-slate-500">Reviewed on</dt><dd>{detailItem.reviewedAt ? new Date(detailItem.reviewedAt).toLocaleString('en-IN') : '—'}</dd>
+                {detailItem.rejectionReason && (<><dt className="text-slate-500">Rejection reason</dt><dd className="text-rose-700">{detailItem.rejectionReason}</dd></>)}
+              </dl>
+              {detailHistory && detailHistory.approval.length > 0 && (
+                <ul className="mt-2 border-t border-slate-100 pt-2 space-y-1 text-slate-600">
+                  {detailHistory.approval.map((h: any) => (
+                    <li key={h.id}>{new Date(h.createdAt).toLocaleString('en-IN')} — <strong>{h.action.replace(/_/g, ' ')}</strong> by {h.changedByName}{h.remarks ? ` · ${h.remarks}` : ''}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <section>
+              <h4 className="font-black text-slate-800 mb-1">Payment</h4>
+              {detailItem.paymentStatus === 'PAID' && detailItem.payment ? (
+                <dl className="grid grid-cols-[130px_1fr] gap-y-1">
+                  <dt className="text-slate-500">Status</dt><dd className="font-bold text-blue-700">PAID</dd>
+                  <dt className="text-slate-500">Amount paid</dt><dd>{detailItem.payment.amountPaid != null ? formatIndianCurrency(detailItem.payment.amountPaid) : '— (recorded before payment details were captured)'}</dd>
+                  <dt className="text-slate-500">Payment date</dt><dd>{detailItem.payment.paymentDate ? new Date(detailItem.payment.paymentDate).toLocaleDateString('en-IN') : detailItem.payment.confirmedAt ? new Date(detailItem.payment.confirmedAt).toLocaleDateString('en-IN') : '—'}</dd>
+                  <dt className="text-slate-500">Method</dt><dd>{paymentMethodLabel(detailItem.payment.paymentMethod)}</dd>
+                  <dt className="text-slate-500">Reference</dt><dd>{detailItem.payment.referenceNumber || '—'}</dd>
+                  <dt className="text-slate-500">Confirmed by</dt><dd>{detailItem.payment.confirmedByName || '—'}</dd>
+                  <dt className="text-slate-500">Confirmed on</dt><dd>{detailItem.payment.confirmedAt ? new Date(detailItem.payment.confirmedAt).toLocaleString('en-IN') : '—'}</dd>
+                  <dt className="text-slate-500">Remarks</dt><dd>{detailItem.payment.remarks || '—'}</dd>
+                </dl>
+              ) : (
+                <p className="text-slate-600">{approvalOf(detailItem) === 'APPROVED' ? 'Approved — payment has not been confirmed yet (UNPAID).' : 'No payment: this submission is not approved.'}</p>
+              )}
+              {detailHistory && detailHistory.payment.length > 0 && (
+                <ul className="mt-2 border-t border-slate-100 pt-2 space-y-1 text-slate-600">
+                  {detailHistory.payment.map((h: any) => (
+                    <li key={h.id}>{new Date(h.createdAt).toLocaleString('en-IN')} — <strong>PAYMENT CONFIRMED</strong> by {h.changedByName}{h.remarks ? ` · ${h.remarks}` : ''}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+      </Modal>
 
       <RejectReasonModal
         isOpen={Boolean(rejectItem)}

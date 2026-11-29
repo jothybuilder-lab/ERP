@@ -2,7 +2,20 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
 import { selectMainContractQuotation } from '../services/projectFinance';
+import { istDayRange, istYear } from '../utils/businessDate';
+import { isUniqueViolation, maxSuffix, nextSequence } from '../services/sequence.service';
 import { z } from 'zod';
+
+/** Next client receipt number, e.g. RCP-2026-0007. Year = Indian calendar year; numbers are never reused. */
+export async function nextReceiptNumber(now: Date = new Date()): Promise<string> {
+  const year = istYear(now);
+  const prefix = `RCP-${year}-`;
+  const n = await nextSequence(`RCP:${year}`, async () => {
+    const rows = await prisma.clientPayment.findMany({ where: { receiptNumber: { startsWith: prefix } }, select: { receiptNumber: true } });
+    return maxSuffix(rows.map((r) => r.receiptNumber), prefix) + 1;
+  });
+  return `${prefix}${String(n).padStart(4, '0')}`;
+}
 
 const createPaymentSchema = z.object({
   projectId: z.string().min(1, 'Project ID is required.'),
@@ -115,31 +128,29 @@ export class PaymentController {
         return;
       }
 
-      // Generate receipt number if not provided: RCP-YYYY-XXXX
-      let receiptNumber = data.receiptNumber?.trim();
-      if (!receiptNumber) {
-        const currentYear = new Date().getFullYear();
-        const count = await prisma.clientPayment.count();
-        receiptNumber = `RCP-${currentYear}-${(count + 1).toString().padStart(4, '0')}`;
-      }
-
-      // Check unique receipt number
-      const existingReceipt = await prisma.clientPayment.findUnique({
-        where: { receiptNumber },
-      });
-
-      if (existingReceipt) {
-        receiptNumber = `${receiptNumber}-${Date.now().toString().slice(-4)}`;
+      // Optional quotation link: it must exist and belong to the SAME project.
+      if (data.quotationId) {
+        const quotation = await prisma.quotation.findUnique({ where: { id: data.quotationId }, select: { id: true, projectId: true } });
+        if (!quotation) {
+          res.status(404).json({ success: false, error: 'NotFound', message: 'The selected quotation does not exist.' });
+          return;
+        }
+        if (quotation.projectId !== data.projectId) {
+          res.status(400).json({ success: false, error: 'BadRequest', message: 'The selected quotation does not belong to this project.' });
+          return;
+        }
       }
 
       const paymentDate = data.paymentDate ? new Date(data.paymentDate) : new Date();
+      if (Number.isNaN(paymentDate.getTime())) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'Invalid payment date.' });
+        return;
+      }
 
-      // Duplicate protection: the same amount for the same project on the same day with the same
+      // Duplicate protection: the same amount for the same project on the same INDIAN calendar day with the same
       // bank reference (or, without a reference, the same milestone) is treated as a double entry.
       // This stops a double-click / re-submit from being counted twice in Client Funding.
-      const dayStart = new Date(paymentDate);
-      dayStart.setHours(0, 0, 0, 0);
-      const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
+      const { start: dayStart, end: dayEnd } = istDayRange(paymentDate);
       const reference = data.referenceNumber?.trim() || null;
       const duplicate = await prisma.clientPayment.findFirst({
         where: {
@@ -160,28 +171,50 @@ export class PaymentController {
         return;
       }
 
-      const payment = await prisma.clientPayment.create({
-        data: {
-          projectId: data.projectId,
-          quotationId: data.quotationId || selectMainContractQuotation(project.quotations)?.id || null,
-          paymentDate,
-          amountReceived: data.amountReceived,
-          paymentMode: data.paymentMode,
-          referenceNumber: reference,
-          milestoneName: data.milestoneName.trim(),
-          receiptNumber,
-          recordedById: user.id,
-          notes: data.notes || null,
-        },
-        include: {
-          project: {
-            select: { id: true, projectCode: true, projectName: true, client: true },
-          },
-          recordedBy: {
-            select: { id: true, fullName: true },
-          },
-        },
-      });
+      const suppliedReceipt = data.receiptNumber?.trim() || null;
+      if (suppliedReceipt && (await prisma.clientPayment.findUnique({ where: { receiptNumber: suppliedReceipt } }))) {
+        res.status(409).json({ success: false, error: 'Conflict', message: `Receipt number ${suppliedReceipt} is already in use.` });
+        return;
+      }
+
+      const quotationId = data.quotationId || selectMainContractQuotation(project.quotations)?.id || null;
+      let payment;
+      let receiptNumber = suppliedReceipt || '';
+      // Auto numbers come from a monotonic counter (never reused, even after a payment is reversed). The loop only
+      // exists to skip a number that a manually typed receipt number may already occupy.
+      for (let attempt = 0; attempt < 5 && !payment; attempt++) {
+        if (!suppliedReceipt) receiptNumber = await nextReceiptNumber();
+        try {
+          payment = await prisma.clientPayment.create({
+            data: {
+              projectId: data.projectId,
+              quotationId,
+              paymentDate,
+              amountReceived: data.amountReceived,
+              paymentMode: data.paymentMode,
+              referenceNumber: reference,
+              milestoneName: data.milestoneName.trim(),
+              receiptNumber,
+              recordedById: user.id,
+              notes: data.notes || null,
+            },
+            include: {
+              project: { select: { id: true, projectCode: true, projectName: true, client: true } },
+              recordedBy: { select: { id: true, fullName: true } },
+            },
+          });
+        } catch (err) {
+          if (!isUniqueViolation(err, 'receiptNumber')) throw err;
+          if (suppliedReceipt) {
+            res.status(409).json({ success: false, error: 'Conflict', message: `Receipt number ${suppliedReceipt} is already in use.` });
+            return;
+          }
+        }
+      }
+      if (!payment) {
+        res.status(503).json({ success: false, error: 'ServiceUnavailable', message: 'Could not allocate a receipt number. Please try again.' });
+        return;
+      }
 
       await AuditService.record({
         action: 'PAYMENT_RECORD',
@@ -199,11 +232,11 @@ export class PaymentController {
         data: payment,
       });
     } catch (error: any) {
-      console.error('Error recording client payment:', error);
+      console.error('[PaymentController.createPayment]', error instanceof Error ? error.message : 'unknown error');
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
-        message: error.message || 'Failed to record client payment.',
+        message: 'Failed to record the client payment. Please try again; if it keeps failing contact support.',
       });
     }
   }
@@ -215,7 +248,12 @@ export class PaymentController {
     try {
       const user = req.user!;
       const { id } = req.params;
-      const { reason } = req.body || {};
+      const reasonParsed = z.string().trim().min(1).max(500).safeParse((req.body || {}).reason);
+      if (!reasonParsed.success) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'A reason is required to reverse a payment (max 500 characters).' });
+        return;
+      }
+      const reason = reasonParsed.data;
 
       const payment = await prisma.clientPayment.findUnique({
         where: { id },
@@ -227,17 +265,31 @@ export class PaymentController {
         return;
       }
 
-      await prisma.clientPayment.delete({ where: { id } });
-
-      await AuditService.record({
-        action: 'PAYMENT_REVERSE',
-        entityType: 'PAYMENT',
-        entityId: id,
-        userId: user.id,
-        userEmail: user.email,
-        userRole: user.role,
-        details: `Reversed payment voucher ${payment.receiptNumber} of ₹${payment.amountReceived} for project "${payment.project.projectName}". Reason: ${reason || 'Administrative reversal'}`,
-      });
+      // The reversal and its audit entry (with the full voucher snapshot and the reason) succeed or fail together.
+      await prisma.$transaction([
+        prisma.clientPayment.delete({ where: { id } }),
+        prisma.auditLog.create({
+          data: {
+            action: 'PAYMENT_REVERSE',
+            entityType: 'PAYMENT',
+            entityId: id,
+            userId: user.id,
+            userEmail: user.email,
+            userRole: user.role,
+            reason,
+            previousValues: JSON.stringify({
+              receiptNumber: payment.receiptNumber,
+              amountReceived: payment.amountReceived,
+              paymentDate: payment.paymentDate,
+              paymentMode: payment.paymentMode,
+              referenceNumber: payment.referenceNumber,
+              milestoneName: payment.milestoneName,
+              projectId: payment.projectId,
+            }),
+            details: `Reversed payment voucher ${payment.receiptNumber} of ₹${payment.amountReceived} for project "${payment.project.projectName}". Reason: ${reason}`,
+          },
+        }),
+      ]);
 
       res.status(200).json({
         success: true,

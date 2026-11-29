@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import '../src/lib/loadEnv';
 import { prisma, disconnectPrisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/utils/crypto';
 
@@ -49,6 +49,7 @@ async function main() {
     data: {
       fullName: 'Managing Director (Admin)',
       email: 'admin@jothybuilder.com',
+      username: 'admin',
       passwordHash,
       role: 'ADMIN',
       phone: '+91 94440 00001',
@@ -60,6 +61,7 @@ async function main() {
     data: {
       fullName: 'R. Rajesh (Lead Site Engineer)',
       email: 'rajesh.site@jothybuilder.com',
+      username: 'rajesh.site',
       passwordHash,
       role: 'SITE_ENGINEER',
       phone: '+91 98401 22334',

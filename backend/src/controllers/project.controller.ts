@@ -9,6 +9,7 @@ import {
   isMainContractQuotation,
   toEngineerProjectView,
 } from '../services/projectFinance';
+import { isUniqueViolation, maxSuffix, nextSequence } from '../services/sequence.service';
 import { z } from 'zod';
 
 const createProjectSchema = z.object({
@@ -624,7 +625,7 @@ export class ProjectController {
       // quotations are never touched by this action.
       const mainQuotation = selectMainContractQuotation(project.quotations);
 
-      let updatedQuotation;
+      let updatedQuotation: Awaited<ReturnType<typeof prisma.quotation.create>> | undefined;
       if (mainQuotation) {
         updatedQuotation = await prisma.quotation.update({
           where: { id: mainQuotation.id },
@@ -636,17 +637,29 @@ export class ProjectController {
           },
         });
       } else {
-        const count = await prisma.quotation.count();
-        updatedQuotation = await prisma.quotation.create({
-          data: {
-            projectId,
-            quotationNumber: `QUO-${project.projectCode}-${count + 1}`,
-            grandTotal: amount,
-            totalQuotationAmount: amount,
-            status: 'ACCEPTED',
-            acceptedAt: new Date(),
-          },
-        });
+        // Unique, never-reused number from a per-project counter (the global count()+1 it replaces could repeat
+        // after a deletion or under concurrent requests). A unique-constraint hit simply draws the next number.
+        for (let attempt = 0; attempt < 5 && !updatedQuotation; attempt++) {
+          const n = await nextSequence(`QUO:${projectId}`, () => prisma.quotation.count({ where: { projectId } }).then((c) => c + 1));
+          try {
+            updatedQuotation = await prisma.quotation.create({
+              data: {
+                projectId,
+                quotationNumber: `QUO-${project.projectCode}-${n}`,
+                grandTotal: amount,
+                totalQuotationAmount: amount,
+                status: 'ACCEPTED',
+                acceptedAt: new Date(),
+              },
+            });
+          } catch (err) {
+            if (!isUniqueViolation(err, 'quotationNumber')) throw err;
+          }
+        }
+        if (!updatedQuotation) {
+          res.status(503).json({ success: false, error: 'ServiceUnavailable', message: 'Could not allocate a quotation number. Please try again.' });
+          return;
+        }
       }
 
       await AuditService.record({
@@ -827,21 +840,44 @@ export class ProjectController {
       }
 
       const data = validation.data;
-      const existingCount = await prisma.workPackage.count({ where: { projectId } });
-
-      const workPackage = await prisma.workPackage.create({
-        data: {
-          projectId,
-          packageCode: data.packageCode || `EP-${String(existingCount + 1).padStart(2, '0')}`,
-          packageName: data.packageName,
-          description: data.description || null,
-          allocatedBudget: data.allocatedBudget,
-          quotationAmount: data.quotationAmount || 0.0,
-          status: data.status,
-          startDate: parseOptionalDate(data.startDate) ?? null,
-          endDate: parseOptionalDate(data.endDate) ?? null,
-        },
-      });
+      const suppliedCode = data.packageCode?.trim() || null;
+      let workPackage;
+      // Auto codes (EP-01, EP-02 ...) come from a per-project counter, so deleting an earlier package never
+      // frees its code for reuse. A unique-constraint hit on an auto code just draws the next number.
+      for (let attempt = 0; attempt < 5 && !workPackage; attempt++) {
+        const packageCode = suppliedCode
+          ?? `EP-${String(
+            await nextSequence(`EP:${projectId}`, async () => {
+              const rows = await prisma.workPackage.findMany({ where: { projectId }, select: { packageCode: true } });
+              return maxSuffix(rows.map((r) => r.packageCode), 'EP-') + 1;
+            })
+          ).padStart(2, '0')}`;
+        try {
+          workPackage = await prisma.workPackage.create({
+            data: {
+              projectId,
+              packageCode,
+              packageName: data.packageName,
+              description: data.description || null,
+              allocatedBudget: data.allocatedBudget,
+              quotationAmount: data.quotationAmount || 0.0,
+              status: data.status,
+              startDate: parseOptionalDate(data.startDate) ?? null,
+              endDate: parseOptionalDate(data.endDate) ?? null,
+            },
+          });
+        } catch (err) {
+          if (!isUniqueViolation(err)) throw err;
+          if (suppliedCode) {
+            res.status(409).json({ success: false, error: 'Conflict', message: `Package code "${suppliedCode}" is already used in this project.` });
+            return;
+          }
+        }
+      }
+      if (!workPackage) {
+        res.status(503).json({ success: false, error: 'ServiceUnavailable', message: 'Could not allocate a package code. Please try again.' });
+        return;
+      }
 
       await AuditService.record({
         action: 'WORK_PACKAGE_CREATE',
@@ -900,7 +936,9 @@ export class ProjectController {
       }
 
       const d = validation.data;
-      const updated = await prisma.workPackage.update({
+      let updated;
+      try {
+        updated = await prisma.workPackage.update({
         where: { id: workPackageId },
         data: {
           ...(d.packageCode !== undefined && { packageCode: d.packageCode || existing.packageCode }),
@@ -912,7 +950,14 @@ export class ProjectController {
           ...(parseOptionalDate(d.startDate) !== undefined && { startDate: parseOptionalDate(d.startDate) }),
           ...(parseOptionalDate(d.endDate) !== undefined && { endDate: parseOptionalDate(d.endDate) }),
         },
-      });
+        });
+      } catch (err) {
+        if (isUniqueViolation(err)) {
+          res.status(409).json({ success: false, error: 'Conflict', message: `Package code "${d.packageCode}" is already used in this project.` });
+          return;
+        }
+        throw err;
+      }
 
       await AuditService.record({
         action: 'WORK_PACKAGE_UPDATE',

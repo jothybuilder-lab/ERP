@@ -447,20 +447,31 @@ export const MySubmissionsPage: React.FC = () => {
 
                         {/* Status Badge */}
                         <td className="py-3 px-4 text-center">
-                          {sub.activityType === 'LABOUR' && sub.status === 'APPROVED' ? (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                              Approved · Awaiting Disbursement
-                            </span>
-                          ) : sub.status === 'DISBURSED' ? (
-                            <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              Wages Disbursed
-                            </span>
-                          ) : sub.status === 'RECORDED' ? (
+                          {sub.status === 'RECORDED' ? (
                             <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                               Recorded
                             </span>
                           ) : (
-                            <StatusBadge status={sub.status === 'VERIFIED' ? 'APPROVED' : sub.status} />
+                            <div className="flex flex-col items-center gap-1">
+                              <div className="flex items-center gap-1">
+                                <span className="text-[9px] uppercase tracking-wide text-slate-400 font-bold">Approval</span>
+                                <StatusBadge status={sub.status === 'VERIFIED' || sub.status === 'DISBURSED' ? 'APPROVED' : sub.status} />
+                              </div>
+                              {sub.status !== 'REJECTED' && sub.paymentStatus !== null && sub.paymentStatus !== undefined && (
+                                <div className="flex items-center gap-1">
+                                  <span className="text-[9px] uppercase tracking-wide text-slate-400 font-bold">Payment</span>
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                      sub.paymentStatus === 'PAID' || sub.paymentStatus === 'DISBURSED'
+                                        ? 'bg-blue-100 text-blue-800 border-blue-200'
+                                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                                    }`}
+                                  >
+                                    {sub.paymentStatus === 'PAID' || sub.paymentStatus === 'DISBURSED' ? 'PAID' : 'UNPAID'}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
                           )}
                           {sub.status === 'REJECTED' && (
                             <span className="block text-[10px] text-rose-700 font-semibold mt-1 max-w-[200px] mx-auto break-words text-left">

@@ -3,6 +3,8 @@ import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
 import { displayExpenseCategory } from '../services/projectFinance';
 import { requireRejectionReason, resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
+import { parseMarkPaidRequest, stateConflict } from '../utils/paymentWorkflow';
+import { checkProjectAccess } from '../middleware/projectAuth';
 import { z } from 'zod';
 
 const EXPENSE_CATEGORIES = [
@@ -111,6 +113,7 @@ export class ExpenseController {
             workPackage: { select: { id: true, packageCode: true, packageName: true } },
             submittedBy: { select: { id: true, fullName: true, role: true } },
             reviewedBy: { select: { id: true, fullName: true } },
+            paymentVerifiedBy: { select: { id: true, fullName: true } },
             history: {
               orderBy: { createdAt: 'desc' },
               take: 5,
@@ -227,31 +230,44 @@ export class ExpenseController {
       const effectiveInvoice = data.invoiceNumber || data.billNumber || null;
       const customCategory = normaliseCustomCategory(data.category, data.customCategory);
 
-      // Duplicate Prevention Check
-      const potentialDuplicate = await prisma.expense.findFirst({
-        where: {
-          projectId: data.projectId,
-          amount: data.amount,
-          category: data.category,
-          expenseDate: targetExpenseDate,
-          status: { not: 'REJECTED' }, // Existing pending or approved entry
-          OR: [
-            { paidToVendor: { equals: data.paidToVendor } },
-            ...(effectiveInvoice ? [{ invoiceNumber: { equals: effectiveInvoice } }] : []),
-          ],
-        },
-      });
+      // Duplicate handling.
+      //  * HARD block only on a reliable identifier: the same invoice/bill number from the same vendor on the
+      //    same project (rejected entries do not count). Two genuine purchases that merely share amount, category,
+      //    vendor and date are legitimate and are allowed.
+      //  * Without an invoice number there is no reliable identifier, so a look-alike only produces a warning.
+      // The check + insert run in one transaction guarded by an advisory lock on the invoice identity, so two
+      // concurrent submissions of the same invoice cannot both succeed.
+      const vendorKey = data.paidToVendor.trim();
+      const submitted = await prisma.$transaction(async (tx) => {
+        if (effectiveInvoice) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`expense-invoice|${data.projectId}|${vendorKey.toLowerCase()}|${effectiveInvoice.trim().toLowerCase()}`}, 0))`;
+          const duplicateInvoice = await tx.expense.findFirst({
+            where: {
+              projectId: data.projectId,
+              status: { not: 'REJECTED' },
+              invoiceNumber: { equals: effectiveInvoice.trim(), mode: 'insensitive' },
+              paidToVendor: { equals: vendorKey, mode: 'insensitive' },
+            },
+            select: { id: true, status: true, amount: true, expenseDate: true },
+          });
+          if (duplicateInvoice) return { duplicateInvoice, created: null, lookAlike: null };
+        }
 
-      if (potentialDuplicate) {
-        res.status(409).json({
-          success: false,
-          error: 'Conflict',
-          message: `Duplicate expense detected: An entry of ₹${data.amount} on ${data.expenseDate} for "${data.paidToVendor}" already exists for this project (Status: ${potentialDuplicate.status}).`,
-        });
-        return;
-      }
+        const lookAlike = effectiveInvoice
+          ? null
+          : await tx.expense.findFirst({
+              where: {
+                projectId: data.projectId,
+                amount: data.amount,
+                category: data.category,
+                expenseDate: targetExpenseDate,
+                status: { not: 'REJECTED' },
+                paidToVendor: { equals: vendorKey, mode: 'insensitive' },
+              },
+              select: { id: true, status: true },
+            });
 
-      const expense = await prisma.expense.create({
+        const created = await tx.expense.create({
         data: {
           projectId: data.projectId,
           workPackageId: wpCheck.workPackageId,
@@ -280,7 +296,7 @@ export class ExpenseController {
               changedById: user.id,
               changedByName: user.fullName,
               changedByRole: user.role,
-              remarks: `Submitted ${data.submissionFrequency} expense entry.`,
+              remarks: `Submitted ${effectiveFrequency} expense entry.`,
               newValues: JSON.stringify({
                 amount: data.amount,
                 category: data.category,
@@ -294,6 +310,22 @@ export class ExpenseController {
           history: true,
         },
       });
+        return { duplicateInvoice: null, created, lookAlike };
+      });
+
+      if (submitted.duplicateInvoice || !submitted.created) {
+        const d = submitted.duplicateInvoice!;
+        res.status(409).json({
+          success: false,
+          error: 'Conflict',
+          message: `Duplicate invoice: invoice "${effectiveInvoice}" from "${data.paidToVendor}" is already recorded for this project (₹${d.amount}, Status: ${d.status}). Check the existing entry, or use a different invoice number if this is a separate bill.`,
+        });
+        return;
+      }
+      const { created: expense, lookAlike } = submitted;
+      const warnings: string[] = lookAlike
+        ? [`A similar expense (same vendor, category, amount and date, status ${lookAlike.status}) already exists for this project. Saved as a separate entry - please confirm it is not a double entry.`]
+        : [];
 
       await AuditService.record({
         action: 'EXPENSE_SUBMIT',
@@ -302,13 +334,14 @@ export class ExpenseController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `${data.submissionFrequency} expense of ₹${data.amount} for "${data.paidToVendor}" (${displayExpenseCategory(data.category, customCategory)}) submitted by ${user.fullName}.`,
+        details: `${effectiveFrequency} expense of ₹${data.amount} for "${data.paidToVendor}" (${displayExpenseCategory(data.category, customCategory)}) submitted by ${user.fullName}.`,
       });
 
       res.status(201).json({
         success: true,
         message: 'Expense submitted successfully and queued for Admin review.',
         data: withDisplayCategory(expense),
+        ...(warnings.length ? { warnings } : {}),
       });
     } catch (error) {
       res.status(500).json({
@@ -369,6 +402,16 @@ export class ExpenseController {
       }
 
       const data = validation.data;
+
+      // The amount is locked once payment is confirmed: it must always equal the amount recorded as paid.
+      if (existing.paymentStatus === 'PAID' && data.amount !== undefined && data.amount !== existing.amount) {
+        res.status(409).json({
+          success: false,
+          error: 'InvalidStateTransition',
+          message: 'The amount of a paid expense cannot be changed. Payment details are locked once confirmed.',
+        });
+        return;
+      }
       const isPostApprovalAdminEdit = existing.status === 'APPROVED' && user.role === 'ADMIN';
 
       // Custom category must stay consistent with the (possibly changed) category
@@ -477,28 +520,46 @@ export class ExpenseController {
         return;
       }
 
-      const updated = await prisma.expense.update({
-        where: { id: expenseId },
-        data: {
-          status: 'APPROVED',
-          paymentStatus: 'UNPAID', // Stays UNPAID until separate payment verification
-          reviewedById: user.id,
-          reviewedAt: new Date(),
-          rejectionReason: null,
-          history: {
-            create: {
-              action: 'APPROVED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: 'Approved by Administrator. Budget burn activated; awaiting payment disbursement.',
-            },
+      // Strict transition: only a PENDING expense can be approved. Approving never touches payment fields,
+      // and a repeated / concurrent request cannot create a second approval history row.
+      if (expense.status !== 'PENDING') {
+        stateConflict(
+          res,
+          expense.status === 'APPROVED'
+            ? `This expense is already approved${expense.paymentStatus === 'PAID' ? ' and paid' : ''}. No change was made.`
+            : 'A rejected expense cannot be approved. Ask the Site Engineer to submit a corrected entry.'
+        );
+        return;
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const moved = await tx.expense.updateMany({
+          where: { id: expenseId, status: 'PENDING' },
+          data: {
+            status: 'APPROVED',
+            reviewedById: user.id,
+            reviewedAt: new Date(),
+            rejectionReason: null,
           },
-        },
-        include: {
-          history: { orderBy: { createdAt: 'desc' } },
-        },
+        });
+        if (moved.count === 0) return null; // lost a race with another request
+        await tx.expenseHistory.create({
+          data: {
+            expenseId,
+            action: 'APPROVED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            remarks: 'Approved by Administrator. Payment is confirmed separately once the amount is actually paid.',
+          },
+        });
+        return tx.expense.findUnique({ where: { id: expenseId }, include: { history: { orderBy: { createdAt: 'desc' } } } });
       });
+
+      if (!updated) {
+        stateConflict(res, 'This expense was already actioned by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'EXPENSE_APPROVE',
@@ -512,7 +573,7 @@ export class ExpenseController {
 
       res.status(200).json({
         success: true,
-        message: 'Expense approved successfully. It will now count towards project budget burn.',
+        message: 'Expense approved. Payment status is unchanged; confirm payment separately once it is paid.',
         data: updated,
       });
     } catch (error) {
@@ -554,27 +615,48 @@ export class ExpenseController {
         return;
       }
 
-      const updated = await prisma.expense.update({
-        where: { id: expenseId },
-        data: {
-          status: 'REJECTED',
-          reviewedById: user.id,
-          reviewedAt: new Date(),
-          rejectionReason: reason,
-          history: {
-            create: {
-              action: 'REJECTED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: `Rejected by Admin: "${reason}"`,
-            },
+      // Strict transition: only a PENDING expense can be rejected. Approved or paid expenses are locked
+      // (a PAID expense can never become REJECTED + PAID).
+      if (expense.status !== 'PENDING') {
+        stateConflict(
+          res,
+          expense.paymentStatus === 'PAID'
+            ? 'This expense has already been paid and cannot be rejected.'
+            : expense.status === 'APPROVED'
+            ? 'This expense is already approved and can no longer be rejected.'
+            : 'This expense is already rejected. No change was made.'
+        );
+        return;
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const moved = await tx.expense.updateMany({
+          where: { id: expenseId, status: 'PENDING', paymentStatus: { not: 'PAID' } },
+          data: {
+            status: 'REJECTED',
+            reviewedById: user.id,
+            reviewedAt: new Date(),
+            rejectionReason: reason,
           },
-        },
-        include: {
-          history: { orderBy: { createdAt: 'desc' } },
-        },
+        });
+        if (moved.count === 0) return null;
+        await tx.expenseHistory.create({
+          data: {
+            expenseId,
+            action: 'REJECTED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            remarks: `Rejected by Admin: "${reason}"`,
+          },
+        });
+        return tx.expense.findUnique({ where: { id: expenseId }, include: { history: { orderBy: { createdAt: 'desc' } } } });
       });
+
+      if (!updated) {
+        stateConflict(res, 'This expense was already actioned by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'EXPENSE_REJECT',
@@ -619,54 +701,88 @@ export class ExpenseController {
   }
 
   /**
-   * Payment Verification / Confirmation (Strictly Admin)
-   * Separate action from approval. Sets paymentStatus = 'PAID' and paymentVerified = true.
+   * Payment Confirmation ("Mark as Paid") — Strictly Admin, independent of approval.
+   * Only an APPROVED + UNPAID expense can be marked PAID, exactly once. Approval fields are never modified.
    */
   static async verifyPayment(req: Request, res: Response): Promise<void> {
     try {
       const user = req.user!;
       const { expenseId } = req.params;
 
-      const expense = await prisma.expense.findUnique({
-        where: { id: expenseId },
-      });
+      if (user.role !== 'ADMIN') {
+        res.status(403).json({ success: false, error: 'Forbidden', message: 'Only Administrators can confirm payments.' });
+        return;
+      }
 
+      const expense = await prisma.expense.findUnique({ where: { id: expenseId } });
       if (!expense) {
         res.status(404).json({ success: false, error: 'Expense not found.' });
         return;
       }
 
-      // Check: must be approved before payment can be confirmed
+      if (expense.paymentStatus === 'PAID') {
+        stateConflict(res, 'Payment for this expense has already been confirmed. It cannot be marked as paid again.');
+        return;
+      }
       if (expense.status !== 'APPROVED') {
         res.status(400).json({
           success: false,
           error: 'BadRequest',
-          message: 'Expense must be approved by Admin before payment confirmation can be posted.',
+          message:
+            expense.status === 'REJECTED'
+              ? 'Expense must be approved by Admin before payment confirmation can be posted. A rejected expense cannot be marked as paid.'
+              : 'Expense must be approved by Admin before payment confirmation can be posted.',
         });
         return;
       }
 
-      const updated = await prisma.expense.update({
-        where: { id: expenseId },
-        data: {
-          paymentStatus: 'PAID',
-          paymentVerified: true,
-          paymentVerifiedById: user.id,
-          paymentVerifiedAt: new Date(),
-          history: {
-            create: {
-              action: 'PAYMENT_VERIFIED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: 'Payment verified and confirmed as disbursed to vendor.',
-            },
+      const payment = parseMarkPaidRequest(req.body, expense.amount, res);
+      if (!payment) return;
+
+      const now = new Date();
+      const updated = await prisma.$transaction(async (tx) => {
+        // Compare-and-set: succeeds for exactly one of any number of concurrent / repeated requests.
+        const moved = await tx.expense.updateMany({
+          where: { id: expenseId, status: 'APPROVED', paymentStatus: 'UNPAID' },
+          data: {
+            paymentStatus: 'PAID',
+            paymentVerified: true,
+            paymentVerifiedById: user.id,
+            paymentVerifiedAt: now,
+            paidAmount: payment.amountPaid,
+            paymentDate: payment.paymentDate,
+            paymentMethod: payment.paymentMethod,
+            paymentReference: payment.referenceNumber,
+            paymentRemarks: payment.remarks,
           },
-        },
-        include: {
-          history: { orderBy: { createdAt: 'desc' } },
-        },
+        });
+        if (moved.count === 0) return null;
+        await tx.expenseHistory.create({
+          data: {
+            expenseId,
+            action: 'PAYMENT_VERIFIED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            newValues: JSON.stringify({
+              paymentStatus: 'PAID',
+              amountPaid: payment.amountPaid,
+              paymentDate: payment.paymentDate.toISOString(),
+              paymentMethod: payment.paymentMethod,
+              referenceNumber: payment.referenceNumber,
+            }),
+            remarks: payment.remarks
+              ? `Payment confirmed by Admin: ${payment.remarks}`
+              : 'Payment confirmed by Admin as actually paid.',
+          },
+        });
+        return tx.expense.findUnique({ where: { id: expenseId }, include: { history: { orderBy: { createdAt: 'desc' } } } });
       });
+
+      if (!updated) {
+        stateConflict(res, 'Payment for this expense was already confirmed by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'PAYMENT_VERIFIED',
@@ -675,19 +791,20 @@ export class ExpenseController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Payment of ₹${expense.amount} confirmed as disbursed by Admin ${user.fullName}.`,
+        details: `Payment of ₹${payment.amountPaid} (${payment.paymentMethod}${payment.referenceNumber ? `, ref ${payment.referenceNumber}` : ''}) confirmed as paid by Admin ${user.fullName}.`,
       });
 
       res.status(200).json({
         success: true,
-        message: 'Payment confirmed and verified in project ledger.',
+        message: 'Payment confirmed. The expense is now marked as PAID.',
         data: updated,
       });
     } catch (error) {
+      console.error('[ExpenseController.verifyPayment]', error);
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
-        message: 'Failed to verify payment.',
+        message: 'Failed to confirm payment.',
       });
     }
   }
@@ -699,15 +816,26 @@ export class ExpenseController {
     try {
       const { expenseId } = req.params;
 
+      // The history is only visible to someone who may access the expense's project (and 404s for unknown ids).
+      const owner = await prisma.expense.findUnique({ where: { id: expenseId }, select: { projectId: true } });
+      if (!owner || (await checkProjectAccess(req.user!, owner.projectId)) !== 'ALLOWED') {
+        res.status(404).json({ success: false, error: 'NotFound', message: 'Expense entry not found.' });
+        return;
+      }
+
       const history = await prisma.expenseHistory.findMany({
         where: { expenseId },
         orderBy: { createdAt: 'desc' },
       });
 
+      // `data` keeps the full chronological log (backwards compatible); the two views are independent.
+      const PAYMENT_ACTIONS = ['PAYMENT_VERIFIED'];
       res.status(200).json({
         success: true,
         count: history.length,
         data: history,
+        approvalHistory: history.filter((h) => !PAYMENT_ACTIONS.includes(h.action)),
+        paymentHistory: history.filter((h) => PAYMENT_ACTIONS.includes(h.action)),
       });
     } catch (error) {
       res.status(500).json({
@@ -765,15 +893,12 @@ export class ExpenseController {
         }
       }
 
-      // Delete associated history log entries first
-      await prisma.expenseHistory.deleteMany({
-        where: { expenseId },
-      });
-
-      // Delete the expense entry
-      await prisma.expense.delete({
-        where: { id: expenseId },
-      });
+      // History rows and the expense are removed together or not at all. The permanent record of the
+      // deletion (who, what, when) is kept in the audit log below.
+      await prisma.$transaction([
+        prisma.expenseHistory.deleteMany({ where: { expenseId } }),
+        prisma.expense.delete({ where: { id: expenseId } }),
+      ]);
 
       // Record audit event
       await AuditService.record({
@@ -783,6 +908,7 @@ export class ExpenseController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
+        previousValues: { amount: expense.amount, status: expense.status, paymentStatus: expense.paymentStatus, paidAmount: expense.paidAmount, paymentDate: expense.paymentDate, paymentMethod: expense.paymentMethod, paymentReference: expense.paymentReference },
         details: `Expense of ₹${expense.amount} for "${expense.description}" (${expense.category}, Vendor: ${expense.paidToVendor}, Project: ${expense.project?.projectName || expense.projectId}) deleted by ${user.role} ${user.fullName}.`,
       });
 

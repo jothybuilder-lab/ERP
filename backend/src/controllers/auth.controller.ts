@@ -4,6 +4,7 @@ import { verifyPassword, generateToken, hashPassword } from '../utils/crypto';
 import { validatePasswordPolicy } from '../utils/passwordPolicy';
 import { lockoutRemainingSeconds, recordLoginFailure, clearLoginFailures } from '../utils/loginThrottle';
 import { AuditService } from '../services/audit.service';
+import { AUTH_COOKIE_NAME, AUTH_COOKIE_MAX_AGE_MS, authCookieOptions } from '../utils/authCookie';
 import { z } from 'zod';
 
 const loginSchema = z.object({
@@ -34,56 +35,18 @@ export class AuthController {
         return;
       }
 
-      const rawIdentifier = (validation.data.email || validation.data.username || '').trim().toLowerCase();
-      const baseName = rawIdentifier.replace(/@(jothybuilders\.com|jothybuilder\.com)$/, '');
+      const identifier = (validation.data.email || validation.data.username || '').trim();
       const { password } = validation.data;
 
-      // Resolve user by exact email, alias, or username shorthand
-      // withRetry handles Neon cold-start: retries up to 5× with backoff
+      // Exact match only: the registered e-mail, or the registered username. No aliases, no partial or
+      // substring matching and no assumed e-mail domains. withRetry handles Neon cold-start.
       let user = await withRetry(() =>
-        prisma.user.findFirst({
-          where: {
-            OR: [
-              { email: rawIdentifier },
-              { email: `${baseName}@jothybuilder.com` },
-              { email: `${baseName}@jothybuilders.com` },
-              ...(rawIdentifier.includes('rajesh')
-                ? [
-                    { email: 'rajesh.site@jothybuilder.com' },
-                    { email: 'rajesh@jothybuilder.com' },
-                    { email: 'rajesh.site@jothybuilders.com' },
-                    { email: 'rajesh@jothybuilders.com' },
-                  ]
-                : []),
-              ...(rawIdentifier.includes('anand')
-                ? [
-                    { email: 'anand.site@jothybuilder.com' },
-                    { email: 'anand@jothybuilder.com' },
-                    { email: 'anand.site@jothybuilders.com' },
-                    { email: 'anand@jothybuilders.com' },
-                  ]
-                : []),
-              ...(rawIdentifier === 'admin' || rawIdentifier.includes('admin')
-                ? [
-                    { email: 'admin@jothybuilder.com' },
-                    { email: 'admin@jothybuilders.com' },
-                  ]
-                : []),
-            ],
-          },
-        })
+        prisma.user.findFirst({ where: { email: { equals: identifier, mode: 'insensitive' } } })
       );
-
-      // Fallback search if not found by alias
       if (!user) {
-        // Partial-match shorthand (e.g. "rajesh") is only honoured when it identifies exactly ONE account,
-        // so a short/ambiguous string can never be used to target an arbitrary user.
-        if (rawIdentifier.length >= 3) {
-          const matches = await withRetry(() =>
-            prisma.user.findMany({ where: { email: { contains: rawIdentifier } }, take: 2 })
-          );
-          if (matches.length === 1) user = matches[0];
-        }
+        user = await withRetry(() =>
+          prisma.user.findFirst({ where: { username: { equals: identifier, mode: 'insensitive' } } })
+        );
       }
 
       if (!user || !user.isActive) {
@@ -127,12 +90,7 @@ export class AuthController {
       });
 
       // Set secure HTTP-only cookie
-      res.cookie('token', token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 3600 * 1000, // 24 hours
-      });
+      res.cookie(AUTH_COOKIE_NAME, token, { ...authCookieOptions(), maxAge: AUTH_COOKIE_MAX_AGE_MS });
 
       // Record audit log (best-effort — do not block login response)
       AuditService.record({
@@ -191,7 +149,7 @@ export class AuthController {
     const user = await withRetry(() =>
       prisma.user.findUnique({
         where: { id: req.user!.id },
-        select: { id: true, email: true, fullName: true, role: true, phone: true },
+        select: { id: true, email: true, username: true, fullName: true, role: true, phone: true },
       })
     );
 
@@ -216,7 +174,7 @@ export class AuthController {
       }).catch((err) => console.warn('[AuditService] Logout audit failed:', err));
     }
 
-    res.clearCookie('token');
+    res.clearCookie(AUTH_COOKIE_NAME, authCookieOptions());
     res.status(200).json({
       success: true,
       message: 'Logged out successfully.',
@@ -280,7 +238,7 @@ export class AuthController {
         details: `Admin ${user.fullName} changed their own password.`,
       });
 
-      res.clearCookie('token');
+      res.clearCookie(AUTH_COOKIE_NAME, authCookieOptions());
       res.status(200).json({
         success: true,
         message: 'Password changed successfully. Please sign in again with your new password.',

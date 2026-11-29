@@ -11,9 +11,6 @@ if ('serviceWorker' in navigator) {
     if (import.meta.env.PROD) {
       navigator.serviceWorker
         .register('/sw.js')
-        .then((reg) => {
-          console.log('Jothy Builder PWA Service Worker registered:', reg.scope);
-        })
         .catch((err) => {
           console.warn('Jothy Builder PWA Service Worker registration failed:', err);
         });

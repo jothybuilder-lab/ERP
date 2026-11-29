@@ -47,3 +47,6 @@ backend/backups/*.sql
 *.bak
 *.qa-backup
 .neon
+
+# Claude Code local config / worktrees
+.claude/

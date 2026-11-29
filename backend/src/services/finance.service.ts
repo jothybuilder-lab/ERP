@@ -3,6 +3,7 @@ import {
   computeProjectFinancials,
   financeInputFromProject,
   financeRecordSelects,
+  effectiveLabourApproval,
   SpendBreakdown,
   PackageFinancials,
 } from './projectFinance';
@@ -44,6 +45,19 @@ export interface ProjectFinancialSummary {
   budgetRemainingSigned: number; // Allocated − Actual (negative when over budget)
   categoryBreakdown: SpendBreakdown;
   packages: PackageFinancials[];
+}
+
+/** Approval vs payment split for all spend records (expenses + materials + labour). Amounts in INR. */
+export interface PaymentOverview {
+  totalSubmitted: number;
+  totalApproved: number;
+  totalRejected: number;
+  totalPending: number;
+  /** Approved but not yet confirmed as paid — NOT a completed payment. */
+  totalApprovedUnpaid: number;
+  totalPaid: number;
+  counts: { submitted: number; approved: number; rejected: number; pending: number; approvedUnpaid: number; paid: number };
+  bySource: Record<'expenses' | 'materials' | 'labour', { submitted: number; approved: number; rejected: number; approvedUnpaid: number; paid: number }>;
 }
 
 export interface AdminDashboardOverviewData {
@@ -217,6 +231,63 @@ export class FinanceService {
     });
     if (!project) return null;
     return buildSummary(project, new Date());
+  }
+
+  /**
+   * Approval vs payment totals computed straight from the records (never from cached figures).
+   * Materials / labour that were already converted into an Expense (expenseId set) are skipped so the
+   * same money is not counted twice — the same rule the project financials use.
+   */
+  static async getPaymentOverview(projectId?: string): Promise<PaymentOverview> {
+    const where: any = projectId ? { projectId } : {};
+    const [expenses, materials, labour] = await Promise.all([
+      prisma.expense.findMany({ where, select: { amount: true, status: true, paymentStatus: true } }),
+      prisma.materialRecord.findMany({ where: { ...where, expenseId: null }, select: { totalCost: true, verificationStatus: true, paymentStatus: true } }),
+      prisma.labourRecord.findMany({ where: { ...where, expenseId: null }, select: { totalWage: true, approvalStatus: true, paymentStatus: true } }),
+    ]);
+
+    type Row = { amount: number; approval: 'PENDING' | 'APPROVED' | 'REJECTED'; paid: boolean };
+    const norm = (st: string): 'PENDING' | 'APPROVED' | 'REJECTED' => (st === 'APPROVED' ? 'APPROVED' : st === 'REJECTED' ? 'REJECTED' : 'PENDING');
+    const sources: Record<'expenses' | 'materials' | 'labour', Row[]> = {
+      expenses: expenses.map((e) => ({ amount: e.amount || 0, approval: norm(e.status), paid: e.paymentStatus === 'PAID' })),
+      materials: materials.map((m) => ({ amount: m.totalCost || 0, approval: norm(m.verificationStatus === 'VERIFIED' ? 'APPROVED' : m.verificationStatus), paid: m.paymentStatus === 'PAID' })),
+      labour: labour.map((l) => ({ amount: l.totalWage || 0, approval: effectiveLabourApproval(l), paid: l.paymentStatus === 'DISBURSED' })),
+    };
+
+    const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+    const out: PaymentOverview = {
+      totalSubmitted: 0, totalApproved: 0, totalRejected: 0, totalPending: 0, totalApprovedUnpaid: 0, totalPaid: 0,
+      counts: { submitted: 0, approved: 0, rejected: 0, pending: 0, approvedUnpaid: 0, paid: 0 },
+      bySource: {
+        expenses: { submitted: 0, approved: 0, rejected: 0, approvedUnpaid: 0, paid: 0 },
+        materials: { submitted: 0, approved: 0, rejected: 0, approvedUnpaid: 0, paid: 0 },
+        labour: { submitted: 0, approved: 0, rejected: 0, approvedUnpaid: 0, paid: 0 },
+      },
+    };
+    (Object.keys(sources) as Array<keyof typeof sources>).forEach((key) => {
+      for (const r of sources[key]) {
+        const b = out.bySource[key];
+        b.submitted += r.amount; out.totalSubmitted += r.amount; out.counts.submitted++;
+        if (r.approval === 'APPROVED') {
+          b.approved += r.amount; out.totalApproved += r.amount; out.counts.approved++;
+          if (r.paid) { b.paid += r.amount; out.totalPaid += r.amount; out.counts.paid++; }
+          else { b.approvedUnpaid += r.amount; out.totalApprovedUnpaid += r.amount; out.counts.approvedUnpaid++; }
+        } else if (r.approval === 'REJECTED') {
+          b.rejected += r.amount; out.totalRejected += r.amount; out.counts.rejected++;
+        } else {
+          out.totalPending += r.amount; out.counts.pending++;
+        }
+      }
+    });
+    out.totalSubmitted = round(out.totalSubmitted); out.totalApproved = round(out.totalApproved);
+    out.totalRejected = round(out.totalRejected); out.totalPending = round(out.totalPending);
+    out.totalApprovedUnpaid = round(out.totalApprovedUnpaid); out.totalPaid = round(out.totalPaid);
+    (Object.keys(out.bySource) as Array<keyof typeof out.bySource>).forEach((k) => {
+      const b = out.bySource[k];
+      b.submitted = round(b.submitted); b.approved = round(b.approved); b.rejected = round(b.rejected);
+      b.approvedUnpaid = round(b.approvedUnpaid); b.paid = round(b.paid);
+    });
+    return out;
   }
 
   /**

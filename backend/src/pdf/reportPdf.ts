@@ -78,7 +78,7 @@ const LABOUR_COLUMNS: TableColumn[] = [
   { header: 'Hours', weight: 0.6, align: 'center' },
   { header: 'Wage Rate (Rs.)', weight: 1.0, align: 'right' },
   { header: 'Approval', weight: 0.9, align: 'center' },
-  { header: 'Disbursal', weight: 0.9, align: 'center' },
+  { header: 'Payment', weight: 0.9, align: 'center' },
   { header: 'Total Wages (Rs.)', weight: 1.25, align: 'right', bold: true },
 ];
 
@@ -92,7 +92,7 @@ function labourRows(records: any[]) {
       formatQty(l.totalHours ?? 0),
       amt(l.wageRate),
       humanize(l.approvalStatus),
-      humanize(l.paymentStatus),
+      l.paymentStatus === 'DISBURSED' ? 'Paid' : 'Unpaid', // same wording as the Excel export
       amt(l.totalWage),
     ],
   }));
@@ -299,7 +299,7 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
       ],
       total: { label: 'TOTAL COMBINED PROJECT EXPENDITURE', value: formatINR(summ.combinedTotalExpenses || 0) },
       words: amountToEnglishWords(summ.combinedTotalExpenses || 0),
-      note: 'Labour and material totals include every entry recorded in the period; general / site expenses include approved vouchers only.',
+      note: 'Labour and material totals include approved and pending entries recorded in the period (rejected entries are excluded); general / site expenses include approved vouchers only.',
     });
   } else if (reportType === 'LABOUR') {
     const records = data.records || [];

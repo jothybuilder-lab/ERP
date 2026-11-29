@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
+import { checkProjectAccess } from '../middleware/projectAuth';
 import { z } from 'zod';
 
 const createUpdateSchema = z.object({
@@ -24,6 +25,10 @@ export class ProjectUpdateController {
       const whereClause: any = {};
 
       if (projectId && typeof projectId === 'string' && projectId !== 'ALL') {
+        if ((await checkProjectAccess(user, projectId)) !== 'ALLOWED') {
+          res.status(404).json({ success: false, error: 'NotFound', message: 'Referenced construction project does not exist.' });
+          return;
+        }
         whereClause.projectId = projectId;
       }
 
@@ -44,7 +49,10 @@ export class ProjectUpdateController {
             select: { id: true, projectCode: true, projectName: true, siteAddress: true },
           },
           submittedBy: {
-            select: { id: true, fullName: true, role: true, email: true },
+            // Contact details (e-mail) are Admin-only; engineers only see who wrote an update.
+            select: user.role === 'ADMIN'
+              ? { id: true, fullName: true, role: true, email: true }
+              : { id: true, fullName: true, role: true },
           },
         },
         orderBy: { updateDate: 'desc' },
@@ -84,13 +92,8 @@ export class ProjectUpdateController {
 
       const { projectId, updateDate, workCompleted, workInProgress, challenges, notes } = validation.data;
 
-      // Verify project exists in database
-      const project = await prisma.project.findUnique({
-        where: { id: projectId },
-        select: { id: true, projectName: true, status: true },
-      });
-
-      if (!project) {
+      // Project access is validated before anything is written.
+      if ((await checkProjectAccess(user, projectId)) !== 'ALLOWED') {
         res.status(404).json({
           success: false,
           error: 'NotFound',
@@ -100,6 +103,10 @@ export class ProjectUpdateController {
       }
 
       const recordDate = updateDate ? new Date(updateDate) : new Date();
+      if (Number.isNaN(recordDate.getTime())) {
+        res.status(400).json({ success: false, error: 'BadRequest', message: 'Invalid update date.' });
+        return;
+      }
 
       const newUpdate = await prisma.projectUpdate.create({
         data: {
@@ -153,24 +160,9 @@ export class ProjectUpdateController {
       const user = req.user!;
       const { projectId } = req.params;
 
-      if (user.role === 'SITE_ENGINEER') {
-        const assignment = await prisma.projectAssignment.findUnique({
-          where: {
-            projectId_userId: {
-              projectId,
-              userId: user.id,
-            },
-          },
-        });
-
-        if (!assignment) {
-          res.status(403).json({
-            success: false,
-            error: 'Forbidden',
-            message: 'Access denied: You are not assigned to this project.',
-          });
-          return;
-        }
+      if ((await checkProjectAccess(user, projectId)) !== 'ALLOWED') {
+        res.status(404).json({ success: false, error: 'NotFound', message: 'Referenced construction project does not exist.' });
+        return;
       }
 
       const updates = await prisma.projectUpdate.findMany({

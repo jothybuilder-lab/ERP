@@ -8,10 +8,13 @@ export class DashboardController {
    */
   static async getOverview(req: Request, res: Response): Promise<void> {
     try {
-      const data = await FinanceService.getAdminDashboardOverview();
+      const [overview, paymentOverview] = await Promise.all([
+        FinanceService.getAdminDashboardOverview(),
+        FinanceService.getPaymentOverview(),
+      ]);
       res.status(200).json({
         success: true,
-        data,
+        data: { ...overview, paymentOverview },
       });
     } catch (error) {
       console.error('Error fetching dashboard overview:', error);
@@ -111,9 +114,10 @@ export class DashboardController {
         return;
       }
 
+      const paymentOverview = await FinanceService.getPaymentOverview(projectId);
       res.status(200).json({
         success: true,
-        data: summary,
+        data: { ...summary, paymentOverview },
       });
     } catch (error) {
       console.error('Error fetching project financials:', error);

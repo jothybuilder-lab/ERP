@@ -24,6 +24,19 @@ export interface UnifiedSubmissionItem {
   canApproveOrReject: boolean;
   /** Labour only: approved and awaiting an explicit Admin disbursement action. */
   canDisburse?: boolean;
+  /** Independent payment stage (expenses, materials, labour): UNPAID | PAID. Absent for progress updates. */
+  paymentStatus?: 'UNPAID' | 'PAID';
+  /** Approved but not yet paid → the Admin may use "Mark as Paid". */
+  canMarkPaid?: boolean;
+  payment?: {
+    amountPaid: number | null;
+    paymentDate: Date | null;
+    paymentMethod: string | null;
+    referenceNumber: string | null;
+    remarks: string | null;
+    confirmedByName: string | null;
+    confirmedAt: Date | null;
+  } | null;
 }
 
 export class DailyUpdateController {
@@ -61,6 +74,7 @@ export class DailyUpdateController {
             project: { select: { id: true, projectCode: true, projectName: true } },
             submittedBy: { select: { id: true, fullName: true } },
             reviewedBy: { select: { id: true, fullName: true } },
+            paymentVerifiedBy: { select: { id: true, fullName: true } },
           },
           orderBy: { expenseDate: 'desc' },
           take: 100,
@@ -87,6 +101,19 @@ export class DailyUpdateController {
             reviewedByName: exp.reviewedBy?.fullName || null,
             reviewedAt: exp.reviewedAt,
             canApproveOrReject: exp.status === 'PENDING',
+            paymentStatus: exp.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID',
+            canMarkPaid: exp.status === 'APPROVED' && exp.paymentStatus !== 'PAID',
+            payment: exp.paymentStatus === 'PAID'
+              ? {
+                  amountPaid: exp.paidAmount,
+                  paymentDate: exp.paymentDate,
+                  paymentMethod: exp.paymentMethod,
+                  referenceNumber: exp.paymentReference,
+                  remarks: exp.paymentRemarks,
+                  confirmedByName: exp.paymentVerifiedBy?.fullName || null,
+                  confirmedAt: exp.paymentVerifiedAt,
+                }
+              : null,
           });
         }
       }
@@ -135,6 +162,19 @@ export class DailyUpdateController {
             reviewedByName: mat.verifiedBy?.fullName || null,
             reviewedAt: mat.verifiedAt,
             canApproveOrReject: mat.verificationStatus === 'PENDING',
+            paymentStatus: mat.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID',
+            canMarkPaid: mat.verificationStatus === 'VERIFIED' && mat.paymentStatus !== 'PAID',
+            payment: mat.paymentStatus === 'PAID'
+              ? {
+                  amountPaid: mat.paidAmount,
+                  paymentDate: mat.paymentDate,
+                  paymentMethod: mat.paymentMethod,
+                  referenceNumber: mat.paymentReference,
+                  remarks: mat.paymentRemarks,
+                  confirmedByName: mat.paymentConfirmedByName,
+                  confirmedAt: mat.paidAt,
+                }
+              : null,
           });
         }
       }
@@ -192,6 +232,19 @@ export class DailyUpdateController {
             reviewedAt: lab.reviewedAt,
             canApproveOrReject: labStatus === 'PENDING',
             canDisburse: labStatus === 'APPROVED',
+            paymentStatus: lab.paymentStatus === 'DISBURSED' ? 'PAID' : 'UNPAID',
+            canMarkPaid: labStatus === 'APPROVED',
+            payment: lab.paymentStatus === 'DISBURSED'
+              ? {
+                  amountPaid: lab.paidAmount,
+                  paymentDate: lab.paymentDate,
+                  paymentMethod: lab.paymentMethod,
+                  referenceNumber: lab.paymentReference,
+                  remarks: lab.paymentRemarks,
+                  confirmedByName: lab.paymentConfirmedByName,
+                  confirmedAt: lab.disbursedAt,
+                }
+              : null,
           });
         }
       }

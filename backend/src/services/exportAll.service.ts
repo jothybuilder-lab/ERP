@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { Writable } from 'stream';
 import { prisma } from '../lib/prisma';
+import { COMPANY } from '../pdf/pdfTheme';
 
 /**
  * Admin "Export All Data" workbook.
@@ -32,21 +33,20 @@ interface SheetSpec {
 }
 
 // ---- Styling (matches the existing report workbooks) -------------------------------------------------
-const NAVY = 'FF1E1A4A';
-const NAVY_DARK = 'FF292260';
-const GOLD = 'FFF5BA18';
-const BORDER = 'FFCBD5E1';
+const NAVY = 'FF000000'; // black header (house style is black-and-white)
+const NAVY_DARK = 'FF262626';
+const GOLD = 'FFD9D9D9';
+const BORDER = 'FF808080';
 const INR_FORMAT = '[>=10000000]"₹"##\\,##\\,##\\,##0.00;[>=100000]"₹"##\\,##\\,##0.00;"₹"##,##0.00';
 const DATE_FORMAT = 'dd-mmm-yyyy';
 const DATETIME_FORMAT = 'dd-mmm-yyyy hh:mm';
-const BRAND_LINE =
-  'Founder / Proprietor: N Vadivelan | Ph: 9841710313 | Email: jothybuilder1981@gmail.com | 62/1, Swami Naicken Street, Chintadripet, Chennai – 600002';
+const BRAND_LINE = `Founder / Proprietor: ${COMPANY.proprietor} | Ph: ${COMPANY.phone} | Email: ${COMPANY.email} | ${COMPANY.address}`;
 
 const thin = { style: 'thin' as const, color: { argb: BORDER } };
 const cellBorder: Partial<ExcelJS.Borders> = { top: thin, left: thin, bottom: thin, right: thin };
 
 const fmtFor = (t?: ColType): string | undefined =>
-  t === 'inr' ? INR_FORMAT : t === 'date' ? DATE_FORMAT : t === 'datetime' ? DATETIME_FORMAT : t === 'percent' ? '0.00"%"' : t === 'number' ? '#,##0.##' : undefined;
+  t === 'inr' ? INR_FORMAT : t === 'date' ? DATE_FORMAT : t === 'datetime' ? DATETIME_FORMAT : t === 'percent' ? '0.00"%"' : t === 'number' ? 'General' : undefined;
 
 function cellValue(raw: unknown, type?: ColType): ExcelJS.CellValue {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -66,13 +66,14 @@ const pageArgs = (cursorId: string | undefined, take: number) => ({
 });
 
 const projectRef: Col[] = [
+  { header: 'Project ID', width: 38, value: (r) => r.project?.id },
   { header: 'Project Code', width: 14, value: (r) => r.project?.projectCode },
   { header: 'Project Name', width: 30, value: (r) => r.project?.projectName },
 ];
-const projectSelect = { select: { projectCode: true, projectName: true } };
+const projectSelect = { select: { id: true, projectCode: true, projectName: true } };
 
 function buildSheets(): SheetSpec[] {
-  return [
+  const sheets: SheetSpec[] = [
     {
       name: 'Projects',
       columns: [
@@ -275,6 +276,12 @@ function buildSheets(): SheetSpec[] {
         { header: 'Rejection Reason', width: 30, value: (r) => r.rejectionReason },
         { header: 'Payment Verified', width: 15, type: 'bool', value: (r) => r.paymentVerified },
         { header: 'Payment Verified At', width: 17, type: 'datetime', value: (r) => D(r.paymentVerifiedAt) },
+        { header: 'Payment Confirmed By', width: 22, value: (r) => r.paymentVerifiedBy?.fullName },
+        { header: 'Amount Paid', width: 15, type: 'inr', value: (r) => r.paidAmount },
+        { header: 'Payment Date', width: 14, type: 'date', value: (r) => D(r.paymentDate) },
+        { header: 'Payment Method', width: 15, value: (r) => r.paymentMethod },
+        { header: 'Transaction / Ref. No.', width: 22, value: (r) => r.paymentReference },
+        { header: 'Payment Remarks', width: 30, value: (r) => r.paymentRemarks },
         { header: 'Created At', width: 17, type: 'datetime', value: (r) => D(r.createdAt) },
       ],
       fetchPage: (c, take) =>
@@ -286,6 +293,7 @@ function buildSheets(): SheetSpec[] {
             workPackage: { select: { packageName: true } },
             submittedBy: { select: { fullName: true } },
             reviewedBy: { select: { fullName: true } },
+            paymentVerifiedBy: { select: { fullName: true } },
           },
         }),
     },
@@ -308,6 +316,12 @@ function buildSheets(): SheetSpec[] {
         { header: 'Reviewed At', width: 17, type: 'datetime', value: (r) => D(r.reviewedAt) },
         { header: 'Rejection Reason', width: 30, value: (r) => r.rejectionReason },
         { header: 'Disbursed At', width: 17, type: 'datetime', value: (r) => D(r.disbursedAt) },
+        { header: 'Payment Confirmed By', width: 22, value: (r) => r.paymentConfirmedByName },
+        { header: 'Amount Paid', width: 15, type: 'inr', value: (r) => r.paidAmount },
+        { header: 'Payment Date', width: 14, type: 'date', value: (r) => D(r.paymentDate) },
+        { header: 'Payment Method', width: 15, value: (r) => r.paymentMethod },
+        { header: 'Transaction / Ref. No.', width: 22, value: (r) => r.paymentReference },
+        { header: 'Payment Remarks', width: 30, value: (r) => r.paymentRemarks },
         { header: 'Recorded By', width: 22, value: (r) => r.recordedBy?.fullName },
         { header: 'Notes', width: 30, value: (r) => r.notes },
         { header: 'Created At', width: 17, type: 'datetime', value: (r) => D(r.createdAt) },
@@ -346,6 +360,12 @@ function buildSheets(): SheetSpec[] {
         { header: 'Rejection Reason', width: 30, value: (r) => r.rejectionReason },
         { header: 'Payment Status', width: 14, value: (r) => r.paymentStatus },
         { header: 'Paid At', width: 17, type: 'datetime', value: (r) => D(r.paidAt) },
+        { header: 'Payment Confirmed By', width: 22, value: (r) => r.paymentConfirmedByName },
+        { header: 'Amount Paid', width: 15, type: 'inr', value: (r) => r.paidAmount },
+        { header: 'Payment Date', width: 14, type: 'date', value: (r) => D(r.paymentDate) },
+        { header: 'Payment Method', width: 15, value: (r) => r.paymentMethod },
+        { header: 'Transaction / Ref. No.', width: 22, value: (r) => r.paymentReference },
+        { header: 'Payment Remarks', width: 30, value: (r) => r.paymentRemarks },
         { header: 'Recorded By', width: 22, value: (r) => r.recordedBy?.fullName },
         { header: 'Notes', width: 30, value: (r) => r.notes },
         { header: 'Created At', width: 17, type: 'datetime', value: (r) => D(r.createdAt) },
@@ -409,6 +429,11 @@ function buildSheets(): SheetSpec[] {
         }),
     },
   ];
+  // Every row carries its own database ID so relationships (Project ID, Quotation No., ...) can be joined in Excel.
+  return sheets.map((sp) => ({
+    ...sp,
+    columns: [{ header: 'Record ID', width: 38, value: (r: any) => r.id } as Col, ...sp.columns],
+  }));
 }
 
 export const EXPORT_ALL_SHEET_NAMES = ['Export Info', ...buildSheets().map((s) => s.name)];
@@ -447,6 +472,7 @@ export class ExportAllService {
     const sheet = workbook.addWorksheet(spec.name, {
       views: [{ state: 'frozen', ySplit: 4, xSplit: 0 }],
       properties: { tabColor: { argb: NAVY } },
+      pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
     });
     sheet.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: colCount } };
     spec.columns.forEach((c, i) => {
@@ -508,6 +534,8 @@ export class ExportAllService {
           cell.font = { name: 'Calibri', size: 10 };
           cell.border = cellBorder;
           if (c.type === 'inr' || c.type === 'number' || c.type === 'percent') cell.alignment = { horizontal: 'right' };
+          else if (c.type === 'date' || c.type === 'datetime') cell.alignment = { horizontal: 'center' };
+          if (written % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
         });
         excelRow.commit();
         written++;

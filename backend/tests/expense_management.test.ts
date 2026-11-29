@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword, generateToken } from '../src/utils/crypto';
+import { paymentBody } from './helpers';
 
 describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
   let adminUser: any;
@@ -209,7 +210,7 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
   // TEST GROUP 2: Duplicate Prevention
   // -------------------------------------------------------------
   describe('2. Duplicate Prevention Rules', () => {
-    it('rejects duplicate expense on same project, date, category, amount, and vendor', async () => {
+    it('ALLOWS a second same-day purchase with the same amount/vendor/category (no invoice) and warns about it', async () => {
       const res = await request(app)
         .post('/api/expenses')
         .set('Authorization', `Bearer ${engineerToken}`)
@@ -221,12 +222,33 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
           amount: 3500, // Identical to dailyExpenseId
           paymentMode: 'UPI',
           paidToVendor: 'HP Petrol Bunk Tambaram', // Identical vendor
-          description: 'Attempting accidental duplicate diesel submission',
+          description: 'Second genuine diesel purchase the same day',
         });
 
-      expect(res.status).toBe(409);
-      expect(res.body.success).toBe(false);
-      expect(res.body.message).toContain('Duplicate expense detected');
+      expect(res.status).toBe(201);
+      expect(res.body.warnings?.[0]).toContain('similar expense');
+    });
+
+    it('rejects the same invoice number from the same vendor on the same project', async () => {
+      const body = {
+        projectId: testProject.id,
+        submissionFrequency: 'DAILY',
+        category: 'FUEL',
+        expenseDate: '2026-11-04',
+        amount: 1200,
+        paymentMode: 'UPI',
+        paidToVendor: 'HP Petrol Bunk Tambaram',
+        description: 'Bill with invoice',
+        invoiceNumber: 'INV-7781',
+      };
+      const first = await request(app).post('/api/expenses').set('Authorization', `Bearer ${engineerToken}`).send(body);
+      expect(first.status).toBe(201);
+      const again = await request(app)
+        .post('/api/expenses')
+        .set('Authorization', `Bearer ${engineerToken}`)
+        .send({ ...body, vendorCase: undefined, paidToVendor: 'hp petrol bunk tambaram', invoiceNumber: 'inv-7781' });
+      expect(again.status).toBe(409);
+      expect(again.body.message).toContain('Duplicate invoice');
     });
   });
 
@@ -372,9 +394,11 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
     });
 
     it('Admin confirms payment separately for the approved daily expense', async () => {
+      const daily = await prisma.expense.findUnique({ where: { id: dailyExpenseId } });
       const res = await request(app)
         .post(`/api/expenses/${dailyExpenseId}/verify-payment`)
-        .set('Authorization', `Bearer ${adminToken}`);
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(paymentBody(daily!.amount));
 
       expect(res.status).toBe(200);
       expect(res.body.data.paymentStatus).toBe('PAID');

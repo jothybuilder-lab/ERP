@@ -12,6 +12,7 @@ import { Textarea } from '../../components/common/Textarea';
 import { Modal } from '../../components/common/Modal';
 import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
 import { RejectReasonModal } from '../../components/common/RejectReasonModal';
+import { MarkPaidModal, MarkPaidPayload } from '../../components/common/MarkPaidModal';
 import { AlertBanner } from '../../components/common/AlertBanner';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
 import {
@@ -185,6 +186,16 @@ export const MaterialDeliveryPage: React.FC = () => {
 
   // Admin rejection with a mandatory, non-empty reason
   const [rejectRecord, setRejectRecord] = useState<any | null>(null);
+  // Payment confirmation (Admin): separate from verification, collects payment details
+  const [payRecord, setPayRecord] = useState<MaterialRecord | null>(null);
+  const submitPayment = async (payload: MarkPaidPayload) => {
+    if (!payRecord) return;
+    const res = await apiFetch(`/api/materials/${payRecord.id}/confirm-payment`, { method: 'POST', body: JSON.stringify(payload) });
+    if (!res.success) throw new Error(res.message || 'Failed to confirm supplier payment.');
+    const projectOfRecord = payRecord.projectId;
+    setPayRecord(null);
+    await invalidateCache.afterMaterialChange(projectOfRecord);
+  };
   const submitRejection = async (reason: string) => {
     if (!rejectRecord) return;
     const res = await apiFetch(`/api/materials/${rejectRecord.id}/reject`, {
@@ -323,6 +334,15 @@ export const MaterialDeliveryPage: React.FC = () => {
                 : 'PENDING'
             }
           />
+          {row.verificationStatus !== 'REJECTED' && (
+            <span
+              className={`block w-fit px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                row.paymentStatus === 'PAID' ? 'bg-blue-100 text-blue-800 border border-blue-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
+              }`}
+            >
+              Payment: {row.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID'}
+            </span>
+          )}
           {row.verificationStatus === 'REJECTED' && (
             <p className="text-[11px] text-rose-700 font-semibold break-words">
               Reason: {row.rejectionReason || 'No reason recorded'}
@@ -364,13 +384,10 @@ export const MaterialDeliveryPage: React.FC = () => {
             <Button
               variant="accent"
               size="sm"
-              onClick={() => {
-                setSelectedRecord(row);
-                setActionType('pay');
-              }}
+              onClick={() => setPayRecord(row)}
               leftIcon={<ShieldCheck className="w-3.5 h-3.5" />}
             >
-              Confirm Payment
+              Mark as Paid
             </Button>
           )}
 
@@ -709,6 +726,23 @@ export const MaterialDeliveryPage: React.FC = () => {
           onSubmit={submitRejection}
         />
       )}
+
+      <MarkPaidModal
+        isOpen={Boolean(payRecord)}
+        subject={
+          payRecord
+            ? {
+                kind: 'Material delivery',
+                title: `${payRecord.quantity} ${payRecord.unit} ${payRecord.materialName} · ${payRecord.supplierName}`,
+                projectName: payRecord.projectName,
+                submittedBy: payRecord.recordedBy,
+                amount: payRecord.totalCost ?? 0,
+              }
+            : null
+        }
+        onClose={() => setPayRecord(null)}
+        onSubmit={submitPayment}
+      />
 
       <ConfirmationDialog
         isOpen={actionType !== null}

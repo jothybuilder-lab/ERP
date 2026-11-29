@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword, generateToken } from '../src/utils/crypto';
+import { paymentBody } from './helpers';
 
 /**
  * Regression suite for the 2026-11 functional improvements:
@@ -111,7 +112,7 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
     it('updates after a payment is deleted', async () => {
       const list = await request(app).get(`/api/payments?projectId=${projectId}`).set(auth(adminToken));
       const plinth = list.body.data.find((p: any) => p.milestoneName === 'Plinth');
-      const del = await request(app).delete(`/api/payments/${plinth.id}`).set(auth(adminToken));
+      const del = await request(app).delete(`/api/payments/${plinth.id}`).set(auth(adminToken)).send({ reason: 'Entered against the wrong project' });
       expect(del.status).toBe(200);
       const detail = await request(app).get(`/api/projects/${projectId}`).set(auth(adminToken));
       expect(detail.body.data.clientPaymentsReceived).toBe(1000000);
@@ -197,7 +198,7 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       });
       expect(lab.status).toBe(201);
       await request(app).post(`/api/labour/${lab.body.data.id}/approve`).set(auth(adminToken));
-      await request(app).post(`/api/labour/${lab.body.data.id}/disburse`).set(auth(adminToken));
+      await request(app).post(`/api/labour/${lab.body.data.id}/disburse`).set(auth(adminToken)).send(paymentBody(lab.body.data.totalWage));
 
       const res = await request(app).get(`/api/projects/${projectId}`).set(auth(adminToken));
       const d = res.body.data;
@@ -398,7 +399,8 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
     });
 
     it('explicit disbursement marks it disbursed', async () => {
-      const d = await request(app).post(`/api/labour/${labId}/disburse`).set(auth(adminToken));
+      const labRow = await prisma.labourRecord.findUnique({ where: { id: labId } });
+      const d = await request(app).post(`/api/labour/${labId}/disburse`).set(auth(adminToken)).send(paymentBody(labRow!.totalWage));
       expect(d.status).toBe(200);
       expect(d.body.data.paymentStatus).toBe('DISBURSED');
       expect(d.body.data.disbursedAt).toBeTruthy();

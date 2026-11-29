@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { QuotationService, QuotationValidationError } from '../services/quotation.service';
+import { isUniqueViolation } from '../services/sequence.service';
 import { z } from 'zod';
 
 const createQuotationSchema = z.object({
@@ -73,11 +74,15 @@ export class QuotationController {
         res.status(400).json({ success: false, error: 'BadRequest', message: error.message });
         return;
       }
-      console.error('Error creating quotation:', error);
+      if (isUniqueViolation(error, 'quotationNumber')) {
+        res.status(409).json({ success: false, error: 'Conflict', message: 'That quotation number is already in use.' });
+        return;
+      }
+      console.error('[QuotationController.createQuotation]', error instanceof Error ? error.message : 'unknown error');
       res.status(500).json({
         success: false,
         error: 'InternalServerError',
-        message: error.message || 'Failed to create quotation.',
+        message: 'Failed to create quotation.',
       });
     }
   }

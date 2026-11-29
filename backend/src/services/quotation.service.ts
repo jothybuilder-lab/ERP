@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma';
 import { renderQuotationPdf } from '../pdf/quotationPdf';
 import { AuditService } from './audit.service';
+import { nextSequence } from './sequence.service';
 
 export interface QuotationItemInput {
   category?: string;
@@ -175,7 +176,11 @@ export class QuotationService {
     // 5. Version History Management:
     // Determine new version. If previous accepted quotation exists, increment version.
     const latestQuotation = project.quotations[0];
-    const newVersion = latestQuotation ? latestQuotation.version + 1 : 1;
+    // The version / number comes from an atomic per-project counter, so concurrent requests and deleted
+    // quotations can never produce the same quotation number twice.
+    const newVersion = await nextSequence(`QUOVER:${project.id}`, () =>
+      Promise.resolve(project.quotations.reduce((m, q) => Math.max(m, q.version), 0) + 1)
+    );
     const quotationNumber = input.quotationNumber
       ? input.quotationNumber
       : isAdditional
@@ -184,17 +189,6 @@ export class QuotationService {
 
     // Mark previous active/accepted quotations as SUPERSEDED only for main contract revisions, NOT for additional work
     // Scoped strictly to main-contract quotations so Extra Package / additional-work quotations survive.
-    if (latestQuotation && !isAdditional) {
-      await prisma.quotation.updateMany({
-        where: {
-          projectId: project.id,
-          status: 'ACCEPTED',
-          workPackageId: null,
-          NOT: { quotationNumber: { contains: '-ADD-' } },
-        },
-        data: { status: 'SUPERSEDED' },
-      });
-    }
 
     // 6. Validity Date
     const validityDays = input.validityDays || 30;
@@ -216,7 +210,20 @@ export class QuotationService {
       : DEFAULT_TERMS_AND_CONDITIONS;
 
     // Create the Quotation record with its items in database
-    const createdQuotation = await prisma.quotation.create({
+    // Superseding the previous contract quotation and creating the new one succeed or fail together.
+    const createdQuotation = await prisma.$transaction(async (tx) => {
+      if (latestQuotation && !isAdditional) {
+        await tx.quotation.updateMany({
+          where: {
+            projectId: project.id,
+            status: 'ACCEPTED',
+            workPackageId: null,
+            NOT: { quotationNumber: { contains: '-ADD-' } },
+          },
+          data: { status: 'SUPERSEDED' },
+        });
+      }
+      return tx.quotation.create({
       data: {
         projectId: project.id,
         workPackageId,
@@ -244,6 +251,7 @@ export class QuotationService {
         items: { orderBy: { displayOrder: 'asc' } },
         project: { include: { client: true } },
       },
+    });
     });
 
     // Record Audit Log

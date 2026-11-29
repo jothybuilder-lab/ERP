@@ -371,7 +371,11 @@ export function toEngineerProjectView(p: any) {
     client: p.client
       ? { id: p.client.id, name: p.client.name, phone: p.client.phone, alternatePhone: p.client.alternatePhone ?? null, billingAddress: p.client.billingAddress }
       : null,
-    assignedEngineers: (p.assignments || []).map((a: any) => a.user).filter(Boolean),
+    // Colleagues' e-mail / phone are not exposed to engineers (names only).
+    assignedEngineers: (p.assignments || [])
+      .map((a: any) => a.user)
+      .filter(Boolean)
+      .map((u: any) => ({ id: u.id, fullName: u.fullName })),
     workPackages: (p.workPackages || [])
       .filter((wp: any) => !wp.isArchived)
       .map((wp: any) => ({

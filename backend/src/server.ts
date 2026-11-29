@@ -1,7 +1,7 @@
 import dns from 'dns';
 dns.setDefaultResultOrder('ipv4first');
 
-import 'dotenv/config';
+import './lib/loadEnv';
 import app from './app';
 import { prisma, disconnectPrisma, withRetry } from './lib/prisma';
 import { assertJwtSecretConfigured } from './utils/crypto';

@@ -1,3 +1,4 @@
+import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import React, { useState, useEffect } from 'react';
 import { CrmKpiCard } from '../../components/dashboard/CrmKpiCard';
 import { CrmFinancialCharts } from '../../components/dashboard/CrmFinancialCharts';
@@ -7,6 +8,7 @@ import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWor
 import { apiFetch, ensureAuthToken } from '../../utils/apiClient';
 import { useDashboardOverviewQuery, usePaymentsQuery, invalidateCache } from '../../hooks/useQueries';
 import { ConfirmationDialog } from '../../components/common/ConfirmationDialog';
+import { useQuery } from '@tanstack/react-query';
 import {
   TrendingUp,
   Wallet,
@@ -111,6 +113,19 @@ export const FinancialOverviewPage: React.FC = () => {
   const { data: rawPayments = [] } = usePaymentsQuery(selectedProjectId);
 
   const data = overviewData || null;
+
+  // Approval vs payment split (expenses + materials + labour), computed server-side from the records.
+  const { data: projectPayOverview } = useQuery({
+    queryKey: ['payment-overview', selectedProjectId],
+    enabled: selectedProjectId !== 'ALL',
+    queryFn: async () => {
+      const res = await apiFetch<any>(`/api/dashboard/project/${selectedProjectId}`);
+      if (!res.success) throw new Error(res.message);
+      return res.data?.paymentOverview || null;
+    },
+    staleTime: 60 * 1000,
+  });
+  const paymentOverview = selectedProjectId === 'ALL' ? (overviewData as any)?.paymentOverview : projectPayOverview;
   const payments = Array.isArray(rawPayments) ? rawPayments : [];
   const loading = isOverviewLoading && !overviewData;
   const error = overviewError ? (overviewError as any).message || 'Unable to retrieve financial metrics.' : null;
@@ -137,26 +152,20 @@ export const FinancialOverviewPage: React.FC = () => {
     isOpen: false,
     payment: null,
   });
-  const [isDeletingPayment, setIsDeletingPayment] = useState(false);
 
-  const handleConfirmDeletePayment = async () => {
+  // Reversing a client payment requires a reason, which is stored in the audit history.
+  const handleConfirmDeletePayment = async (reason: string) => {
     if (!deleteConfirm.payment) return;
-    setIsDeletingPayment(true);
-    try {
-      const res = await apiFetch<any>(`/api/payments/${deleteConfirm.payment.id}`, { method: 'DELETE' });
-      if (res.success) {
-        setPaymentToast('Payment record deleted successfully.');
-        setTimeout(() => setPaymentToast(null), 4000);
-        setDeleteConfirm({ isOpen: false, payment: null });
-        await invalidateCache.afterPaymentChange(deleteConfirm.payment.projectId);
-      } else {
-        alert(res.message || 'Failed to delete payment.');
-      }
-    } catch (err: any) {
-      alert(err.message || 'Failed to delete payment.');
-    } finally {
-      setIsDeletingPayment(false);
-    }
+    const res = await apiFetch<any>(`/api/payments/${deleteConfirm.payment.id}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.success) throw new Error(res.message || 'Failed to reverse payment.');
+    setPaymentToast('Payment record reversed successfully.');
+    setTimeout(() => setPaymentToast(null), 4000);
+    const projectIdOfPayment = deleteConfirm.payment.projectId;
+    setDeleteConfirm({ isOpen: false, payment: null });
+    await invalidateCache.afterPaymentChange(projectIdOfPayment);
   };
 
   const loadFinancialData = async () => {
@@ -420,6 +429,34 @@ export const FinancialOverviewPage: React.FC = () => {
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
             <div key={i} className="bg-white rounded-2xl p-5 border border-slate-200 animate-pulse h-32" />
           ))}
+        </div>
+      )}
+
+      {/* Approval vs payment: approved-but-unpaid is NOT a completed payment */}
+      {paymentOverview && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-xs">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h2 className="text-sm font-extrabold text-slate-900">Expense Approval & Payment Status</h2>
+            <span className="text-[11px] text-slate-500">Expenses + material deliveries + labour wages · rejected entries never count as spend</span>
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            {[
+              { label: 'Total Submitted', value: paymentOverview.totalSubmitted, sub: `${paymentOverview.counts.submitted} entries`, tone: 'text-slate-900' },
+              { label: 'Approved', value: paymentOverview.totalApproved, sub: `${paymentOverview.counts.approved} entries`, tone: 'text-emerald-700' },
+              { label: 'Rejected', value: paymentOverview.totalRejected, sub: `${paymentOverview.counts.rejected} entries`, tone: 'text-rose-700' },
+              { label: 'Approved – Unpaid', value: paymentOverview.totalApprovedUnpaid, sub: `${paymentOverview.counts.approvedUnpaid} awaiting payment`, tone: 'text-amber-700' },
+              { label: 'Paid', value: paymentOverview.totalPaid, sub: `${paymentOverview.counts.paid} payments confirmed`, tone: 'text-blue-700' },
+            ].map((t) => (
+              <div key={t.label} className="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{t.label}</div>
+                <div className={`mt-1 text-base font-black font-mono ${t.tone}`}>{formatIndianCurrency(t.value || 0)}</div>
+                <div className="text-[10px] text-slate-400">{t.sub}</div>
+              </div>
+            ))}
+          </div>
+          {paymentOverview.totalPending > 0 && (
+            <p className="mt-2 text-[11px] text-slate-500">Pending approval: {formatIndianCurrency(paymentOverview.totalPending)} ({paymentOverview.counts.pending} entries) — not included in Approved.</p>
+          )}
         </div>
       )}
 
@@ -861,18 +898,18 @@ export const FinancialOverviewPage: React.FC = () => {
           }}
         />
       )}
-      {/* Delete Confirmation Dialog */}
+      {/* Reversal needs a reason (kept in the audit log) */}
       {deleteConfirm.isOpen && deleteConfirm.payment && (
-        <ConfirmationDialog
+        <RejectReasonModal
           isOpen={deleteConfirm.isOpen}
+          title="Reverse Client Payment Voucher"
+          subjectLabel={`Receipt ${deleteConfirm.payment.receiptNumber} · ${formatIndianCurrency(deleteConfirm.payment.amountReceived)} · ${deleteConfirm.payment.milestoneName}. This removes the payment from the project's received total and cannot be undone.`}
+          fieldLabel="Reason for reversal"
+          requiredMessage="A reason is required to reverse a client payment."
+          helpText="Saved permanently in the audit log."
+          submitLabel="Reverse Payment"
           onClose={() => setDeleteConfirm({ isOpen: false, payment: null })}
-          onConfirm={handleConfirmDeletePayment}
-          title="Delete Client Payment Voucher"
-          message={`Are you sure you want to delete client remittance voucher ${deleteConfirm.payment.receiptNumber} (${formatIndianCurrency(deleteConfirm.payment.amountReceived)}) for "${deleteConfirm.payment.milestoneName}"? This action cannot be undone.`}
-          confirmText="Yes, Delete Payment"
-          cancelText="Cancel"
-          variant="danger"
-          isLoading={isDeletingPayment}
+          onSubmit={handleConfirmDeletePayment}
         />
       )}
     </div>

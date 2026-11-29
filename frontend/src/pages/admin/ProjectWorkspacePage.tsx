@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { apiFetch, getApiUrl, authHeaders } from '../../utils/apiClient';
 import { RejectReasonModal } from '../../components/common/RejectReasonModal';
+import { MarkPaidModal, MarkPaidPayload, paymentMethodLabel } from '../../components/common/MarkPaidModal';
 import { ExtraPackagesPanel } from '../../components/projects/ExtraPackagesPanel';
 import { WorkPackageQuotationModal } from '../../components/projects/WorkPackageQuotationModal';
 import { CategoryBreakdownChart } from '../../components/dashboard/CategoryBreakdownChart';
@@ -687,9 +688,38 @@ export const ProjectWorkspacePage: React.FC = () => {
     await invalidateCache.afterMaterialChange(projectId);
   };
 
+  // Payment confirmation ("Mark as Paid") is a separate Admin action from approval, for expenses, materials and labour wages
+  const [payTarget, setPayTarget] = useState<{ type: 'expense' | 'material' | 'labour'; rec: any } | null>(null);
+  const submitPayment = async (payload: MarkPaidPayload) => {
+    if (!payTarget) return;
+    const { type, rec } = payTarget;
+    const endpoint =
+      type === 'expense' ? `/api/expenses/${rec.id}/payment` : type === 'material' ? `/api/materials/${rec.id}/confirm-payment` : `/api/labour/${rec.id}/disburse`;
+    const res = await apiFetch<any>(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+    if (!res.success) throw new Error(res.message || 'Failed to confirm payment.');
+    setPayTarget(null);
+    showToast('Payment confirmed. The record is now marked as PAID.');
+    if (type === 'expense') await invalidateCache.afterExpenseChange(projectId);
+    else if (type === 'material') await invalidateCache.afterMaterialChange(projectId);
+    else await invalidateCache.afterLabourChange(projectId);
+  };
+  const payBadge = (paid: boolean, detail?: string) => (
+    <span className="mt-1 block w-fit mx-auto">
+      <span
+        className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+          paid ? 'bg-blue-100 text-blue-800 border-blue-200' : 'bg-slate-100 text-slate-600 border-slate-200'
+        }`}
+      >
+        Payment: {paid ? 'PAID' : 'UNPAID'}
+      </span>
+      {paid && detail && <span className="block text-[10px] text-slate-500 mt-0.5 text-center">{detail}</span>}
+    </span>
+  );
+  const paidDetail = (method?: string | null, date?: any, ref?: string | null) =>
+    [date ? new Date(date).toLocaleDateString('en-IN') : '', method ? paymentMethodLabel(method) : '', ref || ''].filter(Boolean).join(' · ');
+
   // Labour: approval and wage disbursement are two separate, explicit Admin actions
-  const handleLabourAction = async (labourId: string, action: 'approve' | 'disburse') => {
-    if (action === 'disburse' && !confirm('Confirm that the wages for this labour record have been paid out?')) return;
+  const handleLabourAction = async (labourId: string, action: 'approve') => {
     const res = await apiFetch<any>(`/api/labour/${labourId}/${action}`, { method: 'POST' });
     if (!res.success) return alert(res.message || `Failed to ${action} labour record.`);
     showToast(
@@ -775,6 +805,16 @@ export const ProjectWorkspacePage: React.FC = () => {
     } finally {
       setIsDeletingRecord(false);
     }
+  };
+
+  // Reversing a client payment needs a reason (stored in the audit history).
+  const submitPaymentReversal = async (reason: string) => {
+    if (!deleteConfirm.id) return;
+    const res = await apiFetch<any>(`/api/payments/${deleteConfirm.id}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
+    if (!res.success) throw new Error(res.message || 'Failed to reverse payment.');
+    showToast('Client payment reversed successfully.');
+    setDeleteConfirm((prev) => ({ ...prev, isOpen: false }));
+    await invalidateCache.afterPaymentChange(projectId);
   };
 
   const promptDeleteExpense = (exp: any) => {
@@ -1470,8 +1510,9 @@ export const ProjectWorkspacePage: React.FC = () => {
                                 : 'bg-amber-100 text-amber-800 border border-amber-200'
                             }`}
                           >
-                            {exp.status}
+                            Approval: {exp.status}
                           </span>
+                          {exp.status !== 'REJECTED' && exp.status !== 'PENDING' && payBadge(exp.paymentStatus === 'PAID', isAdmin ? paidDetail(exp.paymentMethod, exp.paymentDate || exp.paymentVerifiedAt, exp.paymentReference) : undefined)}
                           {exp.status === 'REJECTED' && exp.rejectionReason && (
                             <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={exp.rejectionReason}>
                               Reason: {exp.rejectionReason}
@@ -1503,6 +1544,15 @@ export const ProjectWorkspacePage: React.FC = () => {
                                       Reject
                                     </button>
                                   </>
+                                )}
+                                {exp.status === 'APPROVED' && exp.paymentStatus !== 'PAID' && (
+                                  <button
+                                    onClick={() => setPayTarget({ type: 'expense', rec: exp })}
+                                    className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold transition-colors"
+                                    title="Confirm that this approved expense has actually been paid"
+                                  >
+                                    Mark as Paid
+                                  </button>
                                 )}
                                 <button
                                   onClick={() => promptDeleteExpense(exp)}
@@ -1686,6 +1736,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                             >
                               {mat.verificationStatus}
                             </span>
+                            {mat.verificationStatus === 'VERIFIED' && payBadge(mat.paymentStatus === 'PAID', isAdmin ? paidDetail(mat.paymentMethod, mat.paymentDate || mat.paidAt, mat.paymentReference) : undefined)}
                             {mat.verificationStatus === 'REJECTED' && mat.rejectionReason && (
                               <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={mat.rejectionReason}>
                                 Reason: {mat.rejectionReason}
@@ -1717,6 +1768,15 @@ export const ProjectWorkspacePage: React.FC = () => {
                                         Reject
                                       </button>
                                     </>
+                                  )}
+                                  {mat.verificationStatus === 'VERIFIED' && mat.paymentStatus !== 'PAID' && (
+                                    <button
+                                      onClick={() => setPayTarget({ type: 'material', rec: mat })}
+                                      className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold"
+                                      title="Confirm that the supplier has actually been paid"
+                                    >
+                                      Mark as Paid
+                                    </button>
                                   )}
                                   <button
                                     onClick={() => promptDeleteMaterial(mat)}
@@ -1843,6 +1903,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                           >
                             {LABOUR_STATUS_LABELS[labourStatusOf(lab)]}
                           </span>
+                          {(labourStatusOf(lab) === 'APPROVED' || labourStatusOf(lab) === 'DISBURSED') && payBadge(labourStatusOf(lab) === 'DISBURSED', isAdmin ? paidDetail(lab.paymentMethod, lab.paymentDate || lab.disbursedAt, lab.paymentReference) : undefined)}
                           {labourStatusOf(lab) === 'REJECTED' && lab.rejectionReason && (
                             <p className="mt-1 text-[10px] text-rose-700 max-w-[180px] mx-auto break-words text-left" title={lab.rejectionReason}>
                               Reason: {lab.rejectionReason}
@@ -1864,14 +1925,14 @@ export const ProjectWorkspacePage: React.FC = () => {
                                 )}
                                 {labourStatusOf(lab) === 'APPROVED' && (
                                   <button
-                                    onClick={() => handleLabourAction(lab.id, 'disburse')}
+                                    onClick={() => setPayTarget({ type: 'labour', rec: lab })}
                                     className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold transition-colors shadow-2xs"
-                                    title="Mark wages as paid out"
+                                    title="Confirm that the wages have actually been paid out"
                                   >
-                                    Disburse
+                                    Mark as Paid
                                   </button>
                                 )}
-                                {(labourStatusOf(lab) === 'PENDING' || labourStatusOf(lab) === 'APPROVED') && (
+                                {labourStatusOf(lab) === 'PENDING' && (
                                   <button
                                     onClick={() =>
                                       setRejectTarget({
@@ -3009,6 +3070,21 @@ export const ProjectWorkspacePage: React.FC = () => {
       {/* Delete Record Confirmation Dialog */}
       {/* Mandatory rejection reason (Admin) */}
       {isAdmin && (
+        <>
+        <MarkPaidModal
+          isOpen={Boolean(payTarget)}
+          subject={
+            payTarget
+              ? payTarget.type === 'expense'
+                ? { kind: 'Expense', title: `${expenseCategoryLabel(payTarget.rec)} · ${payTarget.rec.paidToVendor}`, projectName: project.projectName, submittedBy: payTarget.rec.submittedBy?.fullName, amount: payTarget.rec.amount ?? 0, approvedBy: payTarget.rec.reviewedBy?.fullName }
+                : payTarget.type === 'material'
+                ? { kind: 'Material delivery', title: `${payTarget.rec.quantity} ${payTarget.rec.unit} ${payTarget.rec.materialName} · ${payTarget.rec.supplierName}`, projectName: project.projectName, submittedBy: payTarget.rec.recordedBy?.fullName, amount: payTarget.rec.totalCost ?? 0, approvedBy: payTarget.rec.verifiedBy?.fullName }
+                : { kind: 'Labour wages', title: `${payTarget.rec.workerCount} × ${payTarget.rec.tradeType} · ${new Date(payTarget.rec.workDate).toLocaleDateString('en-IN')}`, projectName: project.projectName, submittedBy: payTarget.rec.recordedBy?.fullName, amount: payTarget.rec.totalWage ?? 0, approvedBy: payTarget.rec.reviewedBy?.fullName }
+              : null
+          }
+          onClose={() => setPayTarget(null)}
+          onSubmit={submitPayment}
+        />
         <RejectReasonModal
           isOpen={Boolean(rejectTarget)}
           title={
@@ -3022,9 +3098,24 @@ export const ProjectWorkspacePage: React.FC = () => {
           onClose={() => setRejectTarget(null)}
           onSubmit={submitRejection}
         />
+        </>
       )}
 
-      {deleteConfirm.isOpen && (
+      {deleteConfirm.isOpen && deleteConfirm.type === 'payment' && (
+        <RejectReasonModal
+          isOpen
+          title="Reverse Client Payment Voucher"
+          subjectLabel={deleteConfirm.message}
+          fieldLabel="Reason for reversal"
+          requiredMessage="A reason is required to reverse a client payment."
+          helpText="Saved permanently in the audit log."
+          submitLabel="Reverse Payment"
+          onClose={() => setDeleteConfirm((prev) => ({ ...prev, isOpen: false }))}
+          onSubmit={submitPaymentReversal}
+        />
+      )}
+
+      {deleteConfirm.isOpen && deleteConfirm.type !== 'payment' && (
         <ConfirmationDialog
           isOpen={deleteConfirm.isOpen}
           onClose={() => setDeleteConfirm((prev) => ({ ...prev, isOpen: false }))}

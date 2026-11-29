@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword, generateToken } from '../src/utils/crypto';
+import { paymentBody } from './helpers';
 
 describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () => {
   let adminUser: any;
@@ -223,24 +224,28 @@ describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () 
       expect(res.body.data.totalCost).toBe(279000);
     });
 
-    it('Unallocated Site Engineer CANNOT record materials for unassigned project (403 Forbidden)', async () => {
-      const res = await request(app)
+    it('Any active Site Engineer can record materials for an existing project (shared policy); unknown projects are 404', async () => {
+      const body = {
+        materialCategory: 'Bricks',
+        materialName: 'Red Clay Bricks (First Class)',
+        supplierName: 'Chamber Bricks',
+        quantity: 5000,
+        unit: 'Nos',
+        unitPrice: 11,
+        purchaseDate: '2026-11-05',
+        deliveryDate: '2026-11-05',
+      };
+      const ok = await request(app)
         .post('/api/materials')
         .set('Authorization', `Bearer ${unassignedEngineerToken}`)
-        .send({
-          projectId: testProject.id,
-          materialCategory: 'Bricks',
-          materialName: 'Red Clay Bricks (First Class)',
-          supplierName: 'Chamber Bricks',
-          quantity: 5000,
-          unit: 'Nos',
-          unitPrice: 11,
-          purchaseDate: '2026-11-05',
-          deliveryDate: '2026-11-05',
-        });
+        .send({ ...body, projectId: testProject.id });
+      expect(ok.status).toBe(201);
 
-      expect(res.status).toBe(403);
-      expect(res.body.message).toContain('only record materials for projects allocated to you');
+      const bad = await request(app)
+        .post('/api/materials')
+        .set('Authorization', `Bearer ${unassignedEngineerToken}`)
+        .send({ ...body, projectId: '00000000-0000-0000-0000-000000000000' });
+      expect(bad.status).toBe(404);
     });
   });
 
@@ -298,9 +303,11 @@ describe('Phase 7: Materials Management (Purchased & Delivered) Test Suite', () 
     });
 
     it('Admin confirms supplier payment separately for verified cement delivery', async () => {
+      const cement = await prisma.materialRecord.findUnique({ where: { id: cementRecordId } });
       const res = await request(app)
         .post(`/api/materials/${cementRecordId}/confirm-payment`)
-        .set('Authorization', `Bearer ${adminToken}`);
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(paymentBody(cement!.totalCost));
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);

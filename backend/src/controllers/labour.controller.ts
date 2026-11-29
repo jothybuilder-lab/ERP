@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AuditService } from '../services/audit.service';
 import { effectiveLabourApproval, labourDisplayStatus } from '../services/projectFinance';
 import { requireRejectionReason, resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
+import { parseMarkPaidRequest, stateConflict } from '../utils/paymentWorkflow';
 
 /**
  * Labour attendance workflow (Admin-controlled):
@@ -251,6 +252,16 @@ export class LabourController {
         calculatedTotal = workers * wage * days;
       }
 
+      // Wages are locked once disbursed: the amount must keep matching what was recorded as paid.
+      if (existing.paymentStatus === 'DISBURSED' && Math.abs(calculatedTotal - existing.totalWage) > 0.005) {
+        res.status(409).json({
+          success: false,
+          error: 'InvalidStateTransition',
+          message: 'The wage total of a disbursed labour record cannot be changed.',
+        });
+        return;
+      }
+
       const updated = await prisma.labourRecord.update({
         where: { id },
         data: {
@@ -437,14 +448,29 @@ export class LabourController {
         return;
       }
 
-      const updated = await prisma.labourRecord.update({
-        where: { id },
+      const payment = parseMarkPaidRequest(req.body, record.totalWage, res);
+      if (!payment) return;
+
+      // Compare-and-set so a repeated / concurrent request can only disburse once.
+      const moved = await prisma.labourRecord.updateMany({
+        where: { id, approvalStatus: 'APPROVED', paymentStatus: { not: 'DISBURSED' } },
         data: {
           paymentStatus: 'DISBURSED',
           disbursedAt: new Date(),
+          paidAmount: payment.amountPaid,
+          paymentDate: payment.paymentDate,
+          paymentMethod: payment.paymentMethod,
+          paymentReference: payment.referenceNumber,
+          paymentRemarks: payment.remarks,
+          paymentConfirmedById: user.id,
+          paymentConfirmedByName: user.fullName,
         },
-        include: recordInclude,
       });
+      if (moved.count === 0) {
+        stateConflict(res, 'Wages for this record were already disbursed or are not approved. No change was made.');
+        return;
+      }
+      const updated = await prisma.labourRecord.findUniqueOrThrow({ where: { id }, include: recordInclude });
 
       await AuditService.record({
         action: 'LABOUR_WAGE_DISBURSE',
@@ -453,7 +479,7 @@ export class LabourController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Disbursed wage payout of ₹${record.totalWage} for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
+        details: `Disbursed wage payout of ₹${payment.amountPaid} (${payment.paymentMethod}${payment.referenceNumber ? `, ref ${payment.referenceNumber}` : ''}) for ${record.workerCount} ${record.tradeType}s on project "${record.project.projectName}".`,
       });
 
       res.status(200).json({

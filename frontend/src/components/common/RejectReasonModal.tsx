@@ -12,6 +12,11 @@ export interface RejectReasonModalProps {
   onClose: () => void;
   /** Called with the trimmed, non-empty reason. Throw / reject to show an error and keep the modal open. */
   onSubmit: (reason: string) => Promise<void>;
+  /** Wording overrides (defaults describe a rejection). */
+  fieldLabel?: string;
+  requiredMessage?: string;
+  helpText?: string;
+  submitLabel?: string;
 }
 
 const MAX_LEN = 1000;
@@ -21,7 +26,17 @@ const MAX_LEN = 1000;
  * The submit button stays disabled until a non-whitespace reason is entered, and the backend
  * enforces the same rule, so a rejection can never be saved without a reason.
  */
-export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({ isOpen, title, subjectLabel, onClose, onSubmit }) => {
+export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({
+  isOpen,
+  title,
+  subjectLabel,
+  onClose,
+  onSubmit,
+  fieldLabel = 'Rejection reason',
+  requiredMessage = 'A rejection reason is required so the Site Engineer knows what to correct.',
+  helpText = 'Visible to the Site Engineer in My Submissions.',
+  submitLabel = 'Reject Submission',
+}) => {
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -38,7 +53,7 @@ export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({ isOpen, ti
 
   const trimmed = reason.trim();
   const validationError = !trimmed
-    ? 'A rejection reason is required so the Site Engineer knows what to correct.'
+    ? requiredMessage
     : trimmed.length > MAX_LEN
     ? `Please keep the reason under ${MAX_LEN} characters.`
     : null;
@@ -66,7 +81,7 @@ export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({ isOpen, ti
         )}
         <div>
           <label htmlFor="reject-reason" className="block text-slate-700 font-bold mb-1">
-            Rejection reason <span className="text-rose-600">*</span>
+            {fieldLabel} <span className="text-rose-600">*</span>
           </label>
           <textarea
             id="reject-reason"
@@ -85,7 +100,7 @@ export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({ isOpen, ti
           />
           <div id="reject-reason-help" className="flex justify-between mt-1">
             <span className={touched && validationError ? 'text-rose-600 font-semibold' : 'text-slate-500'}>
-              {touched && validationError ? validationError : 'Visible to the Site Engineer in My Submissions.'}
+              {touched && validationError ? validationError : helpText}
             </span>
             <span className="text-slate-400 font-mono">{trimmed.length}/{MAX_LEN}</span>
           </div>
@@ -110,7 +125,7 @@ export const RejectReasonModal: React.FC<RejectReasonModalProps> = ({ isOpen, ti
             disabled={!trimmed || submitting}
             className="bg-rose-600 hover:bg-rose-700"
           >
-            Reject Submission
+            {submitLabel}
           </Button>
         </div>
       </form>

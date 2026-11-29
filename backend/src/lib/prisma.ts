@@ -1,7 +1,7 @@
 import dns from 'dns';
 dns.setDefaultResultOrder('ipv4first');
 
-import 'dotenv/config';
+import './loadEnv';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';

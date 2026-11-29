@@ -35,7 +35,7 @@ token; the SPA stores it in `localStorage` (`jb_token`) and sends it as `Authori
 re-reads the user from the database, so deactivated users and revoked sessions are rejected immediately) and, for
 Admin-only routes, `requireAdmin`.
 
-The repository root also holds a small dev launcher (`scripts/dev.js`) and an unrelated `neon.ts` Neon CLI branch-policy file.
+The repository root also holds a small dev launcher (`scripts/dev.js`).
 
 ---
 

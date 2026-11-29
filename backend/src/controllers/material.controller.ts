@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
 import { requireRejectionReason, resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
+import { parseMarkPaidRequest, stateConflict } from '../utils/paymentWorkflow';
 import { z } from 'zod';
 
 const MATERIAL_CATEGORIES = [
@@ -246,24 +247,39 @@ export class MaterialController {
         return;
       }
 
-      const updated = await prisma.materialRecord.update({
-        where: { id: materialId },
-        data: {
-          verificationStatus: 'VERIFIED',
-          verifiedById: user.id,
-          verifiedAt: new Date(),
-          rejectionReason: null,
-          history: {
-            create: {
-              action: 'VERIFIED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: 'Site delivery verified by Administrator. Payment remains separate.',
-            },
+      // Strict transition: only a PENDING delivery can be verified; never touches payment fields.
+      if (record.verificationStatus !== 'PENDING') {
+        stateConflict(
+          res,
+          record.verificationStatus === 'VERIFIED'
+            ? `This delivery is already verified${record.paymentStatus === 'PAID' ? ' and paid' : ''}. No change was made.`
+            : 'A rejected delivery cannot be verified. Ask the Site Engineer to record a corrected delivery.'
+        );
+        return;
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const moved = await tx.materialRecord.updateMany({
+          where: { id: materialId, verificationStatus: 'PENDING' },
+          data: { verificationStatus: 'VERIFIED', verifiedById: user.id, verifiedAt: new Date(), rejectionReason: null },
+        });
+        if (moved.count === 0) return null;
+        await tx.materialHistory.create({
+          data: {
+            materialRecordId: materialId,
+            action: 'VERIFIED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            remarks: 'Site delivery verified by Administrator. Payment is confirmed separately.',
           },
-        },
+        });
+        return tx.materialRecord.findUnique({ where: { id: materialId } });
       });
+      if (!updated) {
+        stateConflict(res, 'This delivery was already actioned by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'MATERIAL_VERIFY',
@@ -309,24 +325,40 @@ export class MaterialController {
         return;
       }
 
-      const updated = await prisma.materialRecord.update({
-        where: { id: materialId },
-        data: {
-          verificationStatus: 'REJECTED',
-          verifiedById: user.id,
-          verifiedAt: new Date(),
-          rejectionReason: reason,
-          history: {
-            create: {
-              action: 'REJECTED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: `Rejected by Admin: "${reason}"`,
-            },
+      if (record.verificationStatus !== 'PENDING') {
+        stateConflict(
+          res,
+          record.paymentStatus === 'PAID'
+            ? 'This delivery has already been paid and cannot be rejected.'
+            : record.verificationStatus === 'VERIFIED'
+            ? 'This delivery is already verified and can no longer be rejected.'
+            : 'This delivery is already rejected. No change was made.'
+        );
+        return;
+      }
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const moved = await tx.materialRecord.updateMany({
+          where: { id: materialId, verificationStatus: 'PENDING', paymentStatus: { not: 'PAID' } },
+          data: { verificationStatus: 'REJECTED', verifiedById: user.id, verifiedAt: new Date(), rejectionReason: reason },
+        });
+        if (moved.count === 0) return null;
+        await tx.materialHistory.create({
+          data: {
+            materialRecordId: materialId,
+            action: 'REJECTED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            remarks: `Rejected by Admin: "${reason}"`,
           },
-        },
+        });
+        return tx.materialRecord.findUnique({ where: { id: materialId } });
       });
+      if (!updated) {
+        stateConflict(res, 'This delivery was already actioned by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'MATERIAL_REJECT',
@@ -388,31 +420,64 @@ export class MaterialController {
         return;
       }
 
+      if (record.paymentStatus === 'PAID') {
+        stateConflict(res, 'Supplier payment for this delivery has already been confirmed. It cannot be marked as paid again.');
+        return;
+      }
       if (record.verificationStatus !== 'VERIFIED') {
         res.status(400).json({
           success: false,
           error: 'BadRequest',
-          message: 'Material delivery must be verified by Admin before supplier payment confirmation can be posted.',
+          message:
+            record.verificationStatus === 'REJECTED'
+              ? 'Material delivery must be verified by Admin before supplier payment confirmation can be posted. A rejected delivery cannot be marked as paid.'
+              : 'Material delivery must be verified by Admin before supplier payment confirmation can be posted.',
         });
         return;
       }
 
-      const updated = await prisma.materialRecord.update({
-        where: { id: materialId },
-        data: {
-          paymentStatus: 'PAID',
-          paidAt: new Date(),
-          history: {
-            create: {
-              action: 'PAYMENT_CONFIRMED',
-              changedById: user.id,
-              changedByName: user.fullName,
-              changedByRole: user.role,
-              remarks: `Payment of ₹${record.totalCost.toLocaleString('en-IN')} confirmed as disbursed to supplier ${record.supplierName}.`,
-            },
+      const payment = parseMarkPaidRequest(req.body, record.totalCost, res);
+      if (!payment) return;
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const moved = await tx.materialRecord.updateMany({
+          where: { id: materialId, verificationStatus: 'VERIFIED', paymentStatus: 'UNPAID' },
+          data: {
+            paymentStatus: 'PAID',
+            paidAt: new Date(),
+            paidAmount: payment.amountPaid,
+            paymentDate: payment.paymentDate,
+            paymentMethod: payment.paymentMethod,
+            paymentReference: payment.referenceNumber,
+            paymentRemarks: payment.remarks,
+            paymentConfirmedById: user.id,
+            paymentConfirmedByName: user.fullName,
           },
-        },
+        });
+        if (moved.count === 0) return null;
+        await tx.materialHistory.create({
+          data: {
+            materialRecordId: materialId,
+            action: 'PAYMENT_CONFIRMED',
+            changedById: user.id,
+            changedByName: user.fullName,
+            changedByRole: user.role,
+            newValues: JSON.stringify({
+              paymentStatus: 'PAID',
+              amountPaid: payment.amountPaid,
+              paymentDate: payment.paymentDate.toISOString(),
+              paymentMethod: payment.paymentMethod,
+              referenceNumber: payment.referenceNumber,
+            }),
+            remarks: `Payment of ₹${payment.amountPaid.toLocaleString('en-IN')} confirmed as paid to supplier ${record.supplierName} via ${payment.paymentMethod}${payment.remarks ? ` — ${payment.remarks}` : ''}.`,
+          },
+        });
+        return tx.materialRecord.findUnique({ where: { id: materialId } });
       });
+      if (!updated) {
+        stateConflict(res, 'Payment for this delivery was already confirmed by another request. No change was made.');
+        return;
+      }
 
       await AuditService.record({
         action: 'MATERIAL_PAY',
@@ -573,15 +638,11 @@ export class MaterialController {
         }
       }
 
-      // Delete associated history log entries first
-      await prisma.materialHistory.deleteMany({
-        where: { materialRecordId: materialId },
-      });
-
-      // Delete the material record
-      await prisma.materialRecord.delete({
-        where: { id: materialId },
-      });
+      // History rows and the record are removed together or not at all; the audit log keeps the permanent trace.
+      await prisma.$transaction([
+        prisma.materialHistory.deleteMany({ where: { materialRecordId: materialId } }),
+        prisma.materialRecord.delete({ where: { id: materialId } }),
+      ]);
 
       // Record audit event
       await AuditService.record({
@@ -591,6 +652,7 @@ export class MaterialController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
+        previousValues: { totalCost: record.totalCost, verificationStatus: record.verificationStatus, paymentStatus: record.paymentStatus, paidAmount: record.paidAmount, paymentDate: record.paymentDate, paymentMethod: record.paymentMethod },
         details: `Material record for ${record.quantity} ${record.unit} "${record.materialName}" (Category: ${record.materialCategory}, ₹${record.totalCost}, Supplier: ${record.supplierName}, Project: ${record.project?.projectName || record.projectId}) deleted by ${user.role} ${user.fullName}.`,
       });
 

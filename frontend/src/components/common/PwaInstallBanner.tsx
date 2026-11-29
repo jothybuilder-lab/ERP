@@ -35,9 +35,7 @@ export const PwaInstallBanner: React.FC = () => {
     if (!deferredPrompt) return;
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      console.log('User accepted the Jothy Builder PWA installation');
-    }
+    void outcome;
     setDeferredPrompt(null);
     setShowBanner(false);
   };
