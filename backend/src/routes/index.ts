@@ -13,6 +13,7 @@ import projectUpdateRoutes from './projectUpdate.routes';
 import dailyUpdateRoutes from './dailyUpdate.routes';
 import notificationRoutes from './notification.routes';
 import submissionRoutes from './submission.routes';
+import backupRoutes from './backup.routes';
 
 const router = Router();
 
@@ -30,6 +31,7 @@ router.use('/project-updates', projectUpdateRoutes);
 router.use('/daily-updates', dailyUpdateRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/submissions', submissionRoutes);
+router.use('/backup', backupRoutes);
 
 // Health check endpoint
 router.get('/health', (req, res) => {

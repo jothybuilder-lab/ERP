@@ -81,3 +81,11 @@ npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/sc
 Verified on a database built from the previous schema (users, a project and two Extra Packages sharing one code):
 applied twice with no error, back-fill gave `admin` / `rajesh.site` and left an ambiguous handle NULL, the unique
 index was skipped while duplicates existed and created after they were renamed, and `migrate diff` was empty.
+
+## 2026-11-29_google_drive_oauth.sql
+
+Adds Stage 1 Google Drive OAuth tables (`GoogleDriveConnection` and `GoogleOAuthState`) for storing AES-256-GCM encrypted refresh tokens, connection metadata, and single-use OAuth state across Render restarts.
+
+```bash
+npx prisma db execute --file prisma/manual-migrations/2026-11-29_google_drive_oauth.sql --schema prisma/schema.prisma
+```

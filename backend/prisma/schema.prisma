@@ -42,6 +42,8 @@ model User {
   updatesSubmitted   ProjectUpdate[]     @relation("UpdatesSubmitted")
   auditLogs          AuditLog[]          @relation("UserAuditLogs")
   sessions           Session[]
+  googleDriveConnections GoogleDriveConnection[] @relation("GoogleDriveConnectedBy")
+  googleOAuthStates      GoogleOAuthState[]      @relation("GoogleOAuthInitiatedBy")
 
   @@index([email])
   @@index([role])
@@ -499,4 +501,44 @@ model ProjectUpdate {
   @@index([projectId])
   @@index([submittedById])
   @@index([updateDate])
+}
+
+// Stage 1: Google Drive automatic backup connection (stores encrypted refresh token only; never secrets or access tokens).
+model GoogleDriveConnection {
+  id                    String    @id @default(uuid())
+  singletonKey          String    @unique @default("PRIMARY")
+  googleEmail           String
+  googleUserName        String?
+  encryptedRefreshToken String
+  scope                 String
+  status                String    @default("CONNECTED") // CONNECTED | REAUTH_REQUIRED | DISCONNECTED
+  connectedByUserId     String?
+  connectedBy           User?     @relation("GoogleDriveConnectedBy", fields: [connectedByUserId], references: [id], onDelete: SetNull)
+  connectedAt           DateTime  @default(now())
+  lastTokenRefreshAt    DateTime?
+  lastTokenError        String?
+  rootFolderId          String?
+  rootFolderName        String?
+  folderAccessStatus    String    @default("UNVERIFIED") // UNVERIFIED | VERIFIED | NEEDS_PICKER | ERROR
+  rootFolderVerifiedAt  DateTime?
+  rootFolderError       String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([googleEmail])
+  @@index([status])
+}
+
+// Single-use cryptographic OAuth state persisted in PostgreSQL so callbacks survive Render restarts.
+model GoogleOAuthState {
+  id                String    @id @default(uuid())
+  stateHash         String    @unique
+  initiatedByUserId String
+  initiatedBy       User      @relation("GoogleOAuthInitiatedBy", fields: [initiatedByUserId], references: [id], onDelete: Cascade)
+  returnOrigin      String?
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@index([expiresAt])
 }

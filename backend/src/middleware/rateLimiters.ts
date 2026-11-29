@@ -58,3 +58,23 @@ export const exportAllLimiter = rateLimit({
   message: body('Too many full-data exports. Please try again later.'),
   skip: skipInTests,
 });
+
+/** Google Drive OAuth initiation / callback / verification guard. */
+export const googleOAuthLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: body('Too many Google Drive OAuth requests. Please try again in 15 minutes.'),
+  skip: skipInTests,
+});
+
+export const googleBackupActionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  keyGenerator: perUser,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: body('Too many Google Drive configuration requests. Please wait a few minutes.'),
+  skip: skipInTests,
+});
