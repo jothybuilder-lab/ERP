@@ -1,0 +1,115 @@
+# Jothy Builder ERP — nightly Google Drive backup trigger.
+#
+# Runs once a day at 02:00 Asia/Kolkata (20:30 UTC). No polling schedules.
+# The backend does all work; this workflow only starts/continues the run and reports the result.
+# Required repository secrets:   BACKUP_API_BASE_URL   (e.g. https://erp-zyqr.onrender.com — no trailing slash)
+#                                BACKUP_AUTOMATION_TOKEN (same value as the Render env var, >= 32 chars)
+# Optional repository variable:  BACKUP_AUTOMATION_ENABLED = "true"  (scheduled runs are skipped until it is set)
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why are you running this manually?'
+        required: false
+        default: 'manual dispatch'
+
+concurrency:
+  group: nightly-backup
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    if: github.event_name == 'workflow_dispatch' || vars.BACKUP_AUTOMATION_ENABLED == 'true'
+    env:
+      API: ${{ secrets.BACKUP_API_BASE_URL }}
+      TOKEN: ${{ secrets.BACKUP_AUTOMATION_TOKEN }}
+    steps:
+      - name: Check configuration
+        run: |
+          if [ -z "$API" ] || [ -z "$TOKEN" ]; then
+            echo "::error::BACKUP_API_BASE_URL and BACKUP_AUTOMATION_TOKEN secrets are required."
+            exit 1
+          fi
+
+      - name: Wake the backend (Render cold start)
+        run: |
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$API/api/health" || true)
+            echo "attempt $i: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 10
+          done
+          echo "::error::Backend did not become healthy."
+          exit 1
+
+      - name: Start or resume tonight's backup
+        id: start
+        run: |
+          body=$(curl -sS --fail-with-body --max-time 300 -X POST \
+            -H "X-Backup-Automation-Token: $TOKEN" "$API/api/backup/automation/nightly")
+          echo "$body" | jq '{success, data: {runId: .data.runId, status: .data.status, action: .data.action, errorCode: .data.errorCode, message: .data.message}}'
+          run_id=$(echo "$body" | jq -r '.data.runId // empty')
+          status=$(echo "$body" | jq -r '.data.status // empty')
+          [ -n "$run_id" ] || { echo "::error::No run id returned."; exit 1; }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Continue until finished (safe to repeat; the server fences concurrent workers)
+        id: drive
+        env:
+          RUN_ID: ${{ steps.start.outputs.run_id }}
+          START_STATUS: ${{ steps.start.outputs.status }}
+        run: |
+          run_id="$RUN_ID"
+          status="$START_STATUS"
+          case "$run_id" in *[!A-Za-z0-9-]*) echo "::error::Unexpected run id."; exit 1 ;; esac
+          deadline=$(( $(date +%s) + 60 * 60 ))
+          same_block=0; last_code=''
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            case "$status" in COMPLETED|COMPLETED_WITH_ERRORS|FAILED|ABANDONED) break ;; esac
+            body=$(curl -sS --max-time 120 -X POST -H "X-Backup-Automation-Token: $TOKEN" \
+              "$API/api/backup/automation/runs/$run_id/continue" || echo '{}')
+            status=$(echo "$body" | jq -r '.data.status // "UNKNOWN"')
+            busy=$(echo "$body" | jq -r '.data.busy // false')
+            waiting=$(echo "$body" | jq -r '.data.waiting // false')
+            code=$(echo "$body" | jq -r '.data.errorCode // empty')
+            echo "$(date -u +%H:%M:%S) status=$status busy=$busy waiting=$waiting ${code:+error=$code}"
+            # A run paused by a blocking check (identity, folder, Drive auth) will not clear by itself: stop after ~5 min.
+            if [ "$waiting" = "true" ] && [ -n "$code" ] && [ "$code" = "$last_code" ]; then same_block=$((same_block + 1)); else same_block=0; fi
+            last_code="$code"
+            if [ "$same_block" -ge 15 ]; then echo "::error::Run is blocked by $code; Admin action required."; break; fi
+            if [ "$busy" = "true" ] || [ "$waiting" = "true" ]; then sleep 20; fi
+          done
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Final verification
+        if: always() && steps.start.outputs.run_id != ''
+        env:
+          RUN_ID: ${{ steps.start.outputs.run_id }}
+        run: |
+          run_id="$RUN_ID"
+          case "$run_id" in *[!A-Za-z0-9-]*) echo "::error::Unexpected run id."; exit 1 ;; esac
+          body=$(curl -sS --fail-with-body --max-time 60 -H "X-Backup-Automation-Token: $TOKEN" \
+            "$API/api/backup/automation/runs/$run_id")
+          echo "$body" | jq '.data'
+          status=$(echo "$body" | jq -r '.data.run.status')
+          {
+            echo "### Nightly backup"
+            echo "- Run: \`$run_id\`"
+            echo "- Status: **$status**"
+            echo "- Items: \`$(echo "$body" | jq -c '.data.itemCounts')\`"
+            echo "- Open review items: $(echo "$body" | jq -r '.data.openAnomalies')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" != "COMPLETED" ]; then
+            echo "::error::Backup run finished with status $status — open Reports & Exports → Automatic Backups for details."
+            exit 1
+          fi

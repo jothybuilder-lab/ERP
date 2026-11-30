@@ -65,7 +65,7 @@ Real values are set **only** in the Render and Vercel dashboards (and in git-ign
 |---|---|---|---|
 | `VITE_API_URL` | **Yes** | No — it is public, baked into the JS bundle | Base URL of the Render API (no trailing slash, no `/api`). |
 
-There is no AWS, SMTP, OAuth/Google or `SESSION_SECRET` configuration in this application.
+Google Drive OAuth (Stage 1) and backup variables (`BACKUP_ENVIRONMENT`, `BACKUP_EXPECTED_DB_IDENTITY`, `BACKUP_AUTOMATION_TOKEN`) are documented in `docs/backup/OPERATIONS.md` and `backend/.env.production.example`. There is no AWS, SMTP or `SESSION_SECRET` configuration.
 (The previous `.env.production.example` described AWS-style infrastructure and backup settings that do not exist; it has been replaced.)
 
 ---
@@ -190,16 +190,18 @@ Keep secrets only in Render/Vercel/Neon dashboards and a password manager. Rotat
 
 ---
 
-## 7. Backup status — **PENDING**
+## 7. Backups — Google Drive (implemented, not yet enabled in production)
 
-Independent automated PostgreSQL backups are **not implemented** in this release. In particular, none of the following exist or are operational:
-scheduled `pg_dump` backups, Google Drive uploads, backup retention automation, automated restore testing.
-
-* `backend/src/utils/databaseBackup.ts` and `scripts/runBackup.ts` are legacy code written for SQLite (`VACUUM INTO`). They **do not work against PostgreSQL/Neon** and must not be relied upon.
-* Until a real backup process is built, the only safety nets are Neon's own point-in-time/branch features **[verify what your Neon plan includes and its history window]** and the Excel export above (data snapshot only).
-* Recommended next step (not done): a scheduled `pg_dump` to storage owned by the business, with retention and a periodic test restore.
-
----
+* **Project-wise:** `ERP-Files/Projects/<CODE> - <NAME>/project-data.json`, one file per project, updated in place when data changes.
+* **Daily complete:** `ERP-Files/Daily Complete Backups/YYYY/MM/YYYY-MM-DD.json`, captured at 02:00 IST, never overwritten.
+* **Deleted projects:** `deleted-project-record.json` written once next to the preserved `project-data.json`, reconstructed from
+  database tombstones (PostgreSQL triggers record every protected delete in the same transaction).
+* Admin controls: Reports & Exports → **Automatic Backups** (Admin only). Scheduler: `.github/workflows/nightly-backup.yml`.
+* Design: `docs/backup/DESIGN.md`. Deployment, configuration, recovery and limitations: `docs/backup/OPERATIONS.md`.
+* **Status:** built and tested locally (local PostgreSQL + in-memory Drive sandbox). Production migration, Render variables,
+  deployment and enabling require the owner's approval — see OPERATIONS.md §5.
+* `backend/src/utils/databaseBackup.ts` and `scripts/runBackup.ts` are legacy SQLite code and remain unused.
+* Neon's own point-in-time restore stays the first option for whole-database recovery **[verify plan history window]**.
 
 ## 8. Hosting limitations (free tiers) — verify against your plan
 
@@ -240,7 +242,7 @@ DATABASE_URL=... DIRECT_URL=... npm test
 | Deployment access | Who can push to the deploy branch and trigger deploys | ☐ |
 | Apply pending SQL | `2026-11-28_user_password_changed_at.sql` applied to Neon before backend deploy | ☐ |
 | Testing | Run §3 verification after each deploy; run tests locally before releases | ☐ |
-| Backups | Decide on and implement real PostgreSQL backups (§7) | ☐ |
+| Backups | Approve and run the Google Drive backup rollout (docs/backup/OPERATIONS.md §5) | ☐ |
 | Maintenance | Assign: dependency updates (`npm audit`), secret rotation schedule, free-tier usage review | ☐ |
 
 Account ownership is **not** changed by this repository; every transfer above is a manual action by the account owners.

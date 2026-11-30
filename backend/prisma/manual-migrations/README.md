@@ -89,3 +89,21 @@ Adds Stage 1 Google Drive OAuth tables (`GoogleDriveConnection` and `GoogleOAuth
 ```bash
 npx prisma db execute --file prisma/manual-migrations/2026-11-29_google_drive_oauth.sql --schema prisma/schema.prisma
 ```
+
+## 2026-11-30_backup_foundation.sql
+
+Google Drive backup system foundation (design: `docs/backup/DESIGN.md`, rollout: `docs/backup/OPERATIONS.md` §5).
+Additive and idempotent: 13 new tables, functions and 70 triggers; seeds one `BackupState` row and the first
+`BackupIncarnation`. No existing row is changed. **Behaviour changes:** every DELETE on Project, Client, WorkPackage, Quotation,
+QuotationItem, Budget, BudgetRevision, Expense, ExpenseHistory, LabourRecord, MaterialRecord, MaterialHistory, ClientPayment,
+ProjectUpdate, ProjectAssignment, User and AuditLog writes a tombstone in the same transaction (the delete fails if it cannot);
+TRUNCATE on those tables and the backup tables is refused. Requires PostgreSQL 13+.
+
+```bash
+npx prisma db execute --file prisma/manual-migrations/2026-11-30_backup_foundation.sql --schema prisma/schema.prisma
+npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma   # must print an empty migration
+```
+
+Verified locally on a database built from the previous schema: applied twice, empty diff; rollback
+(`2026-11-30_backup_foundation_ROLLBACK.sql`, drops triggers/functions only and keeps all data) and re-apply round trip
+verified; the full existing test suite gives identical results with and without the triggers.

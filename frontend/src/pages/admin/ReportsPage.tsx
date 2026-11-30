@@ -7,6 +7,7 @@ import { Button } from '../../components/common/Button';
 import { StatusBadge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
 import { GoogleDriveBackupCard } from '../../components/admin/GoogleDriveBackupCard';
+import { BackupDashboardCard } from '../../components/admin/BackupDashboardCard';
 import { amountToEnglishWords, formatInrCurrency } from '../../utils/numberToWords';
 import {
   FileBarChart,
@@ -562,6 +563,8 @@ export const ReportsPage: React.FC = () => {
       )}
 
       {isAdmin && <GoogleDriveBackupCard />}
+
+      {isAdmin && <BackupDashboardCard />}
 
       {/* 5 Distinct Report Action Cards (Requirement 8) */}
       <div>

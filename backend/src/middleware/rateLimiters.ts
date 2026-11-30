@@ -78,3 +78,13 @@ export const googleBackupActionLimiter = rateLimit({
   message: body('Too many Google Drive configuration requests. Please wait a few minutes.'),
   skip: skipInTests,
 });
+
+/** GitHub Actions automation endpoints (continue calls loop for up to ~1 hour). */
+export const backupAutomationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 400,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: body('Too many backup automation requests.'),
+  skip: skipInTests,
+});
