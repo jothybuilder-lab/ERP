@@ -62,6 +62,8 @@ export interface WorkPackageQuotationModalProps {
   project: any;
   /** Non-archived Extra Packages that can receive new quotations. */
   activePackages: any[];
+  /** Optional Extra Package pre-selected when opening from an Extra Package card. */
+  initialPackageId?: string;
   /** Downloads the generated PDF; must throw on failure so the modal can report it. */
   downloadPdf: (quotationId: string, quotationNumber: string) => Promise<void>;
   /** Called once the quotation record exists (toast + cache refresh). */
@@ -165,6 +167,7 @@ export const WorkPackageQuotationModal: React.FC<WorkPackageQuotationModalProps>
   projectId,
   project,
   activePackages,
+  initialPackageId,
   downloadPdf,
   onCreated,
 }) => {
@@ -195,10 +198,13 @@ export const WorkPackageQuotationModal: React.FC<WorkPackageQuotationModalProps>
     if (!isOpen) return;
     setQuotationNumber(generateQuotationNumber(projectCode));
     setQuotationDate(new Date());
+    setPackageId(
+      initialPackageId && activePackages.some((p: any) => p.id === initialPackageId) ? initialPackageId : ''
+    );
     setError(null);
     setSavedQuote(null);
     setStage('idle');
-  }, [isOpen, projectCode]);
+  }, [isOpen, projectCode, initialPackageId, activePackages]);
 
   // Drop a stale package selection if that package was archived/removed meanwhile.
   useEffect(() => {

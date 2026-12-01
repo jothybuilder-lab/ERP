@@ -87,7 +87,7 @@ export interface ProjectFinancials {
 // ---------------------------------------------------------------------------
 // Category classification for the four-bucket expenditure chart
 // ---------------------------------------------------------------------------
-const GENERAL_EXPENSE_CATEGORIES = new Set(['TRANSPORT', 'FUEL', 'FOOD', 'EQUIPMENT', 'UTILITIES']);
+const GENERAL_EXPENSE_CATEGORIES = new Set(['TRANSPORT', 'FUEL', 'FOOD', 'EQUIPMENT', 'UTILITIES', 'TILES']);
 
 /** Maps a stored Expense.category to exactly one chart bucket (no double counting). */
 export function classifyExpenseCategory(category: string | null | undefined): ExpenseBucket {

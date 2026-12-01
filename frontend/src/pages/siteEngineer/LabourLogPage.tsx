@@ -91,6 +91,7 @@ export const LabourLogPage: React.FC = () => {
   // Form Fields
   const [formProjectId, setFormProjectId] = useState('');
   const [tradeType, setTradeType] = useState('Mason');
+  const [customTradeType, setCustomTradeType] = useState('');
   const [workerCount, setWorkerCount] = useState('4');
   const [totalHours, setTotalHours] = useState('8');
   const [wageRate, setWageRate] = useState('900');
@@ -138,6 +139,7 @@ export const LabourLogPage: React.FC = () => {
     } else if (projects.length > 0) {
       setFormProjectId(projects[0].id);
     }
+    setCustomTradeType('');
     setModalError(null);
     setIsModalOpen(true);
   };
@@ -148,6 +150,12 @@ export const LabourLogPage: React.FC = () => {
 
     if (!formProjectId) {
       setModalError('Please select a project site.');
+      return;
+    }
+
+    const resolvedTradeType = tradeType === 'OTHER' ? customTradeType.trim() : tradeType;
+    if (!resolvedTradeType) {
+      setModalError('Please enter the custom trade or skill name for "Other".');
       return;
     }
 
@@ -170,7 +178,7 @@ export const LabourLogPage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId: formProjectId,
-          tradeType,
+          tradeType: resolvedTradeType,
           workerCount: count,
           totalHours: hours,
           wageRate: rate,
@@ -182,6 +190,8 @@ export const LabourLogPage: React.FC = () => {
       if (res.success) {
         await invalidateCache.afterLabourChange(formProjectId);
         setIsModalOpen(false);
+        setTradeType('Mason');
+        setCustomTradeType('');
         setNotes('');
       } else {
         setModalError(res.message || 'Failed to record labour attendance.');
@@ -450,6 +460,7 @@ export const LabourLogPage: React.FC = () => {
                 { value: 'Helper (Male)', label: 'Helper (Male Labor)' },
                 { value: 'Helper (Female)', label: 'Helper (Female Labor)' },
                 { value: 'Welder / Fabricator', label: 'Welder / Metal Fabricator' },
+                { value: 'OTHER', label: 'Other (Custom Trade)' },
               ]}
             />
             <Input
@@ -461,11 +472,23 @@ export const LabourLogPage: React.FC = () => {
             />
           </div>
 
+          {tradeType === 'OTHER' && (
+            <Input
+              label="Custom Trade / Skill Name *"
+              placeholder="e.g. JCB Operator, Scaffolding Worker, Core Cutter"
+              required
+              maxLength={100}
+              value={customTradeType}
+              onChange={(e) => setCustomTradeType(e.target.value)}
+            />
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <Input
               label="Worker Count *"
               type="number"
               min="1"
+              showWords={false}
               required
               value={workerCount}
               onChange={(e) => setWorkerCount(e.target.value)}
@@ -476,6 +499,7 @@ export const LabourLogPage: React.FC = () => {
               type="number"
               step="0.5"
               min="1"
+              showWords={false}
               value={totalHours}
               onChange={(e) => setTotalHours(e.target.value)}
               helperText="Standard shift: 8 hrs"

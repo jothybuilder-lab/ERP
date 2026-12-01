@@ -10,7 +10,7 @@ export const formatIndianCurrency = (
     decimals?: number;
   } = {}
 ): string => {
-  const { showSymbol = true, compact = true, decimals = 2 } = options;
+  const { showSymbol = true, compact = false, decimals = 2 } = options;
   const symbol = showSymbol ? '₹' : '';
 
   if (amount === undefined || amount === null || isNaN(amount)) {

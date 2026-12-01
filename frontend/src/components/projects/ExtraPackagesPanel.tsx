@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '../../utils/apiClient';
 import { invalidateCache } from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
@@ -45,6 +44,7 @@ export interface ExtraPackagesPanelProps {
   projectId: string;
   project: any; // Admin project detail payload
   onViewRecords: (packageId: string, tab: 'expenses' | 'materials' | 'labour') => void;
+  onCreateQuotation?: (packageId: string) => void;
   onToast: (msg: string) => void;
 }
 
@@ -68,8 +68,13 @@ const Metric: React.FC<{ label: string; value: string; tone?: string }> = ({ lab
   </div>
 );
 
-export const ExtraPackagesPanel: React.FC<ExtraPackagesPanelProps> = ({ projectId, project, onViewRecords, onToast }) => {
-  const navigate = useNavigate();
+export const ExtraPackagesPanel: React.FC<ExtraPackagesPanelProps> = ({
+  projectId,
+  project,
+  onViewRecords,
+  onCreateQuotation,
+  onToast,
+}) => {
   const packages: PackageFin[] = project.workPackages || [];
   const [showArchived, setShowArchived] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -329,9 +334,9 @@ export const ExtraPackagesPanel: React.FC<ExtraPackagesPanelProps> = ({ projectI
                   <button onClick={() => onViewRecords(p.id, 'labour')} className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 inline-flex items-center gap-1">
                     <Users className="w-3 h-3" /> Labour
                   </button>
-                  {!p.isArchived && (
+                  {!p.isArchived && onCreateQuotation && (
                     <button
-                      onClick={() => navigate(`/quotations?projectId=${projectId}&workPackageId=${p.id}`)}
+                      onClick={() => onCreateQuotation(p.id)}
                       className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 inline-flex items-center gap-1"
                     >
                       <FileSpreadsheet className="w-3 h-3" /> Create Quotation

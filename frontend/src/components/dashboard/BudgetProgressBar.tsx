@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatIndianCurrency } from '../../utils/currencyFormatter';
 
 export interface BudgetProgressBarProps {
   allocated: number;
@@ -27,9 +28,7 @@ export const BudgetProgressBar: React.FC<BudgetProgressBarProps> = ({
     badgeColor = 'text-amber-700 bg-amber-50';
   }
 
-  const formatLakhs = (amt: number) => {
-    return `₹${(amt / 100000).toFixed(2)} L`;
-  };
+  const formatExact = (amt: number) => formatIndianCurrency(amt, { compact: false });
 
   return (
     <div className="w-full space-y-1.5">
@@ -49,8 +48,8 @@ export const BudgetProgressBar: React.FC<BudgetProgressBarProps> = ({
 
       {showNumbers && (
         <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-          <span>Spent: {formatLakhs(spent)}</span>
-          <span>Budget: {formatLakhs(allocated)}</span>
+          <span>Spent: {formatExact(spent)}</span>
+          <span>Budget: {formatExact(allocated)}</span>
         </div>
       )}
     </div>

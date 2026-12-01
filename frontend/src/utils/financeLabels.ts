@@ -11,6 +11,7 @@ export const EXPENSE_CATEGORY_LABELS: Record<string, string> = {
   FOOD: 'Food',
   EQUIPMENT: 'Equipment',
   UTILITIES: 'Utilities',
+  TILES: 'Tiles',
   MISCELLANEOUS: 'Miscellaneous',
   OTHER: 'Other',
 };

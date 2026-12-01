@@ -38,13 +38,17 @@ export interface Project {
   totalCollected: number;
 }
 
-export type ExpenseCategory = 
-  | 'MATERIAL' 
-  | 'LABOUR' 
-  | 'EQUIPMENT' 
-  | 'TRANSPORT' 
-  | 'UTILITIES' 
-  | 'TEA_SNACKS_MISC' 
+export type ExpenseCategory =
+  | 'MATERIAL'
+  | 'LABOUR'
+  | 'EQUIPMENT'
+  | 'TRANSPORT'
+  | 'FUEL'
+  | 'FOOD'
+  | 'UTILITIES'
+  | 'TILES'
+  | 'MISCELLANEOUS'
+  | 'TEA_SNACKS_MISC'
   | 'OTHER';
 
 export type ApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';

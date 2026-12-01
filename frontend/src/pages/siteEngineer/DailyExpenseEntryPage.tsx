@@ -135,6 +135,7 @@ export const DailyExpenseEntryPage: React.FC = () => {
     { value: 'LABOUR', label: 'Labour Overtime & Ad-hoc Wages' },
     { value: 'EQUIPMENT', label: 'Equipment Rental & Tool Servicing' },
     { value: 'UTILITIES', label: 'Site Utilities (Electricity / Water Tanker)' },
+    { value: 'TILES', label: 'Tiles & Flooring Work Expenses' },
     { value: 'OTHER', label: 'Other (specify category)' },
   ];
 

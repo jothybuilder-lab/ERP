@@ -16,6 +16,7 @@ const EXPENSE_CATEGORIES = [
   'LABOUR',
   'EQUIPMENT',
   'UTILITIES',
+  'TILES',
   'OTHER',
 ] as const;
 

@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { hashPassword, generateToken } from '../src/utils/crypto';
+import { classifyExpenseCategory } from '../src/services/projectFinance';
 import { paymentBody } from './helpers';
 
 describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
@@ -416,6 +417,47 @@ describe('Phase 5: Expense Management and Approval Workflow Test Suite', () => {
       expect(res.status).toBe(200);
       expect(res.body.data.status).toBe('REJECTED');
       expect(res.body.data.rejectionReason).toContain('Exceeded weekly food allowance');
+    });
+  });
+
+  describe('6. Tiles Category & Custom Other Trade Support', () => {
+    it('accepts TILES expense category and classifies it under general expenses bucket', async () => {
+      expect(classifyExpenseCategory('TILES')).toBe('expenses');
+
+      const res = await request(app)
+        .post('/api/expenses')
+        .set('Authorization', `Bearer ${engineerToken}`)
+        .send({
+          projectId: testProject.id,
+          submissionFrequency: 'DAILY',
+          category: 'TILES',
+          expenseDate: '2026-11-12',
+          amount: 14500,
+          paymentMode: 'UPI',
+          paidToVendor: 'Kajaria Tile Depot',
+          description: 'Bathroom & lobby vitrified tiles adhesive and spacers',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.category).toBe('TILES');
+    });
+
+    it('accepts custom Other tradeType strings on labour creation', async () => {
+      const res = await request(app)
+        .post('/api/labour')
+        .set('Authorization', `Bearer ${engineerToken}`)
+        .send({
+          projectId: testProject.id,
+          tradeType: 'Scaffolding Crew',
+          workerCount: 2,
+          wageRate: 850,
+          workDate: '2026-11-12',
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.tradeType).toBe('Scaffolding Crew');
+      expect(res.body.data.totalWage).toBe(1700);
     });
   });
 });

@@ -51,7 +51,6 @@ const FinancialOverviewPage = lazyWithRetry(() => import('../pages/admin/Financi
 const ProjectProfitabilityPage = lazyWithRetry(() => import('../pages/admin/ProjectProfitabilityPage').then((m) => ({ default: m.ProjectProfitabilityPage })));
 const ProjectsPage = lazyWithRetry(() => import('../pages/admin/ProjectsPage').then((m) => ({ default: m.ProjectsPage })));
 const ProjectWorkspacePage = lazyWithRetry(() => import('../pages/admin/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
-const QuotationGeneratorPage = lazyWithRetry(() => import('../pages/admin/QuotationGeneratorPage').then((m) => ({ default: m.QuotationGeneratorPage })));
 const ReportsPage = lazyWithRetry(() => import('../pages/admin/ReportsPage').then((m) => ({ default: m.ReportsPage })));
 const BackupRecoveryPage = lazyWithRetry(() => import('../pages/admin/BackupRecoveryPage').then((m) => ({ default: m.BackupRecoveryPage })));
 const DailyUpdatesPage = lazyWithRetry(() => import('../pages/admin/DailyUpdatesPage').then((m) => ({ default: m.DailyUpdatesPage })));
@@ -123,10 +122,6 @@ export const AppRoutes: React.FC = () => {
             />
             <Route path="/labour-log" element={<LabourLogPage />} />
             <Route path="/materials" element={<MaterialDeliveryPage />} />
-            <Route
-              path="/quotations"
-              element={isAdmin ? <QuotationGeneratorPage /> : <Navigate to="/" replace />}
-            />
             {/* Admin submissions console (approve / reject / disburse) — never for Site Engineers */}
             <Route path="/daily-updates" element={isAdmin ? <DailyUpdatesPage /> : <Navigate to="/my-submissions" replace />} />
             <Route path="/engineer-updates" element={isAdmin ? <DailyUpdatesPage /> : <Navigate to="/my-submissions" replace />} />

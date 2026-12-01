@@ -258,6 +258,7 @@ export const ProjectWorkspacePage: React.FC = () => {
 
   // Work package quotation generator (Strictly Admin) — form state lives in WorkPackageQuotationModal
   const [isAddQuotationOpen, setIsAddQuotationOpen] = useState(false);
+  const [quotationDefaultPkgId, setQuotationDefaultPkgId] = useState<string>('');
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -1142,6 +1143,10 @@ export const ProjectWorkspacePage: React.FC = () => {
           project={project}
           onToast={showToast}
           onViewRecords={(pkgId, tab) => updateParams({ tab, scope: pkgId })}
+          onCreateQuotation={(pkgId) => {
+            setQuotationDefaultPkgId(pkgId);
+            setIsAddQuotationOpen(true);
+          }}
         />
       )}
 
@@ -2111,7 +2116,10 @@ export const ProjectWorkspacePage: React.FC = () => {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => setIsAddQuotationOpen(true)}
+              onClick={() => {
+                setQuotationDefaultPkgId('');
+                setIsAddQuotationOpen(true);
+              }}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Generate Work Package Quotation
@@ -2479,6 +2487,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <option value="FOOD">Food / Site Canteen</option>
                 <option value="EQUIPMENT">Equipment Rental</option>
                 <option value="UTILITIES">Site Utilities</option>
+                <option value="TILES">Tiles & Flooring Work</option>
                 <option value="MISCELLANEOUS">Miscellaneous</option>
                 <option value="OTHER">Other (specify)</option>
               </Select>
@@ -2680,6 +2689,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               <Input
                 type="number"
                 step="any"
+                showWords={false}
                 required
                 placeholder="e.g. 100"
                 value={matQty}
@@ -2826,6 +2836,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <Input
                   type="number"
                   min="1"
+                  showWords={false}
                   required
                   value={labWorkers}
                   onChange={(e) => setLabWorkers(e.target.value)}
@@ -2837,6 +2848,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   type="number"
                   step="0.5"
                   min="0.5"
+                  showWords={false}
                   required
                   value={labDays}
                   onChange={(e) => setLabDays(e.target.value)}
@@ -3055,10 +3067,14 @@ export const ProjectWorkspacePage: React.FC = () => {
       {isAdmin && projectId && (
         <WorkPackageQuotationModal
           isOpen={isAddQuotationOpen}
-          onClose={() => setIsAddQuotationOpen(false)}
+          onClose={() => {
+            setIsAddQuotationOpen(false);
+            setQuotationDefaultPkgId('');
+          }}
           projectId={projectId}
           project={project}
           activePackages={activePackages}
+          initialPackageId={quotationDefaultPkgId}
           downloadPdf={downloadQuotationPdfFile}
           onCreated={async (q) => {
             showToast(`Work package quotation "${q.quotationNumber}" generated successfully.`);

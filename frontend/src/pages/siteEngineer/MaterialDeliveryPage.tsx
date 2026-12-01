@@ -114,9 +114,12 @@ export const MaterialDeliveryPage: React.FC = () => {
     { value: 'Sand', label: 'Sand (M-Sand / P-Sand / River Sand)' },
     { value: 'Steel', label: 'Steel (TMT Rebars Fe-500D / Fe-550D)' },
     { value: 'Bricks', label: 'Bricks (Red Clay / Fly Ash / Solid Blocks)' },
+    { value: 'Gravel', label: 'Gravel (Blue Metal / Coarse Aggregate)' },
+    { value: 'Tiles', label: 'Tiles (Floor & Wall Tiles / Granite / Vitrified)' },
+    { value: 'Paint', label: 'Paint (Primer / Putty / Emulsion)' },
     { value: 'Electrical', label: 'Electrical Materials (Conduits, Wires, Switchgear)' },
     { value: 'Plumbing', label: 'Plumbing Materials (CPVC, PVC, Valves, Fixtures)' },
-    { value: 'Flooring', label: 'Flooring Materials (Granite, Vitrified Tiles, Marble)' },
+    { value: 'Flooring', label: 'Flooring Materials (Granite, Marble, Adhesives)' },
     { value: 'Other', label: 'Other Construction Materials (Specify Name)' },
   ];
 
@@ -632,6 +635,7 @@ export const MaterialDeliveryPage: React.FC = () => {
               type="number"
               min="0.1"
               step="any"
+              showWords={false}
               placeholder="e.g. 100"
               required
               value={quantity}

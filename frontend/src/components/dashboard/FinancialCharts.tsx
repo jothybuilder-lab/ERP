@@ -25,6 +25,7 @@ const EXPENSE_COLORS: Record<string, string> = {
   LABOUR: '#F97316',
   EQUIPMENT: '#6366F1',
   UTILITIES: '#14B8A6',
+  TILES: '#0EA5E9',
   OTHER: '#64748B',
 };
 
@@ -33,9 +34,12 @@ const MATERIAL_COLORS: Record<string, string> = {
   Sand: '#D97706',      // Amber / Sand gold
   Steel: '#2563EB',     // Blue / Industrial steel
   Bricks: '#DC2626',    // Brick Red
+  Gravel: '#78716C',    // Stone grey
+  Tiles: '#059669',     // Emerald / Tile
+  Paint: '#E11D48',     // Rose / Paint
   Electrical: '#F59E0B',// Electrical amber/yellow
   Plumbing: '#0284C7',  // Water pipe cyan/blue
-  Flooring: '#059669',  // Emerald / Tile
+  Flooring: '#10B981',  // Green / Flooring
   Other: '#8B5CF6',     // Purple
 };
 
@@ -164,6 +168,7 @@ export const ExpenseBreakdownChart: React.FC<{
               cy="50%"
               innerRadius={50}
               outerRadius={80}
+              minAngle={chartData.length > 1 ? 6 : 0}
               paddingAngle={3}
               dataKey="value"
               onClick={(entry: any) => {
@@ -253,6 +258,7 @@ export const MaterialCategoryChart: React.FC<{
               cy="50%"
               innerRadius={50}
               outerRadius={80}
+              minAngle={chartData.length > 1 ? 6 : 0}
               paddingAngle={2}
               dataKey="cost"
               onClick={(entry: any) => {

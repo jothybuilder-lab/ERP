@@ -25,7 +25,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     const isExcluded = /(phone|mobile|contact|pin|postal|year|date|pan|gstin)/i.test(identifier);
 
     // Differentiate between financial currency vs pure counts / dimensions
-    const isCountOrDimension = /(count|quantity|qty|workers|headcount|days|sqft|area|percentage|percent|margin|tax_rate)/i.test(
+    const isCountOrDimension = /(count|quantity|qty|workers|headcount|days|hours|hrs|number|sqft|area|percentage|percent|margin|tax_rate)/i.test(
       identifier
     );
 
