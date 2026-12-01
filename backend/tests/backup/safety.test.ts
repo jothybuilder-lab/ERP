@@ -5,6 +5,7 @@ import { pgPool, prisma } from '../../src/lib/prisma';
 import { DriveClient } from '../../src/backup/drive';
 import { driveRun, enableBackups, preflight, purgeRetention, retryRun, startRun } from '../../src/backup/engine';
 import { backupEnvironment } from '../../src/backup/config';
+import { isExcludedAuditEvent } from '../../src/backup/sanitize';
 import { getDashboard } from '../../src/backup/health';
 import { FakeDrive } from './fakeDrive';
 import { actorOf, applyEnv, createProject, enable, ENV, fullRun, installDrive, q, resetDatabase, runToEnd, seedBase } from './helpers';
@@ -19,6 +20,7 @@ const projectFile = (code: string, name: string) => `Projects/${code} - ${name}/
 
 let drive: FakeDrive;
 let admin: any;
+let engineer: any;
 
 const PROTECTED = ['Project', 'Client', 'WorkPackage', 'Quotation', 'QuotationItem', 'Budget', 'BudgetRevision', 'Expense', 'ExpenseHistory',
   'LabourRecord', 'MaterialRecord', 'MaterialHistory', 'ClientPayment', 'ProjectUpdate', 'ProjectAssignment', 'User', 'AuditLog'];
@@ -37,7 +39,7 @@ beforeEach(async () => {
   await resetDatabase();
   drive = new FakeDrive();
   installDrive(drive);
-  ({ admin } = await seedBase());
+  ({ admin, engineer } = await seedBase());
 });
 
 /** A project with at least one row in every project-owned table. */
@@ -304,6 +306,62 @@ describe('Snapshot consistency, ordering, fencing, retry and retention', () => {
     expect(rec.manifest.completeness).toMatchObject({ projectTombstone: true, lastBackupAvailable: false });
     expect(rec.data.reconstruction.sections.clientPayments[0]).toMatchObject({ source: 'tombstone' });
     expect(drive.byName('project-data.json')).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+describe('Privacy: account-activity audit events are never exported', () => {
+  it('classifies excluded and business audit events correctly', () => {
+    for (const a of ['LOGIN', 'LOGOUT', 'PASSWORD_CHANGE_SELF', 'PASSWORD_RESET_BY_ADMIN', 'GOOGLE_DRIVE_CONNECTED', 'GOOGLE_DRIVE_FOLDER_SELECTED', 'EXPORT_ALL_DATA', 'LOGIN_FAILED']) {
+      expect(isExcludedAuditEvent({ action: a, entityType: 'USER' }), a).toBe(true);
+    }
+    expect(isExcludedAuditEvent({ action: 'ANYTHING', entityType: 'GOOGLE_DRIVE' })).toBe(true);
+    expect(isExcludedAuditEvent({ action: 'ANYTHING', entityType: 'EXPORT' })).toBe(true);
+    for (const a of ['PROJECT_CREATE', 'EXPENSE_APPROVE', 'PAYMENT_CONFIRMED', 'ENGINEER_UPDATE', 'QUOTATION_ACCEPT', 'LABOUR_WAGE_DISBURSE']) {
+      expect(isExcludedAuditEvent({ action: a, entityType: 'PROJECT' }), a).toBe(false);
+    }
+  });
+
+  it('daily and project files omit login/logout/password/Google Drive/export events but keep business audit events', async () => {
+    await enable(admin);
+    const p = await createProject(admin.id, 'JB-A1', 'Audit');
+    const mk = (action: string, entityType: string, entityId: string) => prisma.auditLog.create({ data: { action, entityType, entityId, userId: admin.id, userEmail: 'owner@jb.test', ipAddress: '10.9.9.9', userAgent: 'UA-X', details: action } });
+    await mk('LOGIN', 'USER', admin.id);
+    await mk('LOGOUT', 'USER', admin.id);
+    await mk('PASSWORD_CHANGE_SELF', 'USER', admin.id);
+    await mk('PASSWORD_RESET_BY_ADMIN', 'USER', engineer.id);
+    await mk('GOOGLE_DRIVE_FOLDER_SELECTED', 'GOOGLE_DRIVE', 'conn');
+    await mk('EXPORT_ALL_DATA', 'EXPORT', 'x');
+    await mk('PROJECT_CREATE', 'PROJECT', p.id);
+    await mk('EXPENSE_APPROVE', 'PROJECT', p.id);
+    expect((await fullRun(D1)).end.status).toBe('COMPLETED');
+    const daily = drive.json(`Daily Complete Backups/2026/11/${D1}.json`);
+    const project = drive.json(projectFile('JB-A1', 'Audit'));
+    for (const doc of [daily, project]) {
+      const text = JSON.stringify(doc);
+      const actions = (doc.data.auditLogs as any[]).map((a) => a.action);
+      for (const banned of ['LOGIN', 'LOGOUT', 'PASSWORD_CHANGE_SELF', 'PASSWORD_RESET_BY_ADMIN', 'GOOGLE_DRIVE_FOLDER_SELECTED', 'EXPORT_ALL_DATA']) expect(actions, banned).not.toContain(banned);
+      expect(text).not.toMatch(/10\.9\.9\.9|UA-X|owner@jb\.test/);
+    }
+    expect((daily.data.auditLogs as any[]).map((a) => a.action)).toEqual(expect.arrayContaining(['PROJECT_CREATE', 'EXPENSE_APPROVE']));
+    expect((project.data.auditLogs as any[]).map((a) => a.action).sort()).toEqual(['EXPENSE_APPROVE', 'PROJECT_CREATE']);
+    // the manifest counts match what is actually in the file (nothing silently dropped from the counted set)
+    expect(daily.manifest.sections.auditLogs.count).toBe(daily.data.auditLogs.length);
+  });
+
+  it('a deleted-project record does not resurrect excluded audit events from tombstones', async () => {
+    await enable(admin);
+    const p = await createProject(admin.id, 'JB-A2', 'AuditDel');
+    await prisma.auditLog.create({ data: { action: 'LOGIN', entityType: 'USER', entityId: p.id, userId: admin.id } });
+    await prisma.auditLog.create({ data: { action: 'PROJECT_CREATE', entityType: 'PROJECT', entityId: p.id, userId: admin.id } });
+    expect((await fullRun(D1)).end.status).toBe('COMPLETED');
+    await prisma.auditLog.deleteMany({ where: { entityId: p.id } });
+    await prisma.project.delete({ where: { id: p.id } });
+    expect((await fullRun(D2)).end.status).toBe('COMPLETED');
+    const rec = drive.json('Projects/JB-A2 - AuditDel/deleted-project-record.json');
+    const audits = (rec.data.tombstones as any[]).filter((t) => t.tableName === 'AuditLog').map((t) => t.rowData.action);
+    expect(audits).not.toContain('LOGIN');
+    expect(JSON.stringify(rec)).not.toMatch(/"action":"LOGIN"/);
   });
 });
 

@@ -1,7 +1,6 @@
 # Production migration execution plan — Google Drive backup foundation
 
-Status: **prepared, NOT executed.** Nothing in this document may be run against production without the owner's explicit approval
-(approval of Step 1 and of Step 2 are separate).
+Status: **EXECUTED 2026-12-01 — see §8 (execution record).** Sections 0–7 are the plan as approved. Anything further against production (Render variables, enabling backups) still needs separate owner approval.
 
 Related: [`DESIGN.md`](DESIGN.md) · [`OPERATIONS.md`](OPERATIONS.md) · [`RESTORE_POINT_VERIFICATION.md`](RESTORE_POINT_VERIFICATION.md)
 
@@ -108,3 +107,28 @@ After any rollback: re-run Step 1 (read-only) to prove the state; backups remain
 | `backend/scripts/backup_identity_probe.ts` | read-only identity probe (already run once) | — |
 
 The Prisma CLI cannot reach Neon from the deployment workstation (error P1001, independent of the database), which is why these scripts use the `pg` driver directly.
+
+## 8. Execution record (2026-12-01)
+
+| Item | Result |
+|---|---|
+| Target | production, database `neondb`, direct endpoint `ep-frosty-moon-bi9zora7` (no `-pooler`), PostgreSQL 18.7; `neon.tenant_id` = recorded tenant, `neon.timeline_id` = `e1e2908e07c36702a7acbf3a5fc87ed1` = recorded production timeline |
+| Migration file | `backend/prisma/manual-migrations/2026-11-30_backup_foundation.sql`, 679 lines / 33,220 bytes, **sha256 `25a05ceeb77529964d1fd50118f0ff27ab1f9e8a68c96858859cd4e59a6828da`**; byte-identical to the committed version (`73e5650`) and to the version that passed 22/22 on the rehearsal branch. Rollback SQL sha256 `9a8de768a7e9ef147607b464a81326b3a7662e771d2d0f0b35ab4ff8d3216d90` (not run). |
+| Step 1 (read-only pre-checks) | 05:20 UTC — all PASS; baseline 22 tables / 17 rows, 0 triggers, 0 functions; the 22 tables matched the pre-backup Prisma schema reference (only the approved `GoogleDriveConnection.updatedAt` default tolerated; provenance = `2026-11-29_google_drive_oauth.sql` line 22) |
+| Restore point | `before-backup-migration-final` re-verified immediately before applying: connectable, `BackupState` absent, 22/22 tables **identical** to the production baseline taken seconds earlier. (Expiration setting cannot be read from here — owner to confirm in the Neon console.) |
+| **Step 2 (apply)** | **2026-12-01T05:21:04Z → 05:21:37Z UTC** (≈ 10:51–10:52 IST). One transaction, no lock timeout. **Result: success, 22/22 checks passed** |
+| Objects | 13 backup tables, 13 functions, exactly **70** triggers (set equals expected, all enabled); the only functions/triggers in schema `public` are the `jb_backup*` ones; 35 tables in total |
+| Seed | one `BackupState` (`PRIMARY`, `enabled=false`, no identity bound, no regression, `lastGeneration=0`, no active run), one `BackupIncarnation` (`seq 1`, "INITIAL: created by 2026-11-30_backup_foundation.sql"); the other 11 backup tables are empty |
+| Existing data | all 22 pre-existing tables: row counts and content hashes identical to the pre-apply baseline (checked by the runner and again independently afterwards); columns, indexes, constraints, triggers, functions and enum types unchanged; `GoogleDriveConnection` intact (1 row, CONNECTED, folder VERIFIED, token present) |
+| Structure/definitions | all 35 tables and the 13 function bodies + 70 trigger definitions are byte-identical to the verified reference (pre-backup Prisma schema + this migration; empty Prisma diff) |
+| Live activity | none between baseline (05:21:22Z) and the first verification (05:22Z). Later, explained owner activity only: `LOGIN` 05:39:47Z and 05:41:07Z, `GOOGLE_DRIVE_FOLDER_SELECTED` 05:45:23Z (which also updated the single `GoogleDriveConnection` row: `lastTokenRefreshAt`, `rootFolderVerifiedAt`, `updatedAt` = 05:45:23Z). No business table changed. |
+| Backups | **remain disabled**. No Google Drive file was written or read for backup purposes; no Render/Vercel/GitHub change; nothing pushed or deployed |
+| Restore points | both preserved and untouched: `before-backup-migration-final` (pristine, no backup objects) and `before-backup-migration-2026-11-30` (rehearsal, migrated) |
+| Warnings | the Prisma CLI cannot reach Neon from the workstation (P1001); the runner uses the `pg` driver. `GoogleDriveConnection.updatedAt` default difference (approved, pre-existing). |
+
+### Outstanding owner actions
+1. Neon console: confirm `before-backup-migration-final` has no expiration/auto-delete (protect it if possible).
+2. Delete `E:\ALS-Infonet\JB-Con
+eon-production-direct.url.txt` (and the two restore-branch string files) when no longer needed; they are outside the repository.
+3. Set `CORS_ORIGIN` on Render to include `https://jothy-builder-erp-2026.vercel.app` (login is blocked by CORS until then; unrelated to this migration).
+4. Separate decisions, not started: Render variables (Step D below), Enable backups, first manual run, GitHub secrets/schedule.

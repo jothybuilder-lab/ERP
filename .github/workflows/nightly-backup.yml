@@ -2,8 +2,8 @@
 #
 # Runs once a day at 02:00 Asia/Kolkata (20:30 UTC). No polling schedules.
 # The backend does all work; this workflow only starts/continues the run and reports the result.
-# Required repository secrets:   BACKUP_API_BASE_URL   (e.g. https://erp-zyqr.onrender.com — no trailing slash)
-#                                BACKUP_AUTOMATION_TOKEN (same value as the Render env var, >= 32 chars)
+# Required repository secret:    BACKUP_AUTOMATION_TOKEN (exactly the same value as the Render env var, >= 32 chars)
+# Optional override:             BACKUP_API_BASE_URL (secret or variable; defaults to https://erp-zyqr.onrender.com)
 # Optional repository variable:  BACKUP_AUTOMATION_ENABLED = "true"  (scheduled runs are skipped until it is set)
 name: Nightly backup
 
@@ -30,7 +30,8 @@ jobs:
     timeout-minutes: 75
     if: github.event_name == 'workflow_dispatch' || vars.BACKUP_AUTOMATION_ENABLED == 'true'
     env:
-      API: ${{ secrets.BACKUP_API_BASE_URL }}
+      # The API address is not a secret; a repository secret/variable BACKUP_API_BASE_URL overrides this default.
+      API: ${{ secrets.BACKUP_API_BASE_URL || vars.BACKUP_API_BASE_URL || 'https://erp-zyqr.onrender.com' }}
       TOKEN: ${{ secrets.BACKUP_AUTOMATION_TOKEN }}
     steps:
       - name: Check configuration

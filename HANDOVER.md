@@ -198,8 +198,9 @@ Keep secrets only in Render/Vercel/Neon dashboards and a password manager. Rotat
   database tombstones (PostgreSQL triggers record every protected delete in the same transaction).
 * Admin controls: sidebar → **Backup & Recovery** (`/backup-recovery`, Admin only; Google Drive connection + backup dashboard). Scheduler: `.github/workflows/nightly-backup.yml`.
 * Design: `docs/backup/DESIGN.md`. Deployment, configuration, recovery and limitations: `docs/backup/OPERATIONS.md`.
-* **Status:** built and tested locally (local PostgreSQL + in-memory Drive sandbox). Production migration, Render variables,
-  deployment and enabling require the owner's approval — see OPERATIONS.md §5.
+* **Status:** built and tested locally; the database foundation (13 tables, 13 functions, 70 triggers) was **applied to production on 2026-12-01** and verified
+  (docs/backup/PRODUCTION_MIGRATION_PLAN.md §8). Backups are **disabled**; nothing has been written to Google Drive. Render variables, enabling,
+  the first run and the GitHub schedule still require the owner's approval — see OPERATIONS.md §5.
 * `backend/src/utils/databaseBackup.ts` and `scripts/runBackup.ts` are legacy SQLite code and remain unused.
 * Neon's own point-in-time restore stays the first option for whole-database recovery **[verify plan history window]**.
 

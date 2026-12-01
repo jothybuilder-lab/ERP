@@ -14,7 +14,7 @@ import { sha256Hex } from './canonical';
 import { backupConfig } from './config';
 import { Db, isSerializationFailure, toNum, ts, withTx } from './db';
 import { probeIdentity } from './identity';
-import { sanitizeAudit, sanitizeDeep, sanitizeHistory, sanitizeTombstone, sanitizeUser } from './sanitize';
+import { isExcludedAuditEvent, sanitizeAudit, sanitizeDeep, sanitizeHistory, sanitizeTombstone, sanitizeUser } from './sanitize';
 
 /** Timestamp columns serialized by to_jsonb() have no zone; they are stored in UTC by Prisma. */
 const TS_KEY_RE = /(At|Date|Until)$/;
@@ -54,7 +54,7 @@ async function loadSnapshotData(db: Db): Promise<SnapshotData> {
     r.ordinal = String(r.ordinal);
     r.txid = String(r.txid);
     return sanitizeTombstone(r);
-  });
+  }).filter((t) => !(t.tableName === 'AuditLog' && isExcludedAuditEvent(t.rowData as Record<string, unknown>)));
 
   const deep = (rows: Row[]) => rows.map((r) => sanitizeDeep(r) as Row);
   return {
@@ -75,7 +75,7 @@ async function loadSnapshotData(db: Db): Promise<SnapshotData> {
     projectAssignments: deep(projectAssignments),
     systemAlerts: deep(systemAlerts),
     users: users.map(sanitizeUser),
-    auditLogs: auditLogs.map(sanitizeAudit),
+    auditLogs: auditLogs.filter((a) => !isExcludedAuditEvent(a)).map(sanitizeAudit),
     tombstones,
   };
 }

@@ -90,14 +90,14 @@ DATABASE_URL=postgresql://postgres@localhost:55432/jb_backup_test DIRECT_URL=$DA
 |---|---|---|---|---|---|
 | 1 | Create a Neon branch (restore point) from production | Neon project, new branch | No (new branch) | Delete the branch | Restore point exists |
 | 2 | `DATABASE_URL=<prod> npx tsx scripts/backup_identity_probe.ts` | Production DB, `BEGIN READ ONLY` … `ROLLBACK` | No | — | Prints PG version and `BACKUP_EXPECTED_DB_IDENTITY`. If "NOT readable": stop — production writes stay disabled. |
-| 3 | Apply the migration (§2.1) and run the diff | Production DB: 13 new tables, functions, 70 triggers, 1 `BackupState`, 1 `BackupIncarnation` | No existing row changes. Behaviour change: deletes write tombstones; TRUNCATE on protected tables is refused | `…_ROLLBACK.sql` (drops triggers/functions; keeps tables) | Diff prints "empty migration" |
+| 3 | **DONE 2026-12-01** (see `PRODUCTION_MIGRATION_PLAN.md` §8). Apply the migration (§2.1) and run the diff | Production DB: 13 new tables, functions, 70 triggers, 1 `BackupState`, 1 `BackupIncarnation` | No existing row changes. Behaviour change: deletes write tombstones; TRUNCATE on protected tables is refused | `…_ROLLBACK.sql` (drops triggers/functions; keeps tables) | Diff prints "empty migration" |
 | 4 | Set Render variables (§3) and deploy the backend | Render service | No | Remove vars / redeploy previous commit | `/api/health` OK; dashboard shows "Disabled" |
 | 5 | Deploy the frontend | Vercel | No | Redeploy previous deployment | Automatic Backups card visible to Admin only |
 | 6 | Admin presses **Enable backups** | Production DB (`BackupState`), production Drive (creates `Projects`, `Daily Complete Backups`) | Creates 2 folders | **Disable**; folders can stay | Identity bound; status shows next run |
 | 7 | Admin presses **Run now**, checks files | Production Drive | Creates backup files only | Disable; files are plain JSON | Run `COMPLETED` |
 | 8 | Add GitHub secrets, set `BACKUP_AUTOMATION_ENABLED=true` | GitHub repo | No | Unset the variable | Nightly run at 02:00 IST |
 
-Commit/push and deployments are owner actions; nothing has been pushed or deployed.
+Step 1 (restore point) and step 2 (identity probe) and step 3 (migration) are complete; steps 4–8 need separate approval. Commit/push and deployments are owner actions; nothing has been pushed or deployed.
 
 ## 6. Daily operation
 
@@ -162,3 +162,20 @@ operation; Neon's own restore remains the first option for whole-database recove
 * Render free instances sleep; the workflow wakes the service first and runs are resumable.
 * The existing ERP suite has 7 pre-existing failures (Phase 4 budget rules ×3, Phase 11 expenses report ×1, Phase 12 legacy SQLite
   backup ×3). They fail identically on the original code, with or without the backup triggers.
+
+## 11. First production backup — runbook and independent verification
+
+Prerequisite: the backend containing the audit-event exclusion (see DESIGN §7) is deployed. **Do not run the first backup before that:** the daily file is immutable and would keep any
+login/password/Drive/export audit events it contained.
+
+1. Admin → Backup & Recovery → **Check now** (identity "Healthy", Drive connected, folder verified, triggers 70/70) → **Enable backups** → **Run now**.
+2. Wait for status `COMPLETED` (the page refreshes; a run is resumable).
+3. Independent, read-only verification (needs the production URL file; never prints credentials):
+   `cd backend && npx tsx scripts/backup_verify_run.ts <url-file> --expect-identity=neon:57018190ecd1c99dcb3f435499b4ab9f:e1e2908e07c36702a7acbf3a5fc87ed1:neondb`
+   It re-derives each file's exact uploaded bytes from the staged snapshot, checks SHA-256/MD5/size against the verified-file ledger, the manifest counts and section hashes,
+   privacy (credential patterns, forbidden keys, users allow-list, excluded audit events, ERP account identifiers), project ↔ folder ↔ file mapping, daily uniqueness/immutability
+   and project-vs-daily consistency. (It does not download from Drive: the engine already downloaded and hashed every file after upload and stored the result in the ledger.)
+4. Only then add the GitHub secret `BACKUP_AUTOMATION_TOKEN` (exactly the Render value), set the repository variable `BACKUP_AUTOMATION_ENABLED=true`, and run the workflow once with
+   *Actions → Nightly backup → Run workflow*. The first scheduled run happens at 20:30 UTC (02:00 IST).
+
+Overdue detection: the dashboard marks a day as **missed** once 2 hours past its 02:00 IST slot have gone by without a verified daily snapshot (there is no separate 26-hour rule).

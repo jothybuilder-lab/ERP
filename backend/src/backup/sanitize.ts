@@ -19,6 +19,19 @@ const DENY_CONTAINS = ['password', 'secret', 'token', 'jwt', 'cookie', 'credenti
 
 /** Keys removed from audit payloads whose subject is an ERP account rather than business data. */
 const ACCOUNT_AUDIT_ENTITY_TYPES = new Set(['USER', 'GOOGLE_DRIVE', 'EXPORT', 'AUTH', 'SESSION']);
+/**
+ * Account-activity audit events that are NEVER exported: sign-in/out, password changes/resets, Google Drive connection
+ * events and data exports. (Business audit events — project, quotation, expense, payment, material, labour … — are
+ * exported after sanitising.) Matched on the action name and on the entity type so a renamed action is still caught.
+ */
+const EXCLUDED_AUDIT_ENTITY_TYPES = new Set(['AUTH', 'SESSION', 'GOOGLE_DRIVE', 'EXPORT']);
+const EXCLUDED_AUDIT_ACTION_RE = /(^|_)(LOGIN|LOGOUT|SIGN_?IN|SIGN_?OUT|PASSWORD|GOOGLE_DRIVE|EXPORT)(_|$)/i;
+
+export function isExcludedAuditEvent(row: Record<string, unknown> | null | undefined): boolean {
+  if (!row) return false;
+  return EXCLUDED_AUDIT_ENTITY_TYPES.has(String(row.entityType || '').toUpperCase()) || EXCLUDED_AUDIT_ACTION_RE.test(String(row.action || ''));
+}
+
 const ACCOUNT_CONTACT_KEYS = new Set(['email', 'phone', 'username', 'alternatephone', 'mobile']);
 
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

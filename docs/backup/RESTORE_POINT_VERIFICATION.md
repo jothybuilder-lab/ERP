@@ -28,7 +28,7 @@ Neon project (tenant) id is identical on all three: `57018190ecd1c99dcb3f435499b
 PostgreSQL 18.7, 17 rows in total (baseline: 16).
 
 ### The one difference (accepted by the owner)
-One extra `AuditLog` row on the final branch: `action=LOGIN`, `entity=USER`, 2026-11-30 22:42 UTC — production activity that happened after the first
+One extra `AuditLog` row on the final branch: `action=LOGIN`, `entity=USER`, 2026-12-01 04:12:36 UTC (09:42 IST) — production activity that happened after the first
 branch was copied. All 12 baseline rows are present and unchanged; none missing, none altered.
 The baseline is the first restore-point branch (existing tables are unchanged by the migration, verified 22/22), because the verification was not
 allowed to connect to production.
@@ -44,3 +44,10 @@ Approved, exact, known difference: `GoogleDriveConnection."updatedAt"` has `DEFA
 ## Retention
 Neither restore-point branch may be modified or deleted. **Owner action (cannot be verified from here):** in the Neon console confirm that
 `before-backup-migration-final` has **no expiration/auto-delete** setting and, if available on the plan, mark it protected.
+
+## Update 2026-12-01 (after the production migration)
+Re-verified read-only after the production migration: `before-backup-migration-final` is unchanged (22 tables, 17 rows, no backup objects; same accepted `AuditLog` difference relative to the first branch), and
+`before-backup-migration-2026-11-30` still holds the rehearsal state (70 triggers, 1 `BackupState` row). Immediately before the production apply, `before-backup-migration-final` was identical to production in all 22 tables.
+It is now a true pre-migration checkpoint: production has since gained the 13 backup tables, 13 functions, 70 triggers and 2 seed rows. See `PRODUCTION_MIGRATION_PLAN.md` §8.
+
+> Correction: an earlier version of this report (and of the chat summary) showed that login at "2026-11-30 22:42 UTC"; the scripts' database driver shifted timestamps by +5:30. The values above are the raw stored UTC times.

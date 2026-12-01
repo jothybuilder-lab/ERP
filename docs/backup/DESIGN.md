@@ -119,7 +119,8 @@ database are marked **UNVERIFIED** with the evidence needed.
 ## 7. Privacy
 
 Users: allowlist `id, fullName, role, isActive, createdAt, updatedAt`. Recursive key denylist (password, hash, token,
-session, secret, jwt, cookie, authorization, apiKey, clientSecret, encrypted*, ipAddress, userAgent, userEmail). Audit
+session, secret, jwt, cookie, authorization, apiKey, clientSecret, encrypted*, ipAddress, userAgent, userEmail). Account-activity audit events are **never exported** (sign-in/out, password change/reset, Google Drive connection events, data exports —
+matched by action name and by entity type; also dropped from deleted-project tombstone listings); business audit events are exported after sanitising. Audit
 JSON strings are parsed and sanitized recursively; e-mail addresses in audit free text are masked; for USER/ENGINEER
 audit entities email/phone/username keys are removed. Client contact data is kept. The serialized artifact is then
 scanned (JWT, `ya29.`, `1//0`, `$argon2`, `$2b$`, PEM, `GOCSPX-`, AES envelope) — any hit fails the run closed.
