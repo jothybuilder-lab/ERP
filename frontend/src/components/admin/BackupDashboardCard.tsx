@@ -80,6 +80,52 @@ type Dialog =
   | { kind: 'unknown'; files: Array<{ id: string; name: string; folder: string }> }
   | null;
 
+
+/** Section card shared by every block of the Backup & Recovery page (matches the Google Drive connection card). */
+const Section: React.FC<{ id: string; title: string; description?: string; icon: React.ReactNode; aside?: React.ReactNode; children: React.ReactNode }> = ({
+  id, title, description, icon, aside, children,
+}) => (
+  <section aria-labelledby={`${id}-title`} className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
+    <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+      <div className="flex items-start gap-3 min-w-0">
+        <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center flex-shrink-0 text-indigo-700">{icon}</div>
+        <div className="min-w-0">
+          <h2 id={`${id}-title`} className="text-sm font-black text-slate-900">{title}</h2>
+          {description && <p className="text-xs text-slate-500 mt-0.5 leading-relaxed max-w-2xl">{description}</p>}
+        </div>
+      </div>
+      {aside && <div className="flex-shrink-0">{aside}</div>}
+    </div>
+    {children}
+  </section>
+);
+
+/** Label on the left, value right-aligned: keeps every card's rows on the same grid. */
+const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
+  <div className="flex items-start justify-between gap-3 py-2 border-b border-slate-100 last:border-0 text-xs">
+    <span className="text-slate-500 flex-shrink-0">{label}</span>
+    <span className="font-semibold text-slate-900 text-right min-w-0 break-words">{children}</span>
+  </div>
+);
+
+const Panel: React.FC<{ title: string; icon: React.ReactNode; children: React.ReactNode }> = ({ title, icon, children }) => (
+  <div className="rounded-xl border border-slate-200 p-4 h-full flex flex-col">
+    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 mb-1">{icon}{title}</div>
+    <div className="flex-1">{children}</div>
+  </div>
+);
+
+const StatTile: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'default' | 'bad' }> = ({ label, value, hint, tone = 'default' }) => (
+  <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3.5 h-full flex flex-col justify-between gap-1">
+    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wide">{label}</span>
+    <span className={`text-lg font-black leading-tight ${tone === 'bad' ? 'text-rose-700' : 'text-slate-900'}`}>{value}</span>
+    <span className="text-[11px] text-slate-500 min-h-[1rem]">{hint}</span>
+  </div>
+);
+
+const runStatusClass = (status: string) =>
+  status === 'COMPLETED' ? 'text-emerald-700' : status.includes('ERROR') || status === 'FAILED' ? 'text-rose-700' : 'text-slate-700';
+
 export const BackupDashboardCard: React.FC = () => {
   const [data, setData] = useState<Dashboard | null>(null);
   const [loading, setLoading] = useState(true);
@@ -90,6 +136,7 @@ export const BackupDashboardCard: React.FC = () => {
   const [text1, setText1] = useState('');
   const [text2, setText2] = useState('');
   const [history, setHistory] = useState<RunView[]>([]);
+  const [recent, setRecent] = useState<RunView[]>([]);
   const [runDetail, setRunDetail] = useState<{ run: RunView; items: ItemRow[]; anomalies: Anomaly[] } | null>(null);
 
   const load = useCallback(async (refresh = false) => {
@@ -98,6 +145,12 @@ export const BackupDashboardCard: React.FC = () => {
       if (!res.success || !res.data) throw new Error(res.message || 'Could not load backup status.');
       setData(res.data);
       setError(null);
+      try {
+        const r = await apiFetch<RunView[]>('/api/backup/system/runs?limit=5');
+        if (r.success && r.data) setRecent(r.data);
+      } catch {
+        /* the history list is informational; the dashboard itself loaded */
+      }
     } catch (e: any) {
       setError(e?.message || 'Could not load backup status.');
     } finally {
@@ -162,158 +215,198 @@ export const BackupDashboardCard: React.FC = () => {
   const run = d?.activeRun || null;
   const last = d?.lastRun || null;
   const canRetry = last && ['COMPLETED_WITH_ERRORS', 'FAILED'].includes(last.status) && !run;
+  const shownRun = run || last;
+  const needsAttention = d
+    ? d.failedItems.length > 0 || d.pendingItems.length > 0 || d.projects.problems.length > 0 || d.daily.missedDates.length > 0 || d.deletedProjects.pending.length > 0
+    : false;
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4" aria-labelledby="backup-dash-title">
-      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-indigo-50"><Database className="w-5 h-5 text-indigo-700" /></div>
-          <div>
-            <h2 id="backup-dash-title" className="text-sm font-bold text-slate-900 uppercase tracking-wider">Automatic Backups</h2>
-            <p className="text-xs text-slate-500 mt-0.5">Project-wise files and a complete daily snapshot on Google Drive. {d?.schedule.description}.</p>
-          </div>
-        </div>
-        {d && <Pill health={d.overall}>{`Overall: ${HEALTH_LABEL[d.overall]}`}</Pill>}
-      </div>
+    <div className="space-y-6">
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">{error}</div>}
+      {info && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-700">{info}</div>}
 
-      {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</div>}
-      {info && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">{info}</div>}
+      {!d && (
+        <Section id="backup-unavailable" title="Backup status unavailable" icon={<Database className="w-5 h-5" />}
+          description="The backup status could not be loaded. Nothing has been changed.">
+          <div><button className={btnSecondary} onClick={() => { setLoading(true); void load(); }}><RefreshCw className="w-3.5 h-3.5" /> Try again</button></div>
+        </Section>
+      )}
 
       {d && (
         <>
           {d.drive.reauthRequired && (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 font-semibold">
-              Google Drive must be reconnected (use the Google Drive card above). Backups are paused until then.
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 font-semibold">
+              Google Drive must be reconnected (use the Google Drive connection above). Backups are paused until then.
             </div>
           )}
           {d.configuration.regressionDetected && (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
               <b>Database restore or rollback detected.</b> {d.configuration.regressionDetail} Backups are blocked until a controlled incarnation rotation.
             </div>
           )}
           {d.configuration.identity && !d.configuration.identity.matches && d.configuration.enabled && (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
               <b>Database identity check failed ({d.configuration.identity.code}).</b> {d.configuration.identity.message}
             </div>
           )}
-
           {d.configuration.enabled && d.configuration.preflight && !d.configuration.preflight.ok && !d.configuration.regressionDetected
             && !(d.configuration.identity && !d.configuration.identity.matches) && (
-            <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
               <b>Backups are blocked ({d.configuration.preflight.code}).</b> {d.configuration.preflight.message} Nothing is written to Google Drive until this is resolved.
             </div>
           )}
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {Object.entries(d.components).map(([k, h]) => (
-              <div key={k} className="rounded-xl border border-slate-200 p-2.5">
-                <div className="text-[11px] font-semibold text-slate-500">{COMPONENT_LABEL[k] || k}</div>
-                <div className="mt-1"><Pill health={h} /></div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid md:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-xl border border-slate-200 p-3 space-y-1">
-              <div className="font-bold text-slate-800 flex items-center gap-1"><HardDrive className="w-3.5 h-3.5" /> Drive</div>
-              <div>Account: <b>{d.drive.googleEmail || 'Not connected'}</b></div>
-              <div>Folder: <b>{d.drive.rootFolderName || '—'}</b> ({d.drive.folderAccessStatus})</div>
-              <div>Storage: {d.components.quota === 'UNKNOWN' ? 'not checked yet' : HEALTH_LABEL[d.components.quota]}</div>
-              <div>Mode: <b>{d.configuration.environment}</b>{d.configuration.enabled ? '' : ' — backups disabled'}</div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3 space-y-1">
-              <div className="font-bold text-slate-800 flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Daily complete backup</div>
-              <div>Last successful: <b>{d.daily.lastVerifiedDate || 'none yet'}</b> {d.daily.lastVerifiedAt ? `(${fmt(d.daily.lastVerifiedAt)})` : ''}</div>
-              <div>Today ({d.daily.today.date}): <b>{d.daily.today.status}</b></div>
-              <div>Next scheduled: <b>{fmt(d.schedule.nextRunAt)}</b></div>
-              <div>Missed dates: <b className={d.daily.missedDates.length ? 'text-rose-700' : ''}>{d.daily.missedDates.length || 'none'}</b></div>
-            </div>
-            <div className="rounded-xl border border-slate-200 p-3 space-y-1">
-              <div className="font-bold text-slate-800 flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" /> Project &amp; deletion protection</div>
-              <div>Projects current: <b>{d.projects.current} / {d.projects.total}</b>{d.projects.notYetCaptured ? ` (+${d.projects.notYetCaptured} new)` : ''}</div>
-              <div>Deleted-project records pending: <b>{d.deletedProjects.pending.length}</b> (recorded {d.deletedProjects.recorded})</div>
-              <div>Tombstone triggers: <b>{d.tombstones.present}/{d.tombstones.expected}</b> · events {d.tombstones.recordedEvents}</div>
-              <div>Incarnation: <b>#{d.configuration.incarnation?.seq ?? '—'}</b> · generation {d.configuration.incarnation?.lastGeneration ?? '—'}</div>
-            </div>
-          </div>
-
-          {(run || last) && (
-            <div className="rounded-xl border border-slate-200 p-3 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="font-bold text-slate-800 flex items-center gap-1"><Activity className="w-3.5 h-3.5" /> {run ? 'Backup in progress' : 'Last run'}</div>
-                <button className="text-indigo-700 font-semibold hover:underline" onClick={() => void openRun((run || last)!.id)}>Details</button>
-              </div>
-              {(() => {
-                const r = (run || last)!;
-                return (
-                  <div className="mt-1 space-y-0.5">
-                    <div>Status: <b>{r.status}</b>{r.phase ? ` · ${r.phase.split(':')[0]}` : ''} · {r.runType.toLowerCase()} · generation {r.generation ?? '—'}</div>
-                    <div>Started {fmt(r.startedAt)}{r.finishedAt ? ` · finished ${fmt(r.finishedAt)}` : ''} · items {r.itemsTotal}</div>
-                    {r.errorMessage && <div className="text-rose-700">{r.errorCode}: {r.errorMessage}</div>}
-                  </div>
-                );
-              })()}
-            </div>
-          )}
-
-          {(d.failedItems.length > 0 || d.pendingItems.length > 0 || d.projects.problems.length > 0 || d.daily.missedDates.length > 0 || d.deletedProjects.pending.length > 0) && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 text-xs space-y-2">
-              <div className="font-bold text-slate-800">Needs attention</div>
-              {d.failedItems.map((i) => (
-                <div key={i.id} className="text-rose-700">✖ {i.itemKind === 'DAILY' ? i.artifactKey : `${i.projectCode || i.artifactKey} (${i.itemKind})`}: {i.status} — {i.lastErrorCode} {i.lastError}</div>
-              ))}
-              {d.pendingItems.length > 0 && <div>⏳ {d.pendingItems.length} item(s) pending or being reconciled.</div>}
-              {d.projects.problems.map((p) => (
-                <div key={p.projectId}>• {p.projectCode} – {p.projectName}: <b>{p.status}</b>{p.confirmedAt ? ` (last confirmed ${fmt(p.confirmedAt)})` : ''}{p.lastError ? ` — ${p.lastError}` : ''}</div>
-              ))}
-              {d.deletedProjects.pending.map((p) => <div key={p.projectId}>• Deleted project {p.projectCode}: record not yet written{p.lastError ? ` — ${p.lastError}` : ''}</div>)}
-              {d.daily.missedDates.slice(0, 10).map((m) => <div key={m.date}>• Daily {m.date}: <b>{m.status}</b>{m.reason ? ` — ${m.reason}` : ''}</div>)}
-            </div>
-          )}
-
-          {d.anomalies.length > 0 && (
-            <div className="rounded-xl border border-slate-200 p-3 text-xs space-y-1.5">
-              <div className="font-bold text-slate-800">Review items ({d.anomalies.length})</div>
-              {d.anomalies.slice(0, 20).map((a) => (
-                <div key={a.id} className="flex items-start justify-between gap-2 border-t border-slate-100 pt-1.5">
-                  <div><span className="font-semibold">{a.kind}</span> <span className="text-slate-500">[{a.severity}]</span> — {a.message}</div>
-                  {!['REGRESSION_DETECTED', 'INCARNATION_MISMATCH'].includes(a.kind) && (
-                    <button className={btnSecondary} onClick={() => { setText1(''); setDialog({ kind: 'resolve', anomaly: a }); }}>Resolve</button>
-                  )}
+          {/* Backup health overview */}
+          <Section id="backup-health" title="Backup health overview" icon={<ShieldCheck className="w-5 h-5" />}
+            description="Every component is assessed separately; the overall status is the worst of them, so a good daily backup cannot hide a failing project."
+            aside={<Pill health={d.overall}>{`Overall: ${HEALTH_LABEL[d.overall]}`}</Pill>}>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {Object.entries(d.components).map(([k, h]) => (
+                <div key={k} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 h-full flex flex-col justify-between gap-2">
+                  <div className="text-[11px] font-semibold text-slate-600">{COMPONENT_LABEL[k] || k}</div>
+                  <div><Pill health={h} /></div>
                 </div>
               ))}
             </div>
-          )}
+          </Section>
 
-          <div className="flex flex-wrap gap-2 pt-1">
-            {!d.configuration.enabled ? (
-              <button className={btnPrimary} disabled={!!busy} onClick={() => void act('enable', '/api/backup/system/enable', undefined, 'Backups enabled.')}>
-                <ShieldCheck className="w-3.5 h-3.5" /> Enable backups
+          {/* Backup schedule and statistics */}
+          <Section id="backup-schedule" title="Backup schedule & statistics" icon={<Clock className="w-5 h-5" />}
+            description={`Project-wise files and a complete daily snapshot on Google Drive. ${d.schedule.description}.`}>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Panel title="Daily complete backup" icon={<Clock className="w-3.5 h-3.5" />}>
+                <Row label="Last successful backup">{d.daily.lastVerifiedDate || 'None yet'}{d.daily.lastVerifiedAt ? <span className="block font-normal text-slate-500">{fmt(d.daily.lastVerifiedAt)}</span> : null}</Row>
+                <Row label={`Today's backup (${d.daily.today.date})`}>{d.daily.today.status}</Row>
+                <Row label="Next scheduled backup">{fmt(d.schedule.nextRunAt)}</Row>
+                <Row label="Missed backup dates"><span className={d.daily.missedDates.length ? 'text-rose-700' : ''}>{d.daily.missedDates.length || 'None'}</span></Row>
+              </Panel>
+              <Panel title="Drive & environment" icon={<HardDrive className="w-3.5 h-3.5" />}>
+                <Row label="Account">{d.drive.googleEmail || 'Not connected'}</Row>
+                <Row label="Backup folder">{d.drive.rootFolderName || '—'} <span className="font-normal text-slate-500">({d.drive.folderAccessStatus})</span></Row>
+                <Row label="Drive storage">{d.components.quota === 'UNKNOWN' ? 'Not checked yet' : HEALTH_LABEL[d.components.quota]}</Row>
+                <Row label="Mode">{d.configuration.environment}{d.configuration.enabled ? '' : ' — backups disabled'}</Row>
+              </Panel>
+            </div>
+          </Section>
+
+          {/* Project and deletion protection */}
+          <Section id="backup-protection" title="Project & deletion protection" icon={<ShieldCheck className="w-5 h-5" />}
+            description="Each project has its own backup file. Deleted projects are reconstructed from database tombstones recorded in the same transaction as the delete.">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <StatTile label="Projects backed up" value={<>{d.projects.current} / {d.projects.total}</>}
+                hint={d.projects.notYetCaptured ? `+${d.projects.notYetCaptured} new, not yet captured` : 'Current with the latest backup'} />
+              <StatTile label="Deleted-project records" value={d.deletedProjects.recorded}
+                hint={d.deletedProjects.pending.length ? `${d.deletedProjects.pending.length} pending` : 'None pending'} tone={d.deletedProjects.pending.length ? 'bad' : 'default'} />
+              <StatTile label="Tombstone triggers" value={<>{d.tombstones.present} / {d.tombstones.expected}</>}
+                hint={`${d.tombstones.recordedEvents} events recorded`} tone={d.tombstones.present < d.tombstones.expected ? 'bad' : 'default'} />
+              <StatTile label="Incarnation" value={d.configuration.incarnation ? `#${d.configuration.incarnation.seq}` : '—'}
+                hint={`Generation ${d.configuration.incarnation?.lastGeneration ?? '—'}`} />
+            </div>
+
+            {needsAttention && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 text-xs space-y-2">
+                <div className="font-bold text-slate-800">Needs attention</div>
+                {d.failedItems.map((i) => (
+                  <div key={i.id} className="text-rose-700 break-words">✖ {i.itemKind === 'DAILY' ? i.artifactKey : `${i.projectCode || i.artifactKey} (${i.itemKind})`}: {i.status} — {i.lastErrorCode} {i.lastError}</div>
+                ))}
+                {d.pendingItems.length > 0 && <div>⏳ {d.pendingItems.length} item(s) pending or being reconciled.</div>}
+                {d.projects.problems.map((p) => (
+                  <div key={p.projectId} className="break-words">• {p.projectCode} – {p.projectName}: <b>{p.status}</b>{p.confirmedAt ? ` (last confirmed ${fmt(p.confirmedAt)})` : ''}{p.lastError ? ` — ${p.lastError}` : ''}</div>
+                ))}
+                {d.deletedProjects.pending.map((p) => <div key={p.projectId} className="break-words">• Deleted project {p.projectCode}: record not yet written{p.lastError ? ` — ${p.lastError}` : ''}</div>)}
+                {d.daily.missedDates.slice(0, 10).map((m) => <div key={m.date} className="break-words">• Daily {m.date}: <b>{m.status}</b>{m.reason ? ` — ${m.reason}` : ''}</div>)}
+              </div>
+            )}
+
+            {d.anomalies.length > 0 && (
+              <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1">
+                <div className="font-bold text-slate-800 pb-1">Review items ({d.anomalies.length})</div>
+                {d.anomalies.slice(0, 20).map((a) => (
+                  <div key={a.id} className="flex items-start justify-between gap-3 border-t border-slate-100 pt-2">
+                    <div className="min-w-0 break-words"><span className="font-semibold">{a.kind}</span> <span className="text-slate-500">[{a.severity}]</span> — {a.message}</div>
+                    {!['REGRESSION_DETECTED', 'INCARNATION_MISMATCH'].includes(a.kind) && (
+                      <button className={`${btnSecondary} flex-shrink-0`} onClick={() => { setText1(''); setDialog({ kind: 'resolve', anomaly: a }); }}>Resolve</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Section>
+
+          {/* Backup actions */}
+          <Section id="backup-actions" title="Backup actions" icon={<Play className="w-5 h-5" />}
+            description="Backups never delete anything on Google Drive. Rotating the incarnation is only for a database restore or rebuild.">
+            <div className="flex flex-wrap gap-2">
+              {!d.configuration.enabled ? (
+                <button className={btnPrimary} disabled={!!busy} onClick={() => void act('enable', '/api/backup/system/enable', undefined, 'Backups enabled.')}>
+                  <ShieldCheck className="w-3.5 h-3.5" /> Enable backups
+                </button>
+              ) : (
+                <button className={btnPrimary} disabled={!!busy || !!run} onClick={() => void act('run', '/api/backup/system/runs', undefined, 'Backup started. Progress updates automatically.')}>
+                  {busy === 'run' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />} Run now
+                </button>
+              )}
+              {run && (
+                <>
+                  <button className={btnSecondary} disabled={!!busy} onClick={() => void act('resume', `/api/backup/system/runs/${run.id}/resume`, undefined, 'Resuming.')}><Play className="w-3.5 h-3.5" /> Resume</button>
+                  <button className={btnDanger} disabled={!!busy} onClick={() => { setText1(''); setDialog({ kind: 'abandon', runId: run.id }); }}><XCircle className="w-3.5 h-3.5" /> Abandon</button>
+                </>
+              )}
+              {canRetry && (
+                <button className={btnSecondary} disabled={!!busy} onClick={() => void act('retry', `/api/backup/system/runs/${last!.id}/retry`, undefined, 'Retry started.')}><RotateCcw className="w-3.5 h-3.5" /> Retry last run</button>
+              )}
+              <button className={btnSecondary} disabled={!!busy} onClick={() => { setBusy('refresh'); void load(true).finally(() => setBusy(null)); }}>
+                <RefreshCw className={`w-3.5 h-3.5 ${busy === 'refresh' ? 'animate-spin' : ''}`} /> Check now
               </button>
+              <button className={btnSecondary} onClick={() => void openHistory()}><History className="w-3.5 h-3.5" /> History</button>
+              <button className={btnSecondary} disabled={!!busy || !d.drive.connected} onClick={() => void scanUnknown()}><Search className="w-3.5 h-3.5" /> Review unknown files</button>
+              <button className={btnDanger} disabled={!!busy} onClick={() => { setText1(''); setText2(''); setDialog({ kind: 'rotate' }); }}><Archive className="w-3.5 h-3.5" /> Rotate incarnation</button>
+              {d.configuration.enabled && (
+                <button className={btnSecondary} disabled={!!busy} onClick={() => void act('disable', '/api/backup/system/disable', undefined, 'Backups disabled.')}>Disable</button>
+              )}
+            </div>
+          </Section>
+
+          {/* Backup history */}
+          <Section id="backup-history" title="Backup history" icon={<Activity className="w-5 h-5" />}
+            description={run ? 'A backup is in progress; this page refreshes automatically.' : 'The most recent backup runs.'}
+            aside={<button className={btnSecondary} onClick={() => void openHistory()}><History className="w-3.5 h-3.5" /> View full history</button>}>
+            {shownRun && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 text-xs space-y-0.5">
+                <div className="font-bold text-slate-800">{run ? 'Backup in progress' : 'Last run'}</div>
+                <div>Status: <b>{shownRun.status}</b>{shownRun.phase ? ` · ${shownRun.phase.split(':')[0]}` : ''} · {shownRun.runType.toLowerCase()} · generation {shownRun.generation ?? '—'}</div>
+                <div>Started {fmt(shownRun.startedAt)}{shownRun.finishedAt ? ` · finished ${fmt(shownRun.finishedAt)}` : ''} · items {shownRun.itemsTotal}</div>
+                {shownRun.errorMessage && <div className="text-rose-700 break-words">{shownRun.errorCode}: {shownRun.errorMessage}</div>}
+              </div>
+            )}
+            {recent.length === 0 ? (
+              <p className="text-xs text-slate-500">No backup has run yet.</p>
             ) : (
-              <button className={btnPrimary} disabled={!!busy || !!run} onClick={() => void act('run', '/api/backup/system/runs', undefined, 'Backup started. Progress updates automatically.')}>
-                {busy === 'run' ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />} Run now
-              </button>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-slate-500 border-b border-slate-200">
+                      <th className="py-2 pr-3 font-semibold">Started</th><th className="pr-3 font-semibold">Type</th><th className="pr-3 font-semibold">Date</th>
+                      <th className="pr-3 font-semibold">Status</th><th className="pr-3 font-semibold">Generation</th><th className="pr-3 font-semibold">Items</th><th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recent.map((r) => (
+                      <tr key={r.id} className="border-b border-slate-100 last:border-0">
+                        <td className="py-2 pr-3 whitespace-nowrap">{fmt(r.startedAt)}</td>
+                        <td className="pr-3">{r.runType}</td>
+                        <td className="pr-3 whitespace-nowrap">{r.backupDate || '—'}</td>
+                        <td className={`pr-3 font-semibold ${runStatusClass(r.status)}`}>{r.status}{r.errorCode ? ` (${r.errorCode})` : ''}</td>
+                        <td className="pr-3">{r.generation ?? '—'}</td>
+                        <td className="pr-3">{r.itemsTotal}</td>
+                        <td className="text-right"><button className="text-indigo-700 font-semibold hover:underline" onClick={() => void openRun(r.id)}>Details</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-            {run && (
-              <>
-                <button className={btnSecondary} disabled={!!busy} onClick={() => void act('resume', `/api/backup/system/runs/${run.id}/resume`, undefined, 'Resuming.')}><Play className="w-3.5 h-3.5" /> Resume</button>
-                <button className={btnDanger} disabled={!!busy} onClick={() => { setText1(''); setDialog({ kind: 'abandon', runId: run.id }); }}><XCircle className="w-3.5 h-3.5" /> Abandon</button>
-              </>
-            )}
-            {canRetry && (
-              <button className={btnSecondary} disabled={!!busy} onClick={() => void act('retry', `/api/backup/system/runs/${last!.id}/retry`, undefined, 'Retry started.')}><RotateCcw className="w-3.5 h-3.5" /> Retry last run</button>
-            )}
-            <button className={btnSecondary} disabled={!!busy} onClick={() => { setBusy('refresh'); void load(true).finally(() => setBusy(null)); }}>
-              <RefreshCw className={`w-3.5 h-3.5 ${busy === 'refresh' ? 'animate-spin' : ''}`} /> Check now
-            </button>
-            <button className={btnSecondary} onClick={() => void openHistory()}><History className="w-3.5 h-3.5" /> History</button>
-            <button className={btnSecondary} disabled={!!busy || !d.drive.connected} onClick={() => void scanUnknown()}><Search className="w-3.5 h-3.5" /> Review unknown files</button>
-            <button className={btnDanger} disabled={!!busy} onClick={() => { setText1(''); setText2(''); setDialog({ kind: 'rotate' }); }}><Archive className="w-3.5 h-3.5" /> Rotate incarnation</button>
-            {d.configuration.enabled && (
-              <button className={btnSecondary} disabled={!!busy} onClick={() => void act('disable', '/api/backup/system/disable', undefined, 'Backups disabled.')}>Disable</button>
-            )}
-          </div>
+          </Section>
         </>
       )}
 
@@ -418,7 +511,7 @@ export const BackupDashboardCard: React.FC = () => {
           </div>
         )}
       </Modal>
-    </section>
+    </div>
   );
 };
 

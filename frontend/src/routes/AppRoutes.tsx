@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { AppLayout } from '../components/layout/AppLayout';
 import { LoadingSpinner } from '../components/common/LoadingSpinner';
@@ -53,6 +53,7 @@ const ProjectsPage = lazyWithRetry(() => import('../pages/admin/ProjectsPage').t
 const ProjectWorkspacePage = lazyWithRetry(() => import('../pages/admin/ProjectWorkspacePage').then((m) => ({ default: m.ProjectWorkspacePage })));
 const QuotationGeneratorPage = lazyWithRetry(() => import('../pages/admin/QuotationGeneratorPage').then((m) => ({ default: m.QuotationGeneratorPage })));
 const ReportsPage = lazyWithRetry(() => import('../pages/admin/ReportsPage').then((m) => ({ default: m.ReportsPage })));
+const BackupRecoveryPage = lazyWithRetry(() => import('../pages/admin/BackupRecoveryPage').then((m) => ({ default: m.BackupRecoveryPage })));
 const DailyUpdatesPage = lazyWithRetry(() => import('../pages/admin/DailyUpdatesPage').then((m) => ({ default: m.DailyUpdatesPage })));
 const SiteEngineersPage = lazyWithRetry(() => import('../pages/admin/SiteEngineersPage').then((m) => ({ default: m.SiteEngineersPage })));
 const SiteEngineerDashboardPage = lazyWithRetry(() => import('../pages/siteEngineer/SiteEngineerDashboardPage').then((m) => ({ default: m.SiteEngineerDashboardPage })));
@@ -61,6 +62,17 @@ const MaterialDeliveryPage = lazyWithRetry(() => import('../pages/siteEngineer/M
 const LabourLogPage = lazyWithRetry(() => import('../pages/siteEngineer/LabourLogPage').then((m) => ({ default: m.LabourLogPage })));
 const MySubmissionsPage = lazyWithRetry(() => import('../pages/siteEngineer/MySubmissionsPage').then((m) => ({ default: m.MySubmissionsPage })));
 const UIComponentShowcasePage = lazyWithRetry(() => import('../pages/UIComponentShowcasePage').then((m) => ({ default: m.UIComponentShowcasePage })));
+
+/**
+ * Reports & Exports. The Google OAuth callback (backend) still redirects to `/reports?google_drive=...`; the Google Drive
+ * connection now lives on Backup & Recovery, so those return trips are forwarded there with their query string intact.
+ */
+const ReportsRoute: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) => {
+  const { search } = useLocation();
+  if (!isAdmin) return <Navigate to="/" replace />;
+  if (new URLSearchParams(search).has('google_drive')) return <Navigate to={`/backup-recovery${search}`} replace />;
+  return <ReportsPage />;
+};
 
 export const AppRoutes: React.FC = () => {
   const { isAuthenticated, isAdmin, isRestoringSession } = useAuth();
@@ -124,9 +136,11 @@ export const AppRoutes: React.FC = () => {
               element={isAdmin ? <SiteEngineersPage /> : <Navigate to="/" replace />}
             />
             {/* Reports & Exports: Admin only (API also returns 403 to Site Engineers) */}
+            <Route path="/reports" element={<ReportsRoute isAdmin={isAdmin} />} />
+            {/* Backup & Recovery: Admin only (every /api/backup/* endpoint also returns 403 to Site Engineers) */}
             <Route
-              path="/reports"
-              element={isAdmin ? <ReportsPage /> : <Navigate to="/" replace />}
+              path="/backup-recovery"
+              element={isAdmin ? <BackupRecoveryPage /> : <Navigate to="/" replace />}
             />
 
             {/* Site Engineer Routes */}

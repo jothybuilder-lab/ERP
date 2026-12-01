@@ -10,7 +10,7 @@ Design: [`DESIGN.md`](DESIGN.md). Everything below that touches production needs
 | Rollback (drops triggers/functions only; keeps all data) | `backend/prisma/manual-migrations/2026-11-30_backup_foundation_ROLLBACK.sql` |
 | Engine | `backend/src/backup/*` (snapshot, artifacts, sanitize, identity, drive, engine, health) |
 | API | `backend/src/controllers/backupSystem.controller.ts`, routes in `backend/src/routes/backup.routes.ts` |
-| Admin UI | `frontend/src/components/admin/BackupDashboardCard.tsx` (Reports & Exports, Admin only) |
+| Admin UI | `frontend/src/pages/admin/BackupRecoveryPage.tsx` + `components/admin/BackupDashboardCard.tsx`, `GoogleDriveBackupCard.tsx` (sidebar → Backup & Recovery, `/backup-recovery`, Admin only) |
 | Scheduler | `.github/workflows/nightly-backup.yml` (`30 20 * * *` = 02:00 IST + manual dispatch, no polling) |
 | Identity probe (read-only) | `backend/scripts/backup_identity_probe.ts` |
 | Real-Drive sandbox check | `backend/scripts/backup_drive_sandbox_check.ts` (refuses non-local DBs and the production folder) |
@@ -25,7 +25,7 @@ Stage 1 OAuth code (`googleDriveAuth.service.ts`, `googleDriveBackup.controller.
    then confirm `npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma` prints an empty migration.
    It creates 13 tables, the functions, **70 triggers**, one `BackupState` row and the first `BackupIncarnation`. Requires PostgreSQL ≥ 13.
 2. **Backend** — set the variables in §3 and deploy. No new npm packages.
-3. **Frontend** — deploy; the *Automatic Backups* card appears in Reports & Exports for Admins only.
+3. **Frontend** — deploy; the **Backup & Recovery** page (sidebar, Admin only) appears; the Google Drive connection and backup dashboard moved there from Reports & Exports.
 4. **Google Drive** — the existing Stage 1 connection and Picker folder are used. Admin presses **Enable backups**.
 5. **Scheduler** — add the GitHub secrets/variable in §3.
 
@@ -101,7 +101,7 @@ Commit/push and deployments are owner actions; nothing has been pushed or deploy
 
 ## 6. Daily operation
 
-* Reports & Exports → **Automatic Backups** shows each component separately; overall status = worst component. **Check now** re-runs all
+* **Backup & Recovery** (sidebar) shows each component separately; overall status = worst component. **Check now** re-runs all
   pre-flight checks (identity, folder binding, witness, quota) and shows any blocker in red.
 * **Retry** re-processes failed items of a run with the **same** snapshot (the daily keeps its date and content). An older generation
   is never written over a newer accepted one; it is marked *superseded*.

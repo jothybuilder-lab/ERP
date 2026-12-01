@@ -196,7 +196,7 @@ Keep secrets only in Render/Vercel/Neon dashboards and a password manager. Rotat
 * **Daily complete:** `ERP-Files/Daily Complete Backups/YYYY/MM/YYYY-MM-DD.json`, captured at 02:00 IST, never overwritten.
 * **Deleted projects:** `deleted-project-record.json` written once next to the preserved `project-data.json`, reconstructed from
   database tombstones (PostgreSQL triggers record every protected delete in the same transaction).
-* Admin controls: Reports & Exports → **Automatic Backups** (Admin only). Scheduler: `.github/workflows/nightly-backup.yml`.
+* Admin controls: sidebar → **Backup & Recovery** (`/backup-recovery`, Admin only; Google Drive connection + backup dashboard). Scheduler: `.github/workflows/nightly-backup.yml`.
 * Design: `docs/backup/DESIGN.md`. Deployment, configuration, recovery and limitations: `docs/backup/OPERATIONS.md`.
 * **Status:** built and tested locally (local PostgreSQL + in-memory Drive sandbox). Production migration, Render variables,
   deployment and enabling require the owner's approval — see OPERATIONS.md §5.

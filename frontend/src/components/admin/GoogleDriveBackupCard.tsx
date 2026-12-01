@@ -318,7 +318,7 @@ export const GoogleDriveBackupCard: React.FC = () => {
 
   return (
     <div className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
-      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+      <div className="flex flex-col gap-4">
         <div className="flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center flex-shrink-0">
             <Cloud className="w-5 h-5 text-[#184E9C]" />

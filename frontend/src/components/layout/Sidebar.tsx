@@ -22,6 +22,7 @@ import {
   FileText,
   Hammer,
   PieChart,
+  DatabaseBackup,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -64,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { label: 'Daily Updates', path: '/daily-updates', icon: <CalendarCheck className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Site Engineers', path: '/engineers', icon: <UserCheck className="w-4 h-4 flex-shrink-0" /> },
     { label: 'Reports & Exports', path: '/reports', icon: <FileBarChart className="w-4 h-4 flex-shrink-0" /> },
+    { label: 'Backup & Recovery', path: '/backup-recovery', icon: <DatabaseBackup className="w-4 h-4 flex-shrink-0" /> },
   ];
 
   const siteEngineerNavItems: NavItem[] = [
