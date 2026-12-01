@@ -5,7 +5,7 @@ import { pgPool, prisma } from '../../src/lib/prisma';
 import { DriveClient } from '../../src/backup/drive';
 import { driveRun, enableBackups, preflight, purgeRetention, retryRun, startRun } from '../../src/backup/engine';
 import { backupEnvironment } from '../../src/backup/config';
-import { isExcludedAuditEvent } from '../../src/backup/sanitize';
+import { isExcludedAuditEvent, sanitizeAudit } from '../../src/backup/sanitize';
 import { getDashboard } from '../../src/backup/health';
 import { FakeDrive } from './fakeDrive';
 import { actorOf, applyEnv, createProject, enable, ENV, fullRun, installDrive, q, resetDatabase, runToEnd, seedBase } from './helpers';
@@ -362,6 +362,103 @@ describe('Privacy: account-activity audit events are never exported', () => {
     const audits = (rec.data.tombstones as any[]).filter((t) => t.tableName === 'AuditLog').map((t) => t.rowData.action);
     expect(audits).not.toContain('LOGIN');
     expect(JSON.stringify(rec)).not.toMatch(/"action":"LOGIN"/);
+  });
+
+  const ENGINEER_DETAILS = 'Admin Rajesh Kumar provisioned new Site Engineer account for Priya Sundaram (priya.sundaram@gmail.com), username priya.site01, mobile +91 90031 22784, with 2 initial project assignment(s).';
+  const LEAKS = /priya\.sundaram|gmail\.com|p\*\*\*@|priya\.site01|90031\s?22784|\+91/i;
+
+  it('removes (not masks) account e-mail, username and phone from ENGINEER_CREATE free text; keeps business wording', async () => {
+    const row = { action: 'ENGINEER_CREATE', entityType: 'USER', entityId: 'u1', userEmail: 'admin@jb.test', details: ENGINEER_DETAILS,
+      newValues: JSON.stringify({ fullName: 'Priya Sundaram', note: 'reach priya.sundaram@gmail.com or 90031-22784', login: 'priya.site01' }) };
+    const out = sanitizeAudit(row, { usernames: ['priya.site01'] });
+    const text = JSON.stringify(out);
+    expect(text).not.toMatch(LEAKS);
+    expect(out.details).toContain('Priya Sundaram');
+    expect(out.details).toContain('Admin Rajesh Kumar');
+    expect(out.details).toContain('[removed]');
+    expect(out.details).not.toContain('***');
+    // handle stored without a label word is still removed when it is a known username
+    expect(sanitizeAudit({ action: 'ENGINEER_UPDATE', entityType: 'USER', details: 'profile of priya.site01 updated' }, { usernames: ['priya.site01'] }).details).toBe('profile of [removed] updated');
+    // a capitalised word is not mistaken for the handle "admin"
+    expect(sanitizeAudit({ action: 'ENGINEER_UPDATE', entityType: 'USER', details: 'Admin updated profile' }, { usernames: ['admin'] }).details).toBe('Admin updated profile');
+  });
+
+  it('matches known usernames case-insensitively as whole tokens, in details and reason, without eating ordinary words', () => {
+    const ctx = { usernames: ['priya.site01', 'rajesh_k', 'meena', 'admin'] };
+    const d = (details: string, reason?: string) => sanitizeAudit({ action: 'ENGINEER_UPDATE', entityType: 'USER', details, reason }, ctx);
+    // lowercase, UPPERCASE, MiXeD case
+    expect(d('profile of priya.site01 updated').details).toBe('profile of [removed] updated');
+    expect(d('profile of PRIYA.SITE01 updated').details).toBe('profile of [removed] updated');
+    expect(d('profile of Priya.Site01 updated').details).toBe('profile of [removed] updated');
+    expect(d('handle RAJESH_K and rajesh_k and Rajesh_K').details).toBe('handle [removed] and [removed] and [removed]');
+    // end of sentence / punctuation / quotes / parentheses
+    expect(d('created priya.site01.').details).toBe('created [removed].');
+    expect(d('login "PRIYA.SITE01", ok (priya.site01)').details).toBe('login "[removed]", ok ([removed])');
+    // a bare word "login" is not a label: the next ordinary word is kept
+    expect(d('login attempt failed; login: bob12; login id=bob12').details).toBe('login attempt failed; login: [removed]; login id=[removed]');
+    // realistic ENGINEER_CREATE with the username in a different case than stored
+    const real = d('Admin Rajesh Kumar provisioned new Site Engineer account for Priya Sundaram (PRIYA.SITE01) mobile 90031 22784 mail priya.sundaram@gmail.com');
+    expect(real.details).toBe('Admin Rajesh Kumar provisioned new Site Engineer account for Priya Sundaram ([removed]) mobile [removed] mail [removed]');
+    // username in reason, any case
+    expect(d('x', 'requested by MEENA after reset').reason).toBe('requested by [removed] after reset');
+    expect(d('x', 'handle priya.site01 disabled').reason).toBe('handle [removed] disabled');
+    // plain-letter handle that is also a name: Title-case is kept (a person's name), lower/upper is removed
+    expect(d('Meena Devi joined; meena logged; MEENA ok').details).toBe('Meena Devi joined; [removed] logged; [removed] ok');
+    // whole tokens only: no partial-word, dotted-name or e-mail matches
+    expect(d('meenakshi and rameena and meena.k and meena2').details).toBe('meenakshi and rameena and meena.k and meena2');
+    expect(d('priya.site012 and xpriya.site01').details).toBe('priya.site012 and xpriya.site01');
+    // everyday words that equal a handle are not redacted unless explicitly labelled
+    expect(d('admin updated the Admin panel for the ADMIN team').details).toBe('admin updated the Admin panel for the ADMIN team');
+    expect(d('username admin changed').details).toBe('username [removed] changed');
+    // account e-mail, its domain and phone are always removed outright
+    const pii = d('mail Priya.Sundaram@Gmail.com tel +91 90031 22784 alt 044-2345 6789').details as string;
+    expect(pii).toBe('mail [removed] tel [removed] alt [removed]');
+    expect(pii).not.toMatch(/gmail|sundaram|90031|2345|\*\*\*/i);
+  });
+
+  it('treats ENGINEER_CREATE as an account event even when the entity type is not USER', () => {
+    expect(JSON.stringify(sanitizeAudit({ action: 'ENGINEER_CREATE', entityType: 'OTHER', details: ENGINEER_DETAILS }, { usernames: ['priya.site01'] }))).not.toMatch(LEAKS);
+  });
+
+  it('keeps client/business contact details in business-scoped audit events', () => {
+    const out = sanitizeAudit({ action: 'QUOTATION_GENERATE', entityType: 'QUOTATION', details: 'Quote for Ravi (ravi@client.in, 9812345678)',
+      newValues: { clientEmail: 'ravi@client.in', clientPhone: '9812345678', email: 'ravi@client.in', phone: '9812345678' } }, { usernames: ['priya.site01'] });
+    expect(out.newValues).toEqual({ clientEmail: 'ravi@client.in', clientPhone: '9812345678', email: 'ravi@client.in', phone: '9812345678' });
+    expect(String(out.details)).toContain('9812345678');
+    expect(String(out.details)).not.toContain('[removed]');
+    // business events are never touched by username scrubbing, whatever the case
+    const biz = sanitizeAudit({ action: 'PAYMENT_CONFIRMED', entityType: 'PROJECT', details: 'Received from MEENA Constructions (accounts@meena.co.in, +91 98123 45678)', reason: 'confirm meena payment' }, { usernames: ['meena'] });
+    expect(biz.details).toBe('Received from MEENA Constructions (a***@meena.co.in, +91 98123 45678)');
+    expect(biz.reason).toBe('confirm meena payment');
+  });
+
+  it('daily file, project file and deleted-project record contain no account e-mail, domain, username or phone', async () => {
+    await enable(admin);
+    await prisma.user.update({ where: { id: engineer.id }, data: { username: 'priya.site01' } });
+    const p = await createProject(admin.id, 'JB-A3', 'AuditPII');
+    await prisma.auditLog.create({ data: { action: 'ENGINEER_CREATE', entityType: 'USER', entityId: p.id, userId: admin.id, userEmail: 'admin@jb.test', ipAddress: '10.8.8.8', details: ENGINEER_DETAILS } });
+    await prisma.auditLog.create({ data: { action: 'ENGINEER_CREATE', entityType: 'USER', entityId: engineer.id, userId: admin.id, details: ENGINEER_DETAILS } });
+    await prisma.auditLog.create({ data: { action: 'PROJECT_CREATE', entityType: 'PROJECT', entityId: p.id, userId: admin.id, details: 'created' } });
+    expect((await fullRun(D1)).end.status).toBe('COMPLETED');
+    const daily = drive.json(`Daily Complete Backups/2026/11/${D1}.json`);
+    const project = drive.json(projectFile('JB-A3', 'AuditPII'));
+    for (const doc of [daily, project]) {
+      const engineerEvents = (doc.data.auditLogs as any[]).filter((a) => a.action === 'ENGINEER_CREATE');
+      expect(engineerEvents.length).toBeGreaterThan(0);
+      expect(engineerEvents[0].details).toContain('Priya Sundaram');
+      expect(JSON.stringify(doc)).not.toMatch(LEAKS);
+    }
+    await prisma.auditLog.deleteMany({ where: { entityId: p.id } });
+    await prisma.project.delete({ where: { id: p.id } });
+    expect((await fullRun(D2)).end.status).toBe('COMPLETED');
+    const rec = drive.json('Projects/JB-A3 - AuditPII/deleted-project-record.json');
+    const daily2 = drive.json(`Daily Complete Backups/2026/11/${D2}.json`);
+    // deleted audit rows are carried as tombstones (in the daily file); they must be redacted too
+    const tomb = (daily2.data.tombstones as any[]).filter((t) => t.tableName === 'AuditLog' && t.rowData.action === 'ENGINEER_CREATE');
+    expect(tomb.length).toBeGreaterThan(0);
+    expect(tomb[0].rowData.details).toContain('Priya Sundaram');
+    expect(JSON.stringify(rec)).not.toMatch(LEAKS);
+    expect(JSON.stringify(daily2)).not.toMatch(LEAKS);
   });
 });
 

@@ -3,7 +3,8 @@
  *  - ERP users: strict allowlist (id, fullName, role, isActive, createdAt, updatedAt).
  *  - Everything else: recursive key denylist for authentication material and request metadata.
  *  - Audit entries: JSON strings are parsed and sanitized; e-mail addresses in free text are masked; for
- *    user/account-related audit entities the contact keys (email, phone, username) are removed.
+ *    user/account-related audit entities the contact keys (email, phone, username) are removed and e-mail addresses,
+ *    phone-like numbers and usernames are removed (replaced by "[removed]") from every free-text field.
  *  - Client business data (name, phone, email, GSTIN, address) is preserved.
  *  - After serialization the artifact is scanned for credential patterns; any hit fails the run closed.
  */
@@ -30,6 +31,68 @@ const EXCLUDED_AUDIT_ACTION_RE = /(^|_)(LOGIN|LOGOUT|SIGN_?IN|SIGN_?OUT|PASSWORD
 export function isExcludedAuditEvent(row: Record<string, unknown> | null | undefined): boolean {
   if (!row) return false;
   return EXCLUDED_AUDIT_ENTITY_TYPES.has(String(row.entityType || '').toUpperCase()) || EXCLUDED_AUDIT_ACTION_RE.test(String(row.action || ''));
+}
+
+/**
+ * Events about an ERP account whose subject is not business data even when the entity type is not listed above
+ * (e.g. an engineer-account provisioning event). Their free text is fully redacted of contact details.
+ */
+const ACCOUNT_AUDIT_ACTION_RE = /^(USER|ENGINEER)_(CREATE|UPDATE|STATUS_TOGGLE|DELETE|DEACTIVATE|ACTIVATE|PROFILE)/i;
+
+export interface AccountRedactionContext {
+  /** Exact account usernames (current users and deleted users from tombstones) to scrub from free text. */
+  usernames?: Iterable<string>;
+}
+
+const REMOVED = '[removed]';
+/** 8+ digits with optional + / spaces / dots / dashes / brackets between them. */
+const PHONE_RE = /(?<![\w.])\+?\d(?:[\s().-]?\d){7,}(?![\w])/g;
+/** "username priya01", "username: priya01", "login id=priya01", "login: priya01", "user id \"priya01\"" */
+const USERNAME_LABEL_RE = /\b(user\s?name|login\s?(?:name|id)|login(?=\s*[:=])|user\s?id)(\s*[:=]?\s*)["'“]?[^\s"'”,;)(]+["'”]?/gi;
+
+function escapeRe(v: string): string {
+  return v.replace(/[.*+?^${}()|[\\\]]/g, '\\$&');
+}
+
+/** Everyday words that are never removed as an unlabelled username match (labelled "username x" forms still are). */
+const COMMON_WORD_HANDLES = new Set(['admin', 'administrator', 'user', 'users', 'engineer', 'site', 'owner', 'manager', 'test', 'demo',
+  'account', 'project', 'client', 'login', 'staff', 'office', 'support', 'accounts', 'supervisor', 'guest']);
+
+const isTitleCase = (w: string) => w.length > 1 && w[0] !== w[0].toLowerCase() && w.slice(1) === w.slice(1).toLowerCase();
+
+/**
+ * Removes a known account username from free text. Whole token only (a handle inside a longer word, e-mail or dotted
+ * name is left alone), case-insensitive. A handle made only of letters is a plain word as well, so it is not removed
+ * when it appears Title-case (looks like a person's name) or when it is an everyday word such as "admin".
+ */
+function removeKnownUsername(text: string, name: string): string {
+  const plainLetters = /^[A-Za-z]+$/.test(name);
+  if (plainLetters && COMMON_WORD_HANDLES.has(name.toLowerCase())) return text;
+  const re = new RegExp(`(?<![A-Za-z0-9._@-])${escapeRe(name)}(?![A-Za-z0-9_@-]|\\.[A-Za-z0-9])`, 'gi');
+  return text.replace(re, (m) => (plainLetters && isTitleCase(m) ? m : REMOVED));
+}
+
+/** Removes (not masks) e-mail addresses, phone-like numbers and usernames from account-event free text. */
+export function redactAccountText(text: string, ctx: AccountRedactionContext = {}): string {
+  let out = text.replace(EMAIL_RE, REMOVED).replace(PHONE_RE, REMOVED);
+  out = out.replace(USERNAME_LABEL_RE, (_m, label: string, sep: string) => `${label}${sep}${REMOVED}`);
+  for (const u of ctx.usernames || []) {
+    const name = String(u || '').trim();
+    if (name.length >= 3) out = removeKnownUsername(out, name);
+  }
+  return out;
+}
+
+function redactStrings(value: unknown, ctx: AccountRedactionContext, depth = 0): unknown {
+  if (depth > 40) return value;
+  if (typeof value === 'string') return redactAccountText(value, ctx);
+  if (Array.isArray(value)) return value.map((v) => redactStrings(v, ctx, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = redactStrings(v, ctx, depth + 1);
+    return out;
+  }
+  return value;
 }
 
 const ACCOUNT_CONTACT_KEYS = new Set(['email', 'phone', 'username', 'alternatephone', 'mobile']);
@@ -86,9 +149,9 @@ function parseMaybeJson(v: unknown): unknown {
   }
 }
 
-export function sanitizeAudit(row: Record<string, unknown>): Record<string, unknown> {
+export function sanitizeAudit(row: Record<string, unknown>, ctx: AccountRedactionContext = {}): Record<string, unknown> {
   const entityType = String(row.entityType || '').toUpperCase();
-  const accountScoped = ACCOUNT_AUDIT_ENTITY_TYPES.has(entityType);
+  const accountScoped = ACCOUNT_AUDIT_ENTITY_TYPES.has(entityType) || ACCOUNT_AUDIT_ACTION_RE.test(String(row.action || ''));
   const dropKeys = accountScoped ? ACCOUNT_CONTACT_KEYS : undefined;
   const base: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) {
@@ -97,8 +160,17 @@ export function sanitizeAudit(row: Record<string, unknown>): Record<string, unkn
   }
   base.previousValues = sanitizeDeep(parseMaybeJson(base.previousValues), { dropKeys });
   base.newValues = sanitizeDeep(parseMaybeJson(base.newValues), { dropKeys });
-  if (typeof base.details === 'string') base.details = maskEmails(base.details);
-  if (typeof base.reason === 'string') base.reason = maskEmails(base.reason);
+  if (accountScoped) {
+    // Account events: contact details are removed outright (never masked) from every free-text field.
+    base.previousValues = redactStrings(base.previousValues, ctx);
+    base.newValues = redactStrings(base.newValues, ctx);
+    if (typeof base.details === 'string') base.details = redactAccountText(base.details, ctx);
+    if (typeof base.reason === 'string') base.reason = redactAccountText(base.reason, ctx);
+  } else {
+    // Business events keep client/business contact details (partially masked in free text, as before).
+    if (typeof base.details === 'string') base.details = maskEmails(base.details);
+    if (typeof base.reason === 'string') base.reason = maskEmails(base.reason);
+  }
   return sanitizeDeep(base, { dropKeys }) as Record<string, unknown>;
 }
 
@@ -110,12 +182,12 @@ export function sanitizeHistory(row: Record<string, unknown>): Record<string, un
   return sanitizeDeep(out) as Record<string, unknown>;
 }
 
-export function sanitizeTombstone(row: Record<string, unknown>): Record<string, unknown> {
+export function sanitizeTombstone(row: Record<string, unknown>, ctx: AccountRedactionContext = {}): Record<string, unknown> {
   const out = { ...row };
   const table = String(out.tableName || '');
   if (out.rowData && typeof out.rowData === 'object') {
     if (table === 'User') out.rowData = sanitizeUser(out.rowData as Record<string, unknown>);
-    else if (table === 'AuditLog') out.rowData = sanitizeAudit(out.rowData as Record<string, unknown>);
+    else if (table === 'AuditLog') out.rowData = sanitizeAudit(out.rowData as Record<string, unknown>, ctx);
     else if (table === 'ExpenseHistory' || table === 'MaterialHistory') out.rowData = sanitizeHistory(out.rowData as Record<string, unknown>);
     else out.rowData = sanitizeDeep(out.rowData);
   }

@@ -128,7 +128,7 @@ describe('Stage 2 — snapshot, generations and privacy', () => {
     for (let i = 1; i < snaps.length; i++) expect(BigInt(snaps[i].x) >= BigInt(snaps[i - 1].x)).toBe(true);
   });
 
-  it('exports only allowed user fields, keeps client contacts, masks audit e-mails and never leaks secrets', async () => {
+  it('exports only allowed user fields, keeps client contacts, removes account e-mails from audit text and never leaks secrets', async () => {
     await enable(admin);
     const p = await createProject(admin.id, 'JB-P1');
     await prisma.auditLog.create({ data: { action: 'ENGINEER_UPDATE', entityType: 'USER', entityId: engineer.id, userId: admin.id, userEmail: 'owner@jb.test', ipAddress: '10.0.0.1', userAgent: 'UA',
@@ -145,7 +145,7 @@ describe('Stage 2 — snapshot, generations and privacy', () => {
     expect(daily.data.clients[0]).toMatchObject({ email: 'client-jb-p1@clientco.in', phone: '9876543210', gstinOrPan: '33ABCDE1234F1Z5' });
     const userAudit = daily.data.auditLogs.find((a: any) => a.entityType === 'USER');
     expect(userAudit.newValues).toEqual({ fullName: 'Site Eng' });
-    expect(userAudit.details).toBe('Updated e***@jb.test');
+    expect(userAudit.details).toBe('Updated [removed]');
   });
 
   it('fails closed when a credential pattern appears in business data', async () => {

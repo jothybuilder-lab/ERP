@@ -47,13 +47,18 @@ async function loadSnapshotData(db: Db): Promise<SnapshotData> {
     await loadTable(db, 'ClientPayment'), await loadTable(db, 'ProjectUpdate'), await loadTable(db, 'ProjectAssignment'),
     await loadTable(db, 'SystemAlert'), await loadTable(db, 'User', userCols), await loadTable(db, 'AuditLog'),
   ];
+  // Account usernames (current users and users seen only in tombstones) so they can be removed from audit free text.
+  const handles = await db.query<{ u: string | null }>(
+    `SELECT "username" AS u FROM "User" WHERE "username" IS NOT NULL
+     UNION SELECT t."rowData"->>'username' FROM "BackupTombstone" t WHERE t."tableName" = 'User' AND t."rowData"->>'username' IS NOT NULL`);
+  const redaction = { usernames: handles.rows.map((h) => h.u).filter((u): u is string => !!u) };
   const tomb = await db.query<{ r: Row }>(`SELECT to_jsonb(t) AS r FROM "BackupTombstone" t ORDER BY t."ordinal"`);
   const tombstones = tomb.rows.map((x) => {
     const r = normalizeTimestamps(x.r);
     if (r.rowData && typeof r.rowData === 'object') normalizeTimestamps(r.rowData);
     r.ordinal = String(r.ordinal);
     r.txid = String(r.txid);
-    return sanitizeTombstone(r);
+    return sanitizeTombstone(r, redaction);
   }).filter((t) => !(t.tableName === 'AuditLog' && isExcludedAuditEvent(t.rowData as Record<string, unknown>)));
 
   const deep = (rows: Row[]) => rows.map((r) => sanitizeDeep(r) as Row);
@@ -75,7 +80,7 @@ async function loadSnapshotData(db: Db): Promise<SnapshotData> {
     projectAssignments: deep(projectAssignments),
     systemAlerts: deep(systemAlerts),
     users: users.map(sanitizeUser),
-    auditLogs: auditLogs.filter((a) => !isExcludedAuditEvent(a)).map(sanitizeAudit),
+    auditLogs: auditLogs.filter((a) => !isExcludedAuditEvent(a)).map((a) => sanitizeAudit(a, redaction)),
     tombstones,
   };
 }
