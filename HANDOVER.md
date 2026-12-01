@@ -190,7 +190,7 @@ Keep secrets only in Render/Vercel/Neon dashboards and a password manager. Rotat
 
 ---
 
-## 7. Backups — Google Drive (implemented, not yet enabled in production)
+## 7. Backups — Google Drive (enabled in production; nightly automation see status)
 
 * **Project-wise:** `ERP-Files/Projects/<CODE> - <NAME>/project-data.json`, one file per project, updated in place when data changes.
 * **Daily complete:** `ERP-Files/Daily Complete Backups/YYYY/MM/YYYY-MM-DD.json`, captured at 02:00 IST, never overwritten.
@@ -198,9 +198,11 @@ Keep secrets only in Render/Vercel/Neon dashboards and a password manager. Rotat
   database tombstones (PostgreSQL triggers record every protected delete in the same transaction).
 * Admin controls: sidebar → **Backup & Recovery** (`/backup-recovery`, Admin only; Google Drive connection + backup dashboard). Scheduler: `.github/workflows/nightly-backup.yml`.
 * Design: `docs/backup/DESIGN.md`. Deployment, configuration, recovery and limitations: `docs/backup/OPERATIONS.md`.
-* **Status:** built and tested locally; the database foundation (13 tables, 13 functions, 70 triggers) was **applied to production on 2026-12-01** and verified
-  (docs/backup/PRODUCTION_MIGRATION_PLAN.md §8). Backups are **disabled**; nothing has been written to Google Drive. Render variables, enabling,
-  the first run and the GitHub schedule still require the owner's approval — see OPERATIONS.md §5.
+* **Status (2026-12-01):** database foundation (13 tables, 13 functions, 70 triggers) applied; backups **enabled in production** (identity bound, `BACKUP_ENVIRONMENT=production`);
+  first daily backup `2026-12-01.json` written and verified in `ERP-Files` (Google account `jothybuilder@gmail.com`). Privacy-fix commit `74b1d405` is deployed on Render.
+  Nightly GitHub automation is gated by the repository variable `BACKUP_AUTOMATION_ENABLED` (must be `true`; secret `BACKUP_AUTOMATION_TOKEN` must equal the Render value).
+  The 2026-12-01 daily file is immutable and predates the final privacy fix; the first scheduled run is the first file produced under the latest rules.
+  Operations, troubleshooting, re-authorisation and ownership transfer: `docs/backup/OPERATIONS.md` §12.
 * `backend/src/utils/databaseBackup.ts` and `scripts/runBackup.ts` are legacy SQLite code and remain unused.
 * Neon's own point-in-time restore stays the first option for whole-database recovery **[verify plan history window]**.
 

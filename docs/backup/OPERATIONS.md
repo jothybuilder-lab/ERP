@@ -97,7 +97,7 @@ DATABASE_URL=postgresql://postgres@localhost:55432/jb_backup_test DIRECT_URL=$DA
 | 7 | Admin presses **Run now**, checks files | Production Drive | Creates backup files only | Disable; files are plain JSON | Run `COMPLETED` |
 | 8 | Add GitHub secrets, set `BACKUP_AUTOMATION_ENABLED=true` | GitHub repo | No | Unset the variable | Nightly run at 02:00 IST |
 
-Step 1 (restore point) and step 2 (identity probe) and step 3 (migration) are complete; steps 4–8 need separate approval. Commit/push and deployments are owner actions; nothing has been pushed or deployed.
+Status 2026-12-01: steps 1–7 are complete (migration, Render variables, enable, first run `COMPLETED`, 19/19 verifier checks). Step 8 (GitHub variable `BACKUP_AUTOMATION_ENABLED=true`) is the owner's switch; see §12.
 
 ## 6. Daily operation
 
@@ -179,3 +179,35 @@ login/password/Drive/export audit events it contained.
    *Actions → Nightly backup → Run workflow*. The first scheduled run happens at 20:30 UTC (02:00 IST).
 
 Overdue detection: the dashboard marks a day as **missed** once 2 hours past its 02:00 IST slot have gone by without a verified daily snapshot (there is no separate 26-hour rule).
+
+## 12. Production status, handover and operations checklist (2026-12-01)
+
+**Architecture / schedule.** One frozen database snapshot per run feeds both the daily complete file and every changed project file. GitHub Actions (`.github/workflows/nightly-backup.yml`,
+cron `30 20 * * *` UTC = 02:00 Asia/Kolkata, plus manual `workflow_dispatch`) only calls the Render API; the backend does all work. No polling schedule exists.
+Drive layout: `ERP-Files/Projects/<CODE> - <NAME>/project-data.json` (updated in place) and `ERP-Files/Daily Complete Backups/YYYY/MM/YYYY-MM-DD.json` (immutable).
+A deleted project keeps its folder and `project-data.json`; `deleted-project-record.json` is added once, reconstructed from database tombstones.
+
+**Account ownership.** Drive files belong to the Google account that authorised the app (`jothybuilder@gmail.com`); the app uses the narrow `drive.file` scope, so it can only see files it created.
+
+**Required configuration (names only; never record values).**
+* Render: `BACKUP_ENVIRONMENT=production`, `BACKUP_EXPECTED_DB_IDENTITY`, `BACKUP_AUTOMATION_TOKEN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`, `GOOGLE_TOKEN_ENCRYPTION_KEY`.
+* GitHub → Settings → Secrets and variables → Actions: secret `BACKUP_AUTOMATION_TOKEN` (identical to Render); variable `BACKUP_AUTOMATION_ENABLED` (`true` turns the schedule on, anything else skips scheduled runs; manual dispatch always works);
+  optional `BACKUP_API_BASE_URL` (default `https://erp-zyqr.onrender.com`).
+
+**Checking it.** GitHub → Actions → *Nightly backup* (the run summary shows run id, status, item counts, open review items). In the ERP: Admin → Backup & Recovery (health, last verified daily, next run, missed days, review items, storage).
+Independent database-side check: `backend/scripts/backup_verify_run.ts` (see §11). Independent Drive-side check: download the file from Drive and compare its size and SHA-256 with the ledger values shown by the verifier;
+the verifier itself does **not** download from Drive.
+
+**Troubleshooting.** Dashboard shows the blocking code (identity, folder, Drive auth, quota, missing triggers). *Check now* re-runs pre-flight; *Retry/Resume* continue with the same snapshot. A workflow that stays "waiting" on the same
+error for ~5 minutes stops with "Admin action required". Render may cold-start; the workflow waits up to two minutes for `/api/health`.
+
+**Re-authorising Google Drive.** Backup & Recovery → Google Drive → reconnect with the same Google account and re-select the same `ERP-Files` folder. A different account or folder is refused as a folder mismatch until an Admin rotates deliberately.
+
+**Storage.** A personal Google account has 15 GB shared with Gmail/Photos; the dashboard warns as free space falls and refuses to start a run below the safety margin. Nothing is bought automatically; the system never deletes anything on Drive.
+
+**Known limitations.** Google Drive has no true conditional write; a very late in-flight upload is detected and repaired at the next run rather than prevented. Daily files are immutable, so a privacy rule change only affects later files.
+Database-level protection depends on the 70 triggers; deletes made outside them (e.g. after a restore) are reported honestly as "no tombstone protection". Neon point-in-time restore remains the first option for whole-database recovery.
+
+**Transferring ownership to the client.** (1) Client creates/owns a Google account and shares nothing by default; (2) Admin disconnects Drive, the client authorises and selects a new `ERP-Files` folder, then an Admin performs a controlled incarnation rotation
+(§8) so the new folder is bound; (3) transfer GitHub repository, Render and Neon ownership and re-create the secrets/variables above under the client's accounts; (4) keep the old Drive folder until the client confirms a verified new daily file.
+
