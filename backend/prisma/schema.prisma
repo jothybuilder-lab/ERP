@@ -124,8 +124,9 @@ model WorkPackage {
   quotationAmount Float     @default(0.0) // SENSITIVE: Quotation value if billed separately
   startDate       DateTime?
   endDate         DateTime?
-  // Extra Package lifecycle: archived packages are read-only but their history and
-  // financials stay part of the consolidated project figures.
+  // Extra Work Package = an independent financial workspace under the parent project/client.
+  // Its quotation, budget, spend, collections and profit are NEVER added to the main project.
+  // Archived packages are read-only; their records and figures stay inside the package.
   isArchived      Boolean   @default(false)
   archivedAt      DateTime?
   createdAt       DateTime  @default(now())
@@ -135,6 +136,8 @@ model WorkPackage {
   labourRecords   LabourRecord[]
   materialRecords MaterialRecord[]
   quotations      Quotation[]
+  clientPayments  ClientPayment[]
+  projectUpdates  ProjectUpdate[]
 
   // Extra Package codes (EP-01, EP-02 ...) are unique within a project. NULL codes are allowed (legacy rows).
   @@unique([projectId, packageCode])
@@ -169,7 +172,7 @@ model Quotation {
   projectId            String
   project              Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workPackageId        String? // Set when the quotation belongs to an Extra Package (not the main contract)
-  workPackage          WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  workPackage          WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   quotationNumber      String       @unique
   version              Int          @default(1)
   totalQuotationAmount Float        @default(0.0) // SENSITIVE: Subtotal of items
@@ -256,7 +259,7 @@ model Expense {
   projectId                String
   project                  Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workPackageId            String?
-  workPackage              WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  workPackage              WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   submittedById            String
   submittedBy              User         @relation("ExpensesSubmitted", fields: [submittedById], references: [id], onDelete: Restrict)
   submissionFrequency      String       @default("DAILY") // DAILY or WEEKLY
@@ -324,7 +327,7 @@ model LabourRecord {
   projectId              String
   project                Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workPackageId          String?
-  workPackage            WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  workPackage            WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   recordedById           String
   recordedBy             User         @relation("LabourRecorded", fields: [recordedById], references: [id], onDelete: Restrict)
   expenseId              String?
@@ -365,7 +368,7 @@ model MaterialRecord {
   projectId              String
   project                Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   workPackageId          String?
-  workPackage            WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: SetNull)
+  workPackage            WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   recordedById           String
   recordedBy             User         @relation("MaterialsRecorded", fields: [recordedById], references: [id], onDelete: Restrict)
   expenseId              String?
@@ -429,6 +432,9 @@ model ClientPayment {
   id              String     @id @default(uuid())
   projectId       String
   project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Financial workspace: NULL = main project, otherwise the Extra Work Package the collection belongs to.
+  workPackageId   String?
+  workPackage     WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   quotationId     String?
   quotation       Quotation? @relation(fields: [quotationId], references: [id], onDelete: SetNull)
   paymentDate     DateTime
@@ -443,6 +449,7 @@ model ClientPayment {
   createdAt       DateTime   @default(now())
 
   @@index([projectId])
+  @@index([workPackageId])
   @@index([paymentDate])
 }
 
@@ -488,6 +495,9 @@ model ProjectUpdate {
   id             String   @id @default(uuid())
   projectId      String
   project        Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  // Workspace: NULL = main project, otherwise the Extra Work Package this progress update is about.
+  workPackageId  String?
+  workPackage    WorkPackage? @relation(fields: [workPackageId], references: [id], onDelete: NoAction)
   submittedById  String
   submittedBy    User     @relation("UpdatesSubmitted", fields: [submittedById], references: [id], onDelete: Restrict)
   updateDate     DateTime @default(now())
@@ -499,6 +509,7 @@ model ProjectUpdate {
   updatedAt      DateTime @updatedAt
 
   @@index([projectId])
+  @@index([workPackageId])
   @@index([submittedById])
   @@index([updateDate])
 }

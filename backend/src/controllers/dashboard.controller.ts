@@ -45,7 +45,8 @@ export class DashboardController {
 
       const drilldown = await FinanceService.getMaterialCategoryDrilldown(
         category,
-        typeof projectId === 'string' ? projectId : undefined
+        typeof projectId === 'string' ? projectId : undefined,
+        typeof req.query.workPackageId === 'string' ? req.query.workPackageId : null
       );
 
       res.status(200).json({
@@ -80,7 +81,8 @@ export class DashboardController {
 
       const drilldown = await FinanceService.getExpenseCategoryDrilldown(
         category,
-        typeof projectId === 'string' ? projectId : undefined
+        typeof projectId === 'string' ? projectId : undefined,
+        typeof req.query.workPackageId === 'string' ? req.query.workPackageId : null
       );
 
       res.status(200).json({
@@ -98,23 +100,25 @@ export class DashboardController {
   }
 
   /**
-   * Get single project financial details
+   * Financial details of one workspace of a project: the main project (default) or
+   * ?workPackageId=<id> for one Extra Work Package (must belong to this project).
    */
   static async getProjectFinancials(req: Request, res: Response): Promise<void> {
     try {
       const { projectId } = req.params;
+      const workPackageId = typeof req.query.workPackageId === 'string' ? req.query.workPackageId : null;
 
-      const summary = await FinanceService.calculateProjectFinancials(projectId);
+      const summary = await FinanceService.calculateProjectFinancials(projectId, workPackageId);
       if (!summary) {
         res.status(404).json({
           success: false,
           error: 'NotFound',
-          message: 'Project not found.',
+          message: workPackageId ? 'Extra Work Package not found in this project.' : 'Project not found.',
         });
         return;
       }
 
-      const paymentOverview = await FinanceService.getPaymentOverview(projectId);
+      const paymentOverview = await FinanceService.getPaymentOverview(projectId, summary.workspace.workPackageId);
       res.status(200).json({
         success: true,
         data: { ...summary, paymentOverview },

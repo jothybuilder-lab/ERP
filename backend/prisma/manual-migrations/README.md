@@ -107,3 +107,41 @@ npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/sc
 Verified locally on a database built from the previous schema: applied twice, empty diff; rollback
 (`2026-11-30_backup_foundation_ROLLBACK.sql`, drops triggers/functions only and keeps all data) and re-apply round trip
 verified; the full existing test suite gives identical results with and without the triggers.
+
+## 2026-12-04_independent_extra_work_packages.sql
+
+Client requirement: every Extra Work Package is an **independent financial workspace** under its parent
+project / client. Main project and package figures (quotation, budget, spend, collections, profit) are never
+added together. Schema changes (no column drops, no data changes):
+
+| Table | Change | Purpose |
+|---|---|---|
+| `ClientPayment` | `workPackageId` (nullable, FK, index) | Collections belong to a workspace (NULL = main project) |
+| `ProjectUpdate` | `workPackageId` (nullable, FK, index) | Daily progress updates belong to a workspace |
+| `Expense`, `LabourRecord`, `MaterialRecord`, `Quotation` | `workPackageId` FK: `ON DELETE SET NULL` → `NO ACTION` | Deleting a package can no longer silently move its records into the main project |
+
+Behaviour change after deploying the matching backend: project-level figures everywhere (dashboard, project
+list, financial overview, profitability, reports) are the **main project only**. Before, they were
+main + all packages.
+
+**No historical record is reassigned.** Existing payments and progress updates stay with the main project.
+Before/after deploying, run the read-only audit and let an Admin review the listed rows:
+
+```bash
+psql "$DIRECT_URL" -f prisma/manual-migrations/2026-12-04_independent_extra_work_packages_AUDIT.sql
+```
+
+It lists (A) payments linked to a package / additional-work quotation, (B) projects whose main-project
+collections exceed the main quotation (probably include extra-work money), (C) unlinked "-ADD-" quotations,
+(D) packages whose quotation value differs from their accepted quotation documents, (E) how much each project's
+headline figures shrink, (F) progress updates now attributed to the main project.
+
+Apply (Neon branch/backup first), then verify zero drift:
+
+```bash
+npx prisma db execute --file prisma/manual-migrations/2026-12-04_independent_extra_work_packages.sql --schema prisma/schema.prisma
+npx prisma migrate diff --from-url "$DIRECT_URL" --to-schema-datamodel prisma/schema.prisma --script   # "This is an empty migration."
+```
+
+Rollback (with the previous backend build): `2026-12-04_independent_extra_work_packages_ROLLBACK.sql`.
+Verified on a local copy of the previous schema: applied twice (idempotent), zero drift, rollback + re-apply.

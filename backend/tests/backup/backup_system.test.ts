@@ -51,15 +51,26 @@ describe('Stage 1 — database foundation (tombstones and guards)', () => {
   });
 
   it('records SET NULL caused by a referenced row deletion but not ordinary edits', async () => {
+    // Extra Work Package FKs are ON DELETE NO ACTION (a package with records cannot be deleted, so its
+    // records can never silently fall back to the main project). The SET NULL path is exercised through
+    // the reviewer reference instead.
     const p = await createProject(admin.id, 'JB-T2');
+    const reviewer = await prisma.user.create({ data: { fullName: 'Reviewer', email: 'reviewer-t2@jb.test', passwordHash: '$argon2id$x', role: 'ADMIN' } });
+    const e = await prisma.expense.create({ data: { projectId: p.id, submittedById: admin.id, reviewedById: reviewer.id, category: 'FUEL', expenseDate: new Date(), amount: 1, paidToVendor: 'v', description: 'd' } });
+    await prisma.expense.update({ where: { id: e.id }, data: { reviewedById: null } });
+    await prisma.expense.update({ where: { id: e.id }, data: { reviewedById: reviewer.id } });
+    expect(await q(`SELECT 1 FROM "BackupTombstone" WHERE "eventKind" = 'REFERENCE_CLEARED'`)).toHaveLength(0);
+    await prisma.user.delete({ where: { id: reviewer.id } });
+    const cleared = await q(`SELECT "tableName", "rowId", "clearedColumn", "clearedValue" FROM "BackupTombstone" WHERE "eventKind" = 'REFERENCE_CLEARED'`);
+    expect(cleared).toEqual([{ tableName: 'Expense', rowId: e.id, clearedColumn: 'reviewedById', clearedValue: reviewer.id }]);
+  });
+
+  it('refuses to delete an Extra Work Package that still has records (no silent fallback to the main project)', async () => {
+    const p = await createProject(admin.id, 'JB-T2B');
     const wp = await prisma.workPackage.create({ data: { projectId: p.id, packageName: 'EP-1' } });
     const e = await prisma.expense.create({ data: { projectId: p.id, workPackageId: wp.id, submittedById: admin.id, category: 'FUEL', expenseDate: new Date(), amount: 1, paidToVendor: 'v', description: 'd' } });
-    await prisma.expense.update({ where: { id: e.id }, data: { workPackageId: null } });
-    await prisma.expense.update({ where: { id: e.id }, data: { workPackageId: wp.id } });
-    expect(await q(`SELECT 1 FROM "BackupTombstone" WHERE "eventKind" = 'REFERENCE_CLEARED'`)).toHaveLength(0);
-    await prisma.workPackage.delete({ where: { id: wp.id } });
-    const cleared = await q(`SELECT "tableName", "rowId", "clearedColumn", "clearedValue" FROM "BackupTombstone" WHERE "eventKind" = 'REFERENCE_CLEARED'`);
-    expect(cleared).toEqual([{ tableName: 'Expense', rowId: e.id, clearedColumn: 'workPackageId', clearedValue: wp.id }]);
+    await expect(prisma.workPackage.delete({ where: { id: wp.id } })).rejects.toThrow();
+    expect((await prisma.expense.findUnique({ where: { id: e.id } }))?.workPackageId).toBe(wp.id);
   });
 
   it('keeps user tombstones free of credentials and contact details', async () => {

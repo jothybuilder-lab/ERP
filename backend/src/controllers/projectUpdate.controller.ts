@@ -2,10 +2,13 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
 import { checkProjectAccess } from '../middleware/projectAuth';
+import { resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
 import { z } from 'zod';
 
 const createUpdateSchema = z.object({
   projectId: z.string().min(1, 'Project ID is required.'),
+  // Workspace: null/omitted = main project, otherwise an Extra Work Package of the SAME project
+  workPackageId: z.string().optional().nullable(),
   updateDate: z.string().optional(),
   workCompleted: z.string().min(3, 'Description of work completed is required.'),
   workInProgress: z.string().min(3, 'Description of work in progress is required.'),
@@ -32,6 +35,8 @@ export class ProjectUpdateController {
         whereClause.projectId = projectId;
       }
 
+      Object.assign(whereClause, workPackageFilter(req.query.workPackageId));
+
       if (submittedById && typeof submittedById === 'string') {
         whereClause.submittedById = submittedById;
       }
@@ -48,6 +53,7 @@ export class ProjectUpdateController {
           project: {
             select: { id: true, projectCode: true, projectName: true, siteAddress: true },
           },
+          workPackage: { select: { id: true, packageCode: true, packageName: true } },
           submittedBy: {
             // Contact details (e-mail) are Admin-only; engineers only see who wrote an update.
             select: user.role === 'ADMIN'
@@ -90,7 +96,7 @@ export class ProjectUpdateController {
         return;
       }
 
-      const { projectId, updateDate, workCompleted, workInProgress, challenges, notes } = validation.data;
+      const { projectId, workPackageId: requestedPackageId, updateDate, workCompleted, workInProgress, challenges, notes } = validation.data;
 
       // Project access is validated before anything is written.
       if ((await checkProjectAccess(user, projectId)) !== 'ALLOWED') {
@@ -99,6 +105,12 @@ export class ProjectUpdateController {
           error: 'NotFound',
           message: 'Referenced construction project does not exist.',
         });
+        return;
+      }
+
+      const wpCheck = await resolveWorkPackageForProject(projectId, requestedPackageId);
+      if (!wpCheck.ok) {
+        res.status(wpCheck.status).json({ success: false, error: 'BadRequest', message: wpCheck.message });
         return;
       }
 
@@ -111,6 +123,7 @@ export class ProjectUpdateController {
       const newUpdate = await prisma.projectUpdate.create({
         data: {
           projectId,
+          workPackageId: wpCheck.workPackageId,
           submittedById: user.id,
           updateDate: recordDate,
           workCompleted: workCompleted.trim(),
@@ -122,6 +135,7 @@ export class ProjectUpdateController {
           project: {
             select: { id: true, projectCode: true, projectName: true },
           },
+          workPackage: { select: { id: true, packageCode: true, packageName: true } },
           submittedBy: {
             select: { id: true, fullName: true, role: true },
           },
@@ -135,7 +149,9 @@ export class ProjectUpdateController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `${user.fullName} logged daily progress update for project "${newUpdate.project.projectName}".`,
+        details: `${user.fullName} logged daily progress update for project "${newUpdate.project.projectName}"${
+          newUpdate.workPackage ? ` (Extra Work Package "${newUpdate.workPackage.packageName}")` : ''
+        }.`,
       });
 
       res.status(201).json({
@@ -166,8 +182,10 @@ export class ProjectUpdateController {
       }
 
       const updates = await prisma.projectUpdate.findMany({
-        where: { projectId },
+        // Optional workspace scope: ?workPackageId=<id> | MAIN
+        where: { projectId, ...workPackageFilter(req.query.workPackageId) },
         include: {
+          workPackage: { select: { id: true, packageCode: true, packageName: true } },
           submittedBy: {
             select: { id: true, fullName: true, role: true },
           },

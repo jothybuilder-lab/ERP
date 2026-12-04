@@ -82,6 +82,8 @@ export class ReportController {
           date: typeof date === 'string' ? date : undefined,
           startDate: typeof startDate === 'string' ? startDate : undefined,
           endDate: typeof endDate === 'string' ? endDate : undefined,
+          // Workspace: omitted / MAIN = main project only; otherwise one Extra Work Package of this project
+          workPackageId: typeof req.query.workPackageId === 'string' ? req.query.workPackageId : undefined,
         },
         user.role
       );
@@ -92,9 +94,10 @@ export class ReportController {
       });
     } catch (error: any) {
       console.error('Error fetching report data:', error);
-      res.status(500).json({
+      const status = error?.statusCode === 404 ? 404 : 500;
+      res.status(status).json({
         success: false,
-        error: 'InternalServerError',
+        error: status === 404 ? 'NotFound' : 'InternalServerError',
         message: error.message || 'Failed to generate report.',
       });
     }
@@ -133,18 +136,20 @@ export class ReportController {
           date: typeof date === 'string' ? date : undefined,
           startDate: typeof startDate === 'string' ? startDate : undefined,
           endDate: typeof endDate === 'string' ? endDate : undefined,
+          // Workspace: omitted / MAIN = main project only; otherwise one Extra Work Package of this project
+          workPackageId: typeof req.query.workPackageId === 'string' ? req.query.workPackageId : undefined,
         },
         user.role
       );
 
-      const filename = `JothyBuilder-${reportType}-${period || 'all'}-${Date.now()}.pdf`;
+      const filename = `JothyBuilder-${reportType}${typeof req.query.workPackageId === 'string' && req.query.workPackageId !== 'MAIN' ? '-ExtraWork' : ''}-${period || 'all'}-${Date.now()}.pdf`;
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Length', buffer.length);
       res.end(buffer);
     } catch (error: any) {
       console.error('Error generating PDF report:', error);
-      res.status(500).json({ success: false, error: 'InternalServerError', message: error.message });
+      res.status(error?.statusCode === 404 ? 404 : 500).json({ success: false, error: error?.statusCode === 404 ? 'NotFound' : 'InternalServerError', message: error.message });
     }
   }
 
@@ -181,6 +186,8 @@ export class ReportController {
           date: typeof date === 'string' ? date : undefined,
           startDate: typeof startDate === 'string' ? startDate : undefined,
           endDate: typeof endDate === 'string' ? endDate : undefined,
+          // Workspace: omitted / MAIN = main project only; otherwise one Extra Work Package of this project
+          workPackageId: typeof req.query.workPackageId === 'string' ? req.query.workPackageId : undefined,
         },
         user.role
       );
@@ -191,7 +198,7 @@ export class ReportController {
       res.end(buffer);
     } catch (error: any) {
       console.error('Error previewing PDF report:', error);
-      res.status(500).json({ success: false, error: 'InternalServerError', message: error.message });
+      res.status(error?.statusCode === 404 ? 404 : 500).json({ success: false, error: error?.statusCode === 404 ? 'NotFound' : 'InternalServerError', message: error.message });
     }
   }
 
@@ -228,11 +235,13 @@ export class ReportController {
           date: typeof date === 'string' ? date : undefined,
           startDate: typeof startDate === 'string' ? startDate : undefined,
           endDate: typeof endDate === 'string' ? endDate : undefined,
+          // Workspace: omitted / MAIN = main project only; otherwise one Extra Work Package of this project
+          workPackageId: typeof req.query.workPackageId === 'string' ? req.query.workPackageId : undefined,
         },
         user.role
       );
 
-      const filename = `JothyBuilder-${reportType}-${period || 'all'}-${Date.now()}.xlsx`;
+      const filename = `JothyBuilder-${reportType}${typeof req.query.workPackageId === 'string' && req.query.workPackageId !== 'MAIN' ? '-ExtraWork' : ''}-${period || 'all'}-${Date.now()}.xlsx`;
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -242,7 +251,7 @@ export class ReportController {
       res.end(buffer);
     } catch (error: any) {
       console.error('Error generating Excel report:', error);
-      res.status(500).json({ success: false, error: 'InternalServerError', message: error.message });
+      res.status(error?.statusCode === 404 ? 404 : 500).json({ success: false, error: error?.statusCode === 404 ? 'NotFound' : 'InternalServerError', message: error.message });
     }
   }
 }

@@ -143,7 +143,7 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
   });
 
   // -------------------------------------------------------------------------
-  describe('Task 18: Extra Packages with consolidated financials', () => {
+  describe('Task 18: Extra Work Packages with independent financials', () => {
     it('Site Engineer cannot create packages', async () => {
       const res = await request(app)
         .post(`/api/projects/${projectId}/work-packages`)
@@ -166,18 +166,21 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       pkgGardenId = garden.body.data.id;
     });
 
-    it('consolidates quoted value and budget without overwriting the original figures', async () => {
+    // 2026-12 client rule: Extra Work Packages are independent ledgers — never added to the main project.
+    it('keeps the main project figures independent of the packages (no consolidation)', async () => {
       const res = await request(app).get(`/api/projects/${projectId}`).set(auth(adminToken));
       const d = res.body.data;
       expect(d.originalQuotedValue).toBe(5000000);
       expect(d.originalAllocatedBudget).toBe(4500000);
-      expect(d.totalQuotedValue).toBe(5700000); // 50L + 5L + 2L
-      expect(d.allocatedBudget).toBe(5050000); // 45L + 4L + 1.5L
-      expect(d.expectedProfit).toBe(650000); // 57L − 50.5L
+      expect(d.totalQuotedValue).toBe(5000000); // main project only (not 50L + 5L + 2L)
+      expect(d.allocatedBudget).toBe(4500000); // main project only
+      expect(d.expectedProfit).toBe(500000); // 50L − 45L
       expect(d.workPackages.length).toBe(2);
+      const pool = d.workPackages.find((p: any) => p.id === pkgPoolId);
+      expect(pool).toMatchObject({ quotedValue: 500000, allocatedBudget: 400000, expectedProfit: 100000 });
     });
 
-    it('package expenses are tracked separately and counted once in the consolidated total', async () => {
+    it('package expenses are tracked separately and never added to the main project', async () => {
       // Original-scope approved expense ₹1,00,000 (TRANSPORT)
       const orig = await request(app).post('/api/expenses').set(auth(adminToken)).send({
         projectId, category: 'TRANSPORT', amount: 100000, expenseDate: '2026-11-02', paidToVendor: 'Lorry Co', description: 'Truck hire',
@@ -206,9 +209,9 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       expect(pool.spend.materials).toBe(150000);
       expect(pool.spend.labour).toBe(50000);
       expect(pool.spend.total).toBe(200000);
-      expect(pool.remainingBudget).toBe(200000);
+      expect(pool.remainingBudgetSigned).toBe(200000);
       expect(d.originalSpend.total).toBe(100000);
-      expect(d.actualExpenditure).toBe(300000); // 1L original + 2L pool, no double counting
+      expect(d.actualExpenditure).toBe(100000); // main project only; the pool's 2L stays in the pool
 
       // Package-scoped list filter
       const poolMats = await request(app).get(`/api/materials?projectId=${projectId}&workPackageId=${pkgPoolId}`).set(auth(adminToken));
@@ -230,15 +233,16 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       expect(res.status).toBe(400);
     });
 
-    it('deleting a package with records is blocked; archiving keeps it in the totals', async () => {
+    it('deleting a package with records is blocked; archiving keeps its records inside the package', async () => {
       const del = await request(app).delete(`/api/projects/${projectId}/work-packages/${pkgPoolId}`).set(auth(adminToken));
       expect(del.status).toBe(409);
 
       const arch = await request(app).post(`/api/projects/${projectId}/work-packages/${pkgPoolId}/archive`).set(auth(adminToken));
       expect(arch.status).toBe(200);
       const d = (await request(app).get(`/api/projects/${projectId}`).set(auth(adminToken))).body.data;
-      expect(d.totalQuotedValue).toBe(5700000);
-      expect(d.actualExpenditure).toBe(300000);
+      expect(d.totalQuotedValue).toBe(5000000);
+      expect(d.actualExpenditure).toBe(100000);
+      expect(d.workPackages.find((p: any) => p.id === pkgPoolId)).toMatchObject({ isArchived: true, actualExpenditure: 200000 });
 
       // Archived packages refuse new records
       const blocked = await request(app).post('/api/expenses').set(auth(adminToken)).send({
@@ -248,15 +252,16 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       await request(app).post(`/api/projects/${projectId}/work-packages/${pkgPoolId}/restore`).set(auth(adminToken));
     });
 
-    it('editing package budgets updates consolidated figures', async () => {
+    it('editing a package budget changes only that package', async () => {
       const upd = await request(app)
         .patch(`/api/projects/${projectId}/work-packages/${pkgGardenId}`)
         .set(auth(adminToken))
         .send({ allocatedBudget: 250000 });
       expect(upd.status).toBe(200);
       const d = (await request(app).get(`/api/projects/${projectId}`).set(auth(adminToken))).body.data;
-      expect(d.allocatedBudget).toBe(5150000);
-      expect(d.expectedProfit).toBe(550000);
+      expect(d.allocatedBudget).toBe(4500000); // main project untouched
+      expect(d.expectedProfit).toBe(500000);
+      expect(d.workPackages.find((p: any) => p.id === pkgGardenId)).toMatchObject({ allocatedBudget: 250000, expectedProfit: -50000 });
     });
 
     it('an empty package can be deleted', async () => {
@@ -342,9 +347,12 @@ describe('Functional Improvements (Client Funding, Extra Packages, RBAC, Rejecti
       const overview = await request(app).get('/api/dashboard/overview').set(auth(adminToken));
       const row = overview.body.data.projectBreakdown.find((p: any) => p.id === projectId);
       const b = row.categoryBreakdown;
-      expect(b.materials).toBe(150000);
-      expect(b.labour).toBe(50000);
+      // Main project breakdown only: the pool package's materials (1.5L) and labour (0.5L) are its own
+      expect(b.materials).toBe(0);
+      expect(b.labour).toBe(0);
       expect(b.expenses).toBe(100000); // TRANSPORT
+      const pool = row.packages.find((p: any) => p.id === pkgPoolId);
+      expect(pool.spend).toMatchObject({ materials: 150000, labour: 50000, total: 200000 });
       expect(b.miscellaneous).toBe(15000); // OTHER: Equipment Rental (FUEL 1234 still pending)
       expect(b.materials + b.labour + b.expenses + b.miscellaneous).toBe(row.actualExpenditure);
       expect(overview.body.data.charts.categoryBreakdown.map((c: any) => c.category)).toEqual([

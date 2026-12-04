@@ -15,6 +15,8 @@ export const queryKeys = {
     list: (filters?: Record<string, any>) => ['projects', 'list', filters || {}] as const,
     detail: (projectId: string) => ['projects', 'detail', projectId] as const,
     workspaceTab: (projectId: string, tab: string) => ['projects', 'workspace', projectId, tab] as const,
+    // One Extra Work Package workspace (details, figures, quotation documents, history)
+    workPackage: (projectId: string, workPackageId: string) => ['projects', 'work-package', projectId, workPackageId] as const,
   },
 
   // 3. Financial Analytics & Overview
@@ -45,13 +47,13 @@ export const queryKeys = {
   // 6. Labour & Attendance Logs
   labour: {
     all: ['labour'] as const,
-    byProject: (projectId?: string) => ['labour', 'list', projectId || 'ALL'] as const,
+    byProject: (projectId?: string, workPackageId?: string) => ['labour', 'list', projectId || 'ALL', workPackageId || 'ANY'] as const,
   },
 
   // 7. Client Milestone Payments
   payments: {
     all: ['payments'] as const,
-    byProject: (projectId?: string) => ['payments', 'list', projectId || 'ALL'] as const,
+    byProject: (projectId?: string, workPackageId?: string) => ['payments', 'list', projectId || 'ALL', workPackageId || 'ANY'] as const,
   },
 
   // 8. Work Package & Contract Quotations
@@ -63,7 +65,7 @@ export const queryKeys = {
   // 9. Daily Site Updates & Progress Logs
   updates: {
     all: ['project-updates'] as const,
-    byProject: (projectId?: string) => ['project-updates', 'list', projectId || 'ALL'] as const,
+    byProject: (projectId?: string, workPackageId?: string) => ['project-updates', 'list', projectId || 'ALL', workPackageId || 'ANY'] as const,
   },
 
   // 10. Site Engineers Directory

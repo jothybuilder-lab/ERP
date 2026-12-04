@@ -4,6 +4,8 @@ import {
   financeInputFromProject,
   financeRecordSelects,
   effectiveLabourApproval,
+  normaliseWorkspaceId,
+  selectWorkspace,
   SpendBreakdown,
   PackageFinancials,
 } from './projectFinance';
@@ -18,9 +20,11 @@ export interface ProjectFinancialSummary {
   plannedEndDate: Date;
   clientName: string;
   clientPhone: string;
-  finalAcceptedQuotation: number; // Total Quoted Value (main contract + Extra Packages)
-  allocatedBudget: number;        // Total Allocated Budget (main + Extra Packages)
-  actualExpenditure: number;      // E_approved (all scopes, counted once)
+  // All figures below belong to ONE workspace: the main project (default) or one Extra Work Package.
+  // Workspaces are never added together.
+  finalAcceptedQuotation: number; // Workspace quoted value
+  allocatedBudget: number;        // Workspace allocated budget
+  actualExpenditure: number;      // E_approved (workspace records only)
   actualDisbursedSpend: number;   // E_paid
   clientPaymentsReceived: number; // C_received = Σ recorded ClientPayment.amountReceived
   outstandingReceivable: number;  // R_client
@@ -35,15 +39,17 @@ export interface ProjectFinancialSummary {
   hasFundingGap: boolean;
   isPaymentOverdue: boolean;
   daysOverdue: number;
-  // Consolidation detail (original contract + Extra Packages)
+  /** Which workspace these figures describe. */
+  workspace: { kind: 'MAIN' | 'PACKAGE'; workPackageId: string | null; packageCode: string | null; packageName: string | null };
+  // Main-project aliases (always the main project's own figures, never including packages)
   originalQuotedValue: number;
   originalAllocatedBudget: number;
-  packagesQuotedValue: number;
-  packagesAllocatedBudget: number;
   packageCount: number;
   expectedProfit: number; // == projectedProfit (Quoted − Allocated)
+  currentProfit: number;  // Quoted − Actual Expenditure
   budgetRemainingSigned: number; // Allocated − Actual (negative when over budget)
   categoryBreakdown: SpendBreakdown;
+  /** Each Extra Work Package with its own independent figures (for listing only; never summed into the above). */
   packages: PackageFinancials[];
 }
 
@@ -82,6 +88,9 @@ export interface AdminDashboardOverviewData {
       projectId: string;
       projectCode: string;
       projectName: string;
+      /** Set when the alert is about an Extra Work Package (its own budget), not the main project. */
+      workPackageId?: string | null;
+      packageName?: string | null;
       allocatedBudget: number;
       actualExpenditure: number;
       overrunAmount: number;
@@ -171,66 +180,80 @@ const projectFinanceInclude = {
   ...financeRecordSelects,
 };
 
-function buildSummary(project: any, now: Date): ProjectFinancialSummary {
+/**
+ * Financial summary of ONE workspace of a project: the main project (default) or one Extra Work Package.
+ * Returns null when `workPackageId` is not a package of this project.
+ */
+function buildSummary(project: any, now: Date, workPackageId?: string | null): ProjectFinancialSummary | null {
   const f = computeProjectFinancials(financeInputFromProject(project));
-  const c = f.consolidated;
-  const isPastDue = new Date(project.plannedEndDate) < now;
-  const isPaymentOverdue = isPastDue && c.outstandingReceivable > 0;
+  const wsId = normaliseWorkspaceId(workPackageId);
+  const w = selectWorkspace(f, wsId);
+  if (!w) return null;
+  const pkg = wsId ? f.packages.find((p) => p.id === wsId) || null : null;
+  const endDate = pkg?.endDate || project.plannedEndDate;
+  const isPastDue = endDate ? new Date(endDate) < now : false;
+  const isPaymentOverdue = isPastDue && w.outstandingReceivable > 0;
   const daysOverdue = isPaymentOverdue
-    ? Math.floor((now.getTime() - new Date(project.plannedEndDate).getTime()) / (1000 * 60 * 60 * 24))
+    ? Math.floor((now.getTime() - new Date(endDate).getTime()) / (1000 * 60 * 60 * 24))
     : 0;
 
   return {
     id: project.id,
     projectCode: project.projectCode,
     projectName: project.projectName,
-    status: project.status,
+    status: pkg ? pkg.status : project.status,
     siteAddress: project.siteAddress,
-    plannedStartDate: project.plannedStartDate,
-    plannedEndDate: project.plannedEndDate,
+    plannedStartDate: pkg?.startDate || project.plannedStartDate,
+    plannedEndDate: endDate,
     clientName: project.client?.name || 'Unknown Client',
     clientPhone: project.client?.phone || 'N/A',
-    finalAcceptedQuotation: c.quotedValue,
-    allocatedBudget: c.allocatedBudget,
-    actualExpenditure: c.actualExpenditure,
-    actualDisbursedSpend: c.disbursedSpend,
-    clientPaymentsReceived: c.clientPaymentsReceived,
-    outstandingReceivable: c.outstandingReceivable,
-    budgetRemaining: c.remainingBudget,
-    budgetBurnPercent: c.budgetBurnPercent,
-    fundingGap: c.fundingGap,
-    projectedProfit: c.expectedProfit,
-    projectedMarginPercent: c.expectedMarginPercent,
-    realizedProfit: c.realizedProfit,
-    isOverBudget: c.isOverBudget,
-    budgetOverrunAmount: c.budgetOverrunAmount,
-    hasFundingGap: c.hasFundingGap,
+    finalAcceptedQuotation: w.quotedValue,
+    allocatedBudget: w.allocatedBudget,
+    actualExpenditure: w.actualExpenditure,
+    actualDisbursedSpend: w.disbursedSpend,
+    clientPaymentsReceived: w.clientPaymentsReceived,
+    outstandingReceivable: w.outstandingReceivable,
+    budgetRemaining: w.remainingBudget,
+    budgetBurnPercent: w.budgetUtilizationPercent,
+    fundingGap: w.fundingGap,
+    projectedProfit: w.expectedProfit,
+    projectedMarginPercent: w.expectedMarginPercent,
+    realizedProfit: w.realizedProfit,
+    isOverBudget: w.isOverBudget,
+    budgetOverrunAmount: w.budgetOverrunAmount,
+    hasFundingGap: w.hasFundingGap,
     isPaymentOverdue,
     daysOverdue,
-    originalQuotedValue: f.original.quotedValue,
-    originalAllocatedBudget: f.original.allocatedBudget,
-    packagesQuotedValue: c.packagesQuotedValue,
-    packagesAllocatedBudget: c.packagesAllocatedBudget,
-    packageCount: c.packageCount,
-    expectedProfit: c.expectedProfit,
-    budgetRemainingSigned: c.remainingBudgetSigned,
-    categoryBreakdown: c.breakdown,
+    workspace: {
+      kind: pkg ? 'PACKAGE' : 'MAIN',
+      workPackageId: pkg?.id || null,
+      packageCode: pkg?.packageCode || null,
+      packageName: pkg?.packageName || null,
+    },
+    originalQuotedValue: f.main.quotedValue,
+    originalAllocatedBudget: f.main.allocatedBudget,
+    packageCount: f.packages.length,
+    expectedProfit: w.expectedProfit,
+    currentProfit: w.currentProfit,
+    budgetRemainingSigned: w.remainingBudgetSigned,
+    categoryBreakdown: w.spend,
     packages: f.packages,
   };
 }
 
 export class FinanceService {
   /**
-   * Consolidated financial metrics for a single project (original contract + Extra Packages).
-   * Client collections = sum of recorded ClientPayment rows (never the quotation amount).
+   * Financial metrics for ONE workspace of a project: the main project (default) or the given
+   * Extra Work Package. Client collections = that workspace's recorded ClientPayment rows.
+   * Returns null when the project does not exist or the package does not belong to it.
    */
-  static async calculateProjectFinancials(projectId: string): Promise<ProjectFinancialSummary | null> {
+  static async calculateProjectFinancials(projectId: string, workPackageId?: string | null): Promise<ProjectFinancialSummary | null> {
     const project = await prisma.project.findUnique({
       where: { id: projectId },
       include: projectFinanceInclude,
     });
     if (!project) return null;
-    return buildSummary(project, new Date());
+    return buildSummary(project, new Date(), workPackageId);
   }
 
   /**
@@ -238,8 +261,9 @@ export class FinanceService {
    * Materials / labour that were already converted into an Expense (expenseId set) are skipped so the
    * same money is not counted twice — the same rule the project financials use.
    */
-  static async getPaymentOverview(projectId?: string): Promise<PaymentOverview> {
-    const where: any = projectId ? { projectId } : {};
+  static async getPaymentOverview(projectId?: string, workPackageId?: string | null): Promise<PaymentOverview> {
+    // Workspace scoped: main-project records by default, or one Extra Work Package's records.
+    const where: any = { ...(projectId ? { projectId } : {}), workPackageId: normaliseWorkspaceId(workPackageId) };
     const [expenses, materials, labour] = await Promise.all([
       prisma.expense.findMany({ where, select: { amount: true, status: true, paymentStatus: true } }),
       prisma.materialRecord.findMany({ where: { ...where, expenseId: null }, select: { totalCost: true, verificationStatus: true, paymentStatus: true } }),
@@ -292,6 +316,8 @@ export class FinanceService {
 
   /**
    * Generate complete Executive Overview for the Admin Dashboard / Financial Overview.
+   * Every financial figure is the MAIN project's; Extra Work Packages only appear as separately
+   * labelled budget-overrun alerts and inside each project's `packages` list.
    */
   static async getAdminDashboardOverview(): Promise<AdminDashboardOverviewData> {
     const projects = await prisma.project.findMany({
@@ -300,7 +326,9 @@ export class FinanceService {
     });
 
     const now = new Date();
-    const projectSummaries = projects.map((p) => buildSummary(p, now));
+    // Portfolio figures are MAIN-project figures only. Extra Work Packages are independent ledgers
+    // reviewed in their own workspaces; they are never added into these totals.
+    const projectSummaries = projects.map((p) => buildSummary(p, now)!);
 
     const sum = (fn: (p: ProjectFinancialSummary) => number) => projectSummaries.reduce((s, p) => s + fn(p), 0);
     const totalAllocatedBudget = sum((p) => p.allocatedBudget);
@@ -324,6 +352,21 @@ export class FinanceService {
           allocatedBudget: p.allocatedBudget,
           actualExpenditure: p.actualExpenditure,
           overrunAmount: p.budgetOverrunAmount,
+          severity: 'CRITICAL',
+        });
+      }
+      // Package budget overruns are reported separately, labelled with the package (own budget only).
+      for (const pkg of p.packages) {
+        if (!pkg.isOverBudget) continue;
+        budgetExceededAlerts.push({
+          projectId: p.id,
+          projectCode: p.projectCode,
+          projectName: p.projectName,
+          workPackageId: pkg.id,
+          packageName: pkg.packageName,
+          allocatedBudget: pkg.allocatedBudget,
+          actualExpenditure: pkg.actualExpenditure,
+          overrunAmount: pkg.budgetOverrunAmount,
           severity: 'CRITICAL',
         });
       }
@@ -360,7 +403,7 @@ export class FinanceService {
       prisma.materialRecord.count({ where: { verificationStatus: 'VERIFIED', paymentStatus: 'UNPAID' } }),
     ]);
 
-    // Chart 1: Quoted vs Budget vs Actual vs Collection per project (consolidated incl. packages)
+    // Chart 1: Quoted vs Budget vs Actual vs Collection per project (main project only)
     const budgetVsActualVsCollection = projectSummaries.map((p) => ({
       projectCode: p.projectCode,
       projectName: p.projectName,
@@ -370,7 +413,7 @@ export class FinanceService {
       collection: p.clientPaymentsReceived,
     }));
 
-    // Chart 2: Four-bucket category breakdown (portfolio-wide).
+    // Chart 2: Four-bucket category breakdown (portfolio-wide, main projects only).
     // Per-project buckets are available in projectBreakdown[].categoryBreakdown.
     const portfolioBreakdown: SpendBreakdown = projectSummaries.reduce(
       (acc, p) => ({
@@ -386,8 +429,9 @@ export class FinanceService {
     const categoryBreakdown = toCategorySlices(portfolioBreakdown);
 
     // Raw approved expense categories (kept for backward compatibility of the API contract)
+    // Raw category charts use main-project records only (same scope as every figure above).
     const approvedExpensesList = await prisma.expense.findMany({
-      where: { status: 'APPROVED' },
+      where: { status: 'APPROVED', workPackageId: null },
       select: { category: true, amount: true },
     });
     const expenseCategoryMap: Record<string, { amount: number; count: number }> = {};
@@ -410,7 +454,7 @@ export class FinanceService {
 
     // Chart 3: Material category costs & quantities across verified materials
     const verifiedMaterialsList = await prisma.materialRecord.findMany({
-      where: { verificationStatus: 'VERIFIED' },
+      where: { verificationStatus: 'VERIFIED', workPackageId: null },
       select: { materialCategory: true, totalCost: true, quantity: true },
     });
 
@@ -446,6 +490,7 @@ export class FinanceService {
 
     // Chart 4: Labour cost breakdown
     const labourRecords = await prisma.labourRecord.findMany({
+      where: { workPackageId: null },
       select: { tradeType: true, totalWage: true, workerCount: true },
     });
 
@@ -518,10 +563,12 @@ export class FinanceService {
    * Get detailed records for a specific material category (e.g. Cement, Sand, Steel, Bricks)
    * for drilldown in the dashboard chart modal.
    */
-  static async getMaterialCategoryDrilldown(category: string, projectId?: string) {
+  static async getMaterialCategoryDrilldown(category: string, projectId?: string, workPackageId?: string | null) {
     const whereClause: any = {
       materialCategory: category,
       verificationStatus: 'VERIFIED',
+      // Same workspace as the chart it drills into: main project unless a package is given
+      workPackageId: normaliseWorkspaceId(workPackageId),
     };
 
     if (projectId) {
@@ -555,10 +602,11 @@ export class FinanceService {
    * Get detailed records for a specific expense category (e.g. TRANSPORT, FUEL, FOOD)
    * for drilldown in the dashboard chart modal.
    */
-  static async getExpenseCategoryDrilldown(category: string, projectId?: string) {
+  static async getExpenseCategoryDrilldown(category: string, projectId?: string, workPackageId?: string | null) {
     const whereClause: any = {
       category: category.toUpperCase(),
       status: 'APPROVED',
+      workPackageId: normaliseWorkspaceId(workPackageId),
     };
 
     if (projectId) {

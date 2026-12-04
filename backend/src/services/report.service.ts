@@ -3,7 +3,7 @@ import { prisma } from '../lib/prisma';
 import { FinanceService } from './finance.service';
 import { amountToEnglishWords, formatInrCurrency } from '../utils/numberToWords';
 import { renderReportPdf, sanitizeReportDataForSiteEngineer } from '../pdf/reportPdf';
-import { effectiveLabourApproval } from './projectFinance';
+import { effectiveLabourApproval, normaliseWorkspaceId } from './projectFinance';
 
 export type ReportType =
   | 'COMPLETE_EXPENSE'
@@ -24,6 +24,13 @@ export interface ReportFilterOptions {
   date?: string; // YYYY-MM-DD for daily
   startDate?: string;
   endDate?: string;
+  /** Workspace: omitted / 'MAIN' = main project only; otherwise one Extra Work Package of this project. */
+  workPackageId?: string | null;
+}
+
+/** Thrown when the requested Extra Work Package is not part of the requested project (→ HTTP 404). */
+export class ReportScopeError extends Error {
+  statusCode = 404;
 }
 
 /** Rejected labour entries are not expenses: never listed or totalled in reports. */
@@ -133,10 +140,32 @@ export class ReportService {
     });
 
     if (!project) {
-      throw new Error(`Project with ID ${projectId} not found.`);
+      throw new ReportScopeError(`Project with ID ${projectId} not found.`);
     }
 
-    const rawFinancials = await FinanceService.calculateProjectFinancials(projectId);
+    // Workspace scope: every record query and every financial figure below is limited to ONE
+    // workspace (main project or one Extra Work Package). Workspaces are never mixed in a report.
+    const workPackageId = normaliseWorkspaceId(options.workPackageId);
+    const selectedPackage = workPackageId ? project.workPackages.find((wp) => wp.id === workPackageId) : null;
+    if (workPackageId && !selectedPackage) {
+      throw new ReportScopeError('Extra Work Package not found in this project.');
+    }
+    const ws = { workPackageId };
+    const workspace = selectedPackage
+      ? {
+          kind: 'PACKAGE' as const,
+          workPackageId: selectedPackage.id,
+          packageCode: selectedPackage.packageCode,
+          packageName: selectedPackage.packageName,
+          description: selectedPackage.description,
+          status: selectedPackage.status,
+          startDate: selectedPackage.startDate,
+          endDate: selectedPackage.endDate,
+          label: `Extra Work Package: ${selectedPackage.packageName}${selectedPackage.packageCode ? ` (${selectedPackage.packageCode})` : ''}`,
+        }
+      : { kind: 'MAIN' as const, workPackageId: null, packageCode: null, packageName: null, label: 'Main Project (original contract only)' };
+
+    const rawFinancials = await FinanceService.calculateProjectFinancials(projectId, workPackageId);
 
     // Sanitize financials strictly based on user role (zero leak to Site Engineers)
     const financials = userRole === 'ADMIN'
@@ -160,6 +189,7 @@ export class ReportService {
         prisma.labourRecord.findMany({
           where: {
             projectId,
+            ...ws,
             workDate: { gte: start, lte: end },
             ...REJECTED_LABOUR_EXCLUDED,
           },
@@ -173,6 +203,7 @@ export class ReportService {
         prisma.materialRecord.findMany({
           where: {
             projectId,
+            ...ws,
             deliveryDate: { gte: start, lte: end },
             verificationStatus: { not: 'REJECTED' },
           },
@@ -186,6 +217,7 @@ export class ReportService {
         prisma.expense.findMany({
           where: {
             projectId,
+            ...ws,
             expenseDate: { gte: start, lte: end },
             status: 'APPROVED',
           },
@@ -209,6 +241,7 @@ export class ReportService {
         reportType: 'COMPLETE_EXPENSE',
         period,
         project,
+        workspace,
         financials,
         labourRecords,
         materialRecords,
@@ -236,6 +269,7 @@ export class ReportService {
       const labourRecords = await prisma.labourRecord.findMany({
         where: {
           projectId,
+          ...ws,
           workDate: { gte: start, lte: end },
           ...REJECTED_LABOUR_EXCLUDED,
         },
@@ -262,6 +296,7 @@ export class ReportService {
         reportType: 'LABOUR',
         period,
         project,
+        workspace,
         financials,
         records: labourRecords,
         summary: {
@@ -280,6 +315,7 @@ export class ReportService {
       const materials = await prisma.materialRecord.findMany({
         where: {
           projectId,
+          ...ws,
           deliveryDate: { gte: start, lte: end },
           verificationStatus: { not: 'REJECTED' },
         },
@@ -307,6 +343,7 @@ export class ReportService {
         reportType: 'MATERIALS',
         period,
         project,
+        workspace,
         financials,
         records: materials,
         summary: {
@@ -326,6 +363,7 @@ export class ReportService {
       const payments = await prisma.clientPayment.findMany({
         where: {
           projectId,
+          ...ws,
           paymentDate: { gte: start, lte: end },
         },
         orderBy: { paymentDate: 'desc' },
@@ -337,6 +375,7 @@ export class ReportService {
         reportType: 'CLIENT_PAYMENTS',
         period,
         project,
+        workspace,
         financials,
         records: payments,
         summary: {
@@ -356,21 +395,21 @@ export class ReportService {
     if (reportType === 'PROJECT_SUMMARY' || reportType === 'FINANCIAL_SUMMARY') {
       const [labourRecords, materialRecords, clientPayments, generalExpenses] = await Promise.all([
         prisma.labourRecord.findMany({
-          where: { projectId, workDate: { gte: start, lte: end }, ...REJECTED_LABOUR_EXCLUDED },
+          where: { projectId, ...ws, workDate: { gte: start, lte: end }, ...REJECTED_LABOUR_EXCLUDED },
           include: { workPackage: { select: { packageName: true, packageCode: true } }, recordedBy: { select: { fullName: true } }, reviewedBy: { select: { fullName: true } } },
           orderBy: { workDate: 'desc' },
         }),
         prisma.materialRecord.findMany({
-          where: { projectId, deliveryDate: { gte: start, lte: end }, verificationStatus: { not: 'REJECTED' } },
+          where: { projectId, ...ws, deliveryDate: { gte: start, lte: end }, verificationStatus: { not: 'REJECTED' } },
           include: { workPackage: { select: { packageName: true, packageCode: true } }, recordedBy: { select: { fullName: true } }, verifiedBy: { select: { fullName: true } } },
           orderBy: { deliveryDate: 'desc' },
         }),
         prisma.clientPayment.findMany({
-          where: { projectId, paymentDate: { gte: start, lte: end } },
+          where: { projectId, ...ws, paymentDate: { gte: start, lte: end } },
           orderBy: { paymentDate: 'desc' },
         }),
         prisma.expense.findMany({
-          where: { projectId, expenseDate: { gte: start, lte: end }, status: 'APPROVED' },
+          where: { projectId, ...ws, expenseDate: { gte: start, lte: end }, status: 'APPROVED' },
           include: {
             workPackage: { select: { packageName: true, packageCode: true } },
             submittedBy: { select: { fullName: true } },
@@ -388,7 +427,8 @@ export class ReportService {
       const totalProjectExpenses = totalLabourCost + totalMaterialCost + totalGeneralExpenses;
       const totalClientPaymentsReceived = clientPayments.reduce((sum, p) => sum + (p.amountReceived || 0), 0);
 
-      const allocatedBudget = project.budgets[0]?.totalAllocatedBudget || 0;
+      // Allocated budget of THIS workspace (main project budget or the package's own budget)
+      const allocatedBudget = rawFinancials?.allocatedBudget ?? 0;
       const remainingBudget = Math.max(0, allocatedBudget - totalProjectExpenses);
       const budgetBurnPercent = allocatedBudget > 0 ? Number(((totalProjectExpenses / allocatedBudget) * 100).toFixed(1)) : 0;
 
@@ -396,6 +436,7 @@ export class ReportService {
         reportType: 'PROJECT_SUMMARY',
         period,
         project,
+        workspace,
         financials,
         labourRecords,
         materialRecords,
@@ -425,7 +466,7 @@ export class ReportService {
     // 6. EXPENSES Legacy handler
     if (reportType === 'EXPENSES') {
       const expenses = await prisma.expense.findMany({
-        where: { projectId, expenseDate: { gte: start, lte: end } },
+        where: { projectId, ...ws, expenseDate: { gte: start, lte: end } },
         include: {
           workPackage: { select: { packageName: true, packageCode: true } },
           submittedBy: { select: { fullName: true } },
@@ -443,6 +484,7 @@ export class ReportService {
         reportType: 'EXPENSES',
         period,
         project,
+        workspace,
         financials,
         records: expenses,
         summary: {

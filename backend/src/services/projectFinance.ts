@@ -2,20 +2,28 @@
  * Single source of truth for project financial calculations.
  *
  * Every screen (Admin Dashboard, Projects list, Project Workspace, Financial Overview,
- * Project Profitability, Extra Packages) derives its numbers from `computeProjectFinancials`
- * so figures can never drift between pages. Totals are always computed from the underlying
- * transaction records — nothing here is persisted.
+ * Project Profitability, Extra Work Packages, reports) derives its numbers from
+ * `computeProjectFinancials`, so figures can never drift between pages. Totals are always
+ * computed from the underlying transaction records — nothing here is persisted.
+ *
+ * WORKSPACES (client requirement, 2026-12):
+ *   A project has one MAIN workspace (records with workPackageId = NULL) and any number of
+ *   EXTRA WORK PACKAGE workspaces (records with workPackageId = <package id>). Every workspace
+ *   is an independent ledger with its own quotation, allocated budget, spend, client collections
+ *   and profitability. Workspace figures are NEVER added together: there is deliberately no
+ *   "consolidated" total. The project-level figures used by dashboards and lists are the MAIN
+ *   workspace only.
  *
  * Spend recognition rules (unchanged from the existing business rules):
  *   - Expense         → counted when status = APPROVED
  *   - MaterialRecord  → counted when verificationStatus = VERIFIED and not linked to an expense
  *   - LabourRecord    → counted when paymentStatus = DISBURSED and not linked to an expense
+ * Profit definitions (unchanged):
+ *   - expectedProfit  = quoted − allocated budget          (planned margin)
+ *   - currentProfit   = quoted − actual expenditure        ("current estimated profit / loss")
+ *   - realizedProfit  = client collections − actual spend  (cash position)
  *
- * Extra Packages (WorkPackage rows) are mini-projects inside a project. Their records carry
- * the parent projectId *and* a workPackageId, so:
- *   - original scope   = records with workPackageId = null
- *   - package scope    = records with workPackageId = <package id>
- *   - consolidated     = all records of the project (original + packages, each counted once)
+ * Money is accumulated in integer paise so long sums never pick up floating-point drift.
  */
 
 export type ExpenseBucket = 'materials' | 'labour' | 'expenses' | 'miscellaneous';
@@ -30,8 +38,41 @@ export interface SpendBreakdown {
   disbursed: number;
 }
 
-export interface PackageFinancials {
+/** Complete, independent financial position of ONE workspace (main project or one package). */
+export interface WorkspaceFinancials {
+  /** null = main project workspace */
+  workPackageId: string | null;
+  quotedValue: number;
+  allocatedBudget: number;
+  spend: SpendBreakdown;
+  actualExpenditure: number;
+  disbursedSpend: number;
+  /** Allocated − actual, floored at 0 (legacy display semantics). */
+  remainingBudget: number;
+  /** Allocated − actual, negative when over budget. */
+  remainingBudgetSigned: number;
+  budgetUtilizationPercent: number;
+  expectedProfit: number;
+  expectedMarginPercent: number;
+  currentProfit: number;
+  clientPaymentsReceived: number;
+  paymentsCount: number;
+  outstandingReceivable: number;
+  fundingGap: number;
+  realizedProfit: number;
+  isOverBudget: boolean;
+  budgetOverrunAmount: number;
+  hasFundingGap: boolean;
+}
+
+export interface MainWorkspaceFinancials extends WorkspaceFinancials {
+  workPackageId: null;
+  mainQuotationId: string | null;
+}
+
+export interface PackageFinancials extends WorkspaceFinancials {
   id: string;
+  workPackageId: string;
   packageCode: string | null;
   packageName: string;
   description: string | null;
@@ -40,48 +81,16 @@ export interface PackageFinancials {
   archivedAt: Date | null;
   startDate: Date | null;
   endDate: Date | null;
-  quotedValue: number;
-  allocatedBudget: number;
-  spend: SpendBreakdown;
-  remainingBudget: number; // signed: negative when the package is over budget
-  budgetUtilizationPercent: number;
-  expectedProfit: number; // quoted − allocated
-  linkedQuotationsTotal: number; // sum of ACCEPTED quotations linked to this package (reference only)
+  createdAt: Date | null;
+  linkedQuotationsTotal: number; // sum of ACCEPTED quotation documents linked to this package (reference only)
   linkedQuotationsCount: number;
 }
 
 export interface ProjectFinancials {
-  original: {
-    quotedValue: number;
-    allocatedBudget: number;
-    spend: SpendBreakdown;
-    remainingBudget: number;
-    expectedProfit: number;
-    mainQuotationId: string | null;
-  };
+  /** The original project. Never includes any Extra Work Package figure. */
+  main: MainWorkspaceFinancials;
+  /** One independent ledger per Extra Work Package. */
   packages: PackageFinancials[];
-  consolidated: {
-    quotedValue: number;
-    allocatedBudget: number;
-    actualExpenditure: number;
-    disbursedSpend: number;
-    breakdown: SpendBreakdown;
-    remainingBudget: number; // floored at 0 (legacy semantics)
-    remainingBudgetSigned: number; // negative when over budget
-    budgetBurnPercent: number;
-    expectedProfit: number; // quoted − allocated (NOT realised profit)
-    expectedMarginPercent: number;
-    clientPaymentsReceived: number;
-    outstandingReceivable: number;
-    fundingGap: number;
-    realizedProfit: number; // collections − actual expenditure (clearly separate concept)
-    isOverBudget: boolean;
-    budgetOverrunAmount: number;
-    hasFundingGap: boolean;
-    packagesQuotedValue: number;
-    packagesAllocatedBudget: number;
-    packageCount: number;
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -174,85 +183,147 @@ export interface FinanceInput {
     archivedAt?: Date | null;
     startDate: Date | null;
     endDate: Date | null;
+    createdAt?: Date | null;
   }>;
   expenses: Array<{ amount: number; status: string; category: string; paymentStatus?: string | null; workPackageId?: string | null }>;
   materials: Array<{ totalCost: number; verificationStatus: string; paymentStatus?: string | null; expenseId?: string | null; workPackageId?: string | null }>;
   labour: Array<{ totalWage: number; paymentStatus: string; expenseId?: string | null; workPackageId?: string | null }>;
-  payments: Array<{ amountReceived: number }>;
+  payments: Array<{ amountReceived: number; workPackageId?: string | null }>;
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Rupees → integer paise (exact for any value with ≤ 2 decimals, which is all stored money). */
+export const toPaise = (rupees: number | null | undefined): number => Math.round((Number(rupees) || 0) * 100);
+/** Integer paise → rupees. */
+export const fromPaise = (paise: number): number => paise / 100;
 
-function emptyBreakdown(): SpendBreakdown {
+/** Spend accumulator in paise. */
+interface PaiseBreakdown {
+  materials: number;
+  labour: number;
+  expenses: number;
+  miscellaneous: number;
+  total: number;
+  disbursed: number;
+}
+
+function emptyBreakdown(): PaiseBreakdown {
   return { materials: 0, labour: 0, expenses: 0, miscellaneous: 0, total: 0, disbursed: 0 };
 }
 
-function addTo(b: SpendBreakdown, bucket: ExpenseBucket, amount: number, paid: boolean) {
-  b[bucket] += amount;
-  b.total += amount;
-  if (paid) b.disbursed += amount;
+function addTo(b: PaiseBreakdown, bucket: ExpenseBucket, amountRupees: number, paid: boolean) {
+  const p = toPaise(amountRupees);
+  b[bucket] += p;
+  b.total += p;
+  if (paid) b.disbursed += p;
 }
 
-function finalise(b: SpendBreakdown): SpendBreakdown {
+function finalise(b: PaiseBreakdown): SpendBreakdown {
   return {
-    materials: round2(b.materials),
-    labour: round2(b.labour),
-    expenses: round2(b.expenses),
-    miscellaneous: round2(b.miscellaneous),
-    total: round2(b.total),
-    disbursed: round2(b.disbursed),
+    materials: fromPaise(b.materials),
+    labour: fromPaise(b.labour),
+    expenses: fromPaise(b.expenses),
+    miscellaneous: fromPaise(b.miscellaneous),
+    total: fromPaise(b.total),
+    disbursed: fromPaise(b.disbursed),
   };
 }
 
 const pct = (num: number, den: number) => (den > 0 ? Number(((num / den) * 100).toFixed(1)) : 0);
 
+/** Normalises a workspace key: '' / null / undefined / 'MAIN' → null (main project). */
+export function normaliseWorkspaceId(id: string | null | undefined): string | null {
+  if (!id || id === 'MAIN' || id === 'ORIGINAL' || id === 'NONE') return null;
+  return id;
+}
+
+/** Builds one workspace's figures purely from that workspace's own inputs. */
+function buildWorkspace(
+  workPackageId: string | null,
+  quotedRupees: number,
+  allocatedRupees: number,
+  spendPaise: PaiseBreakdown,
+  collectedPaise: number,
+  paymentsCount: number
+): WorkspaceFinancials {
+  const quoted = toPaise(quotedRupees);
+  const allocated = toPaise(allocatedRupees);
+  const actual = spendPaise.total;
+  const expected = quoted - allocated;
+  return {
+    workPackageId,
+    quotedValue: fromPaise(quoted),
+    allocatedBudget: fromPaise(allocated),
+    spend: finalise(spendPaise),
+    actualExpenditure: fromPaise(actual),
+    disbursedSpend: fromPaise(spendPaise.disbursed),
+    remainingBudget: fromPaise(Math.max(0, allocated - actual)),
+    remainingBudgetSigned: fromPaise(allocated - actual),
+    budgetUtilizationPercent: pct(actual, allocated),
+    expectedProfit: fromPaise(expected),
+    expectedMarginPercent: pct(expected, quoted),
+    currentProfit: fromPaise(quoted - actual),
+    clientPaymentsReceived: fromPaise(collectedPaise),
+    paymentsCount,
+    outstandingReceivable: fromPaise(Math.max(0, quoted - collectedPaise)),
+    fundingGap: fromPaise(Math.max(0, actual - collectedPaise)),
+    realizedProfit: fromPaise(collectedPaise - actual),
+    isOverBudget: actual > allocated,
+    budgetOverrunAmount: fromPaise(Math.max(0, actual - allocated)),
+    hasFundingGap: actual > collectedPaise,
+  };
+}
+
 export function computeProjectFinancials(input: FinanceInput): ProjectFinancials {
-  // Scope key: null => original project, otherwise package id
-  const breakdowns = new Map<string | null, SpendBreakdown>();
-  const scope = (wpId?: string | null) => {
-    const key = wpId || null;
-    let b = breakdowns.get(key);
+  // Every record lands in exactly ONE workspace ledger: null => main project, otherwise package id.
+  const spend = new Map<string | null, PaiseBreakdown>();
+  const collected = new Map<string | null, { paise: number; count: number }>();
+  const ledger = (wpId?: string | null) => {
+    const key = normaliseWorkspaceId(wpId);
+    let b = spend.get(key);
     if (!b) {
       b = emptyBreakdown();
-      breakdowns.set(key, b);
+      spend.set(key, b);
     }
     return b;
   };
-  const consolidated = emptyBreakdown();
 
   for (const e of input.expenses) {
     if (e.status !== 'APPROVED') continue;
-    const bucket = classifyExpenseCategory(e.category);
-    const paid = e.paymentStatus === 'PAID';
-    addTo(scope(e.workPackageId), bucket, e.amount, paid);
-    addTo(consolidated, bucket, e.amount, paid);
+    addTo(ledger(e.workPackageId), classifyExpenseCategory(e.category), e.amount, e.paymentStatus === 'PAID');
   }
   for (const m of input.materials) {
     if (m.verificationStatus !== 'VERIFIED' || m.expenseId) continue;
-    const paid = m.paymentStatus === 'PAID';
-    addTo(scope(m.workPackageId), 'materials', m.totalCost, paid);
-    addTo(consolidated, 'materials', m.totalCost, paid);
+    addTo(ledger(m.workPackageId), 'materials', m.totalCost, m.paymentStatus === 'PAID');
   }
   for (const l of input.labour) {
     if (l.paymentStatus !== 'DISBURSED' || l.expenseId) continue;
-    addTo(scope(l.workPackageId), 'labour', l.totalWage, true);
-    addTo(consolidated, 'labour', l.totalWage, true);
+    addTo(ledger(l.workPackageId), 'labour', l.totalWage, true);
+  }
+  for (const p of input.payments) {
+    const key = normaliseWorkspaceId(p.workPackageId);
+    const c = collected.get(key) || { paise: 0, count: 0 };
+    c.paise += toPaise(p.amountReceived);
+    c.count += 1;
+    collected.set(key, c);
   }
 
-  // Original scope
+  // MAIN workspace: main-contract quotation + project budget + main-only records.
   const mainQuote = selectMainContractQuotation(input.quotations);
-  const originalQuoted = mainQuote?.grandTotal || 0;
-  const originalAllocated = input.budgetTotal || 0;
-  const originalSpend = finalise(scope(null));
+  const mainCollected = collected.get(null) || { paise: 0, count: 0 };
+  const main: MainWorkspaceFinancials = {
+    ...buildWorkspace(null, mainQuote?.grandTotal || 0, input.budgetTotal || 0, ledger(null), mainCollected.paise, mainCollected.count),
+    workPackageId: null,
+    mainQuotationId: mainQuote?.id || null,
+  };
 
-  // Packages
+  // One independent ledger per Extra Work Package.
   const packages: PackageFinancials[] = input.workPackages.map((wp) => {
-    const spend = finalise(scope(wp.id));
     const linked = input.quotations.filter((q) => q.workPackageId === wp.id && q.status === 'ACCEPTED');
-    const allocated = wp.allocatedBudget || 0;
-    const quoted = wp.quotationAmount || 0;
+    const c = collected.get(wp.id) || { paise: 0, count: 0 };
     return {
+      ...buildWorkspace(wp.id, wp.quotationAmount || 0, wp.allocatedBudget || 0, ledger(wp.id), c.paise, c.count),
       id: wp.id,
+      workPackageId: wp.id,
       packageCode: wp.packageCode,
       packageName: wp.packageName,
       description: wp.description,
@@ -261,62 +332,62 @@ export function computeProjectFinancials(input: FinanceInput): ProjectFinancials
       archivedAt: wp.archivedAt || null,
       startDate: wp.startDate,
       endDate: wp.endDate,
-      quotedValue: quoted,
-      allocatedBudget: allocated,
-      spend,
-      remainingBudget: round2(allocated - spend.total),
-      budgetUtilizationPercent: pct(spend.total, allocated),
-      expectedProfit: round2(quoted - allocated),
-      linkedQuotationsTotal: round2(linked.reduce((s, q) => s + (q.grandTotal || 0), 0)),
+      createdAt: wp.createdAt || null,
+      linkedQuotationsTotal: fromPaise(linked.reduce((s, q) => s + toPaise(q.grandTotal), 0)),
       linkedQuotationsCount: linked.length,
     };
   });
 
-  // Archived packages remain part of the consolidated totals: their spend is real history and
-  // excluding their quote/budget would distort profit. Deleting is only allowed for empty packages.
-  const packagesQuoted = packages.reduce((s, p) => s + p.quotedValue, 0);
-  const packagesAllocated = packages.reduce((s, p) => s + p.allocatedBudget, 0);
+  return { main, packages };
+}
 
-  const quotedValue = round2(originalQuoted + packagesQuoted);
-  const allocatedBudget = round2(originalAllocated + packagesAllocated);
-  const finalBreakdown = finalise(consolidated);
-  const actualExpenditure = finalBreakdown.total;
-  const clientPaymentsReceived = round2(input.payments.reduce((s, p) => s + (p.amountReceived || 0), 0));
-  const expectedProfit = round2(quotedValue - allocatedBudget);
+/** Returns the requested workspace (main when `workPackageId` is empty), or undefined if no such package. */
+export function selectWorkspace(f: ProjectFinancials, workPackageId?: string | null): WorkspaceFinancials | undefined {
+  const id = normaliseWorkspaceId(workPackageId);
+  return id ? f.packages.find((p) => p.id === id) : f.main;
+}
 
-  return {
-    original: {
-      quotedValue: originalQuoted,
-      allocatedBudget: originalAllocated,
-      spend: originalSpend,
-      remainingBudget: round2(originalAllocated - originalSpend.total),
-      expectedProfit: round2(originalQuoted - originalAllocated),
-      mainQuotationId: mainQuote?.id || null,
-    },
-    packages,
-    consolidated: {
-      quotedValue,
-      allocatedBudget,
-      actualExpenditure,
-      disbursedSpend: finalBreakdown.disbursed,
-      breakdown: finalBreakdown,
-      remainingBudget: Math.max(0, round2(allocatedBudget - actualExpenditure)),
-      remainingBudgetSigned: round2(allocatedBudget - actualExpenditure),
-      budgetBurnPercent: pct(actualExpenditure, allocatedBudget),
-      expectedProfit,
-      expectedMarginPercent: pct(expectedProfit, quotedValue),
-      clientPaymentsReceived,
-      outstandingReceivable: Math.max(0, round2(quotedValue - clientPaymentsReceived)),
-      fundingGap: Math.max(0, round2(actualExpenditure - clientPaymentsReceived)),
-      realizedProfit: round2(clientPaymentsReceived - actualExpenditure),
-      isOverBudget: actualExpenditure > allocatedBudget,
-      budgetOverrunAmount: Math.max(0, round2(actualExpenditure - allocatedBudget)),
-      hasFundingGap: actualExpenditure > clientPaymentsReceived,
-      packagesQuotedValue: round2(packagesQuoted),
-      packagesAllocatedBudget: round2(packagesAllocated),
-      packageCount: packages.length,
-    },
+/** Monthly verified-spend trend for ONE workspace (records of other workspaces are ignored). */
+export function computeMonthlyExpenditure(
+  records: {
+    expenses: Array<{ amount: number; status: string; expenseDate?: Date | string | null; workPackageId?: string | null }>;
+    materials: Array<{ totalCost: number; verificationStatus: string; expenseId?: string | null; deliveryDate?: Date | string | null; purchaseDate?: Date | string | null; workPackageId?: string | null }>;
+    labour: Array<{ totalWage: number; paymentStatus: string; expenseId?: string | null; workDate?: Date | string | null; workPackageId?: string | null }>;
+  },
+  workPackageId: string | null,
+  now: Date = new Date()
+) {
+  const ws = normaliseWorkspaceId(workPackageId);
+  const inWs = (r: { workPackageId?: string | null }) => normaliseWorkspaceId(r.workPackageId) === ws;
+  const map = new Map<string, { monthKey: string; month: string; expenses: number; materials: number; labour: number; totalExpenditure: number }>();
+  const add = (dateVal: Date | string | null | undefined, amount: number, type: 'expenses' | 'materials' | 'labour') => {
+    if (!dateVal || !(amount > 0)) return;
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return;
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    let e = map.get(monthKey);
+    if (!e) {
+      e = { monthKey, month: d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }), expenses: 0, materials: 0, labour: 0, totalExpenditure: 0 };
+      map.set(monthKey, e);
+    }
+    e[type] = fromPaise(toPaise(e[type]) + toPaise(amount));
+    e.totalExpenditure = fromPaise(toPaise(e.totalExpenditure) + toPaise(amount));
   };
+  records.expenses.filter((e) => e.status === 'APPROVED' && inWs(e)).forEach((e) => add(e.expenseDate, e.amount, 'expenses'));
+  records.materials
+    .filter((m) => m.verificationStatus === 'VERIFIED' && !m.expenseId && inWs(m))
+    .forEach((m) => add(m.deliveryDate || m.purchaseDate, m.totalCost, 'materials'));
+  records.labour
+    .filter((l) => l.paymentStatus === 'DISBURSED' && !l.expenseId && inWs(l))
+    .forEach((l) => add(l.workDate, l.totalWage, 'labour'));
+
+  const out = Array.from(map.values()).sort((a, b) => a.monthKey.localeCompare(b.monthKey));
+  if (out.length > 0) return out;
+  return [{
+    monthKey: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`,
+    month: now.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+    expenses: 0, materials: 0, labour: 0, totalExpenditure: 0,
+  }];
 }
 
 /** Prisma `select` fragments shared by every loader so all screens compute from identical data. */
@@ -325,14 +396,14 @@ export const financeRecordSelects = {
   workPackages: {
     select: {
       id: true, packageCode: true, packageName: true, description: true, status: true,
-      allocatedBudget: true, quotationAmount: true, isArchived: true, archivedAt: true, startDate: true, endDate: true,
+      allocatedBudget: true, quotationAmount: true, isArchived: true, archivedAt: true, startDate: true, endDate: true, createdAt: true,
     },
     orderBy: { createdAt: 'asc' as const },
   },
   expenses: { select: { amount: true, status: true, category: true, paymentStatus: true, workPackageId: true } },
   materialRecords: { select: { totalCost: true, verificationStatus: true, paymentStatus: true, expenseId: true, workPackageId: true } },
   labourRecords: { select: { totalWage: true, paymentStatus: true, expenseId: true, workPackageId: true } },
-  clientPayments: { select: { amountReceived: true } },
+  clientPayments: { select: { amountReceived: true, workPackageId: true } },
   budgets: { select: { totalAllocatedBudget: true } },
 };
 

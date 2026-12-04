@@ -6,7 +6,7 @@ import { CATEGORY_BUCKETS, SpendBreakdown } from '../../utils/financeLabels';
 
 export interface CategoryBreakdownChartProps {
   breakdown: SpendBreakdown | null | undefined;
-  /** Short context line, e.g. "Consolidated (original + 2 Extra Packages)" */
+  /** Short context line, e.g. "Main Project (original contract only)" */
   scopeLabel?: string;
   height?: number;
 }

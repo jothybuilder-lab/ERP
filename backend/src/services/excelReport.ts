@@ -386,8 +386,9 @@ function projectSummarySheet(ctx: Ctx) {
 
   if (admin) {
     sectionBand(sheet, r++, 'BUDGET & CONTRACT (ADMIN ONLY)', 3);
-    kv('Quoted Project Value', round2(fin.finalAcceptedQuotation ?? 0), 'money', 'Accepted contract value — not money received');
-    const budR = kv('Allocated Budget', round2(s.allocatedBudget ?? 0), 'money');
+    const isPkg = ctx.data.workspace?.kind === 'PACKAGE';
+    kv(isPkg ? 'Quoted Package Value' : 'Quoted Project Value', round2(fin.finalAcceptedQuotation ?? 0), 'money', 'Accepted contract value — not money received');
+    const budR = kv(isPkg ? 'Allocated Package Budget' : 'Allocated Budget', round2(s.allocatedBudget ?? 0), 'money');
     kv('Remaining Budget', { formula: `MAX(0,B${budR}-B${totalR})`, result: round2(Math.max(0, (s.allocatedBudget ?? 0) - (lab + mat + gen))) }, 'money', 'Allocated budget − total project expenses');
     kv('Budget Utilised', s.allocatedBudget > 0 ? round2(((lab + mat + gen) / s.allocatedBudget) * 100) : 0, 'percent');
 
@@ -418,7 +419,12 @@ export function buildReportWorkbook(data: any, role: Role): ExcelJS.Workbook {
   wb.created = new Date();
 
   const project = data.project;
-  const projectLine = `Project: ${project.projectName} (${project.projectCode})${project.client?.name ? `  |  Client: ${project.client.name}` : ''}`;
+  const ws = data.workspace;
+  // Every workbook states its workspace: the main project only, or one Extra Work Package + its parent project.
+  const projectLine =
+    ws?.kind === 'PACKAGE'
+      ? `Extra Work Package: ${ws.packageName}${ws.packageCode ? ` (${ws.packageCode})` : ''}  |  Parent Project: ${project.projectName} (${project.projectCode})${project.client?.name ? `  |  Client: ${project.client.name}` : ''}`
+      : `Project: ${project.projectName} (${project.projectCode}) — Main Project only${project.client?.name ? `  |  Client: ${project.client.name}` : ''}`;
   const period = periodLine(data);
   const ctx: Ctx = {
     wb,
@@ -463,7 +469,7 @@ export function buildReportWorkbook(data: any, role: Role): ExcelJS.Workbook {
         row.getCell(2).value = v; bodyCell(row.getCell(2), 'text');
       });
       const lines: Array<[string, number | null, string?]> = [
-        ['Quoted project value', s.contractValue, 'Quoted value is not money received'],
+        [ws?.kind === 'PACKAGE' ? 'Quoted package value' : 'Quoted project value', s.contractValue, 'Quoted value is not money received'],
         ['Total received to date', s.totalReceivedToDate],
         ['Outstanding amount', s.outstanding],
       ];

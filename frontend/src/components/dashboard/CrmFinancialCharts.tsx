@@ -19,8 +19,8 @@ export interface CrmFinancialChartsProps {
     id: string;
     projectCode: string;
     projectName: string;
-    finalAcceptedQuotation: number; // consolidated quoted value (incl. Extra Packages)
-    allocatedBudget: number; // consolidated allocated budget (incl. Extra Packages)
+    finalAcceptedQuotation: number; // main-project quoted value (Extra Work Packages are separate ledgers)
+    allocatedBudget: number; // main-project allocated budget
     actualExpenditure: number;
     clientPaymentsReceived: number;
     outstandingReceivable: number;
@@ -64,13 +64,13 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
       ? projectBreakdown
       : projectBreakdown.filter((p) => p.id === budgetProjectFilter || p.projectCode === budgetProjectFilter);
 
-  // Four-bucket category data: summed from each project's real breakdown (incl. Extra Packages)
+  // Four-bucket category data: summed from each project's MAIN breakdown (extra work excluded)
   const categoryData = categoryBreakdownOverride ?? sumBreakdowns(projectBreakdown.map((p) => p.categoryBreakdown));
   const packagesIncluded = projectBreakdown.reduce((s, p) => s + (p.packageCount || 0), 0);
   const defaultCategoryLabel =
     projectBreakdown.length === 1
-      ? `${projectBreakdown[0].projectName}${packagesIncluded ? ` · incl. ${packagesIncluded} Extra Package${packagesIncluded === 1 ? '' : 's'}` : ''}`
-      : `All ${projectBreakdown.length} projects${packagesIncluded ? ` · incl. ${packagesIncluded} Extra Packages` : ''}`;
+      ? `${projectBreakdown[0].projectName} · main project${packagesIncluded ? ` (${packagesIncluded} Extra Work Package${packagesIncluded === 1 ? '' : 's'} excluded)` : ''}`
+      : `All ${projectBreakdown.length} projects · main projects only${packagesIncluded ? ` (${packagesIncluded} Extra Work Packages excluded)` : ''}`;
 
   // Collection metrics computed from real data
   const totalContract = projectBreakdown.reduce((s, p) => s + (p.finalAcceptedQuotation || 0), 0);
@@ -118,7 +118,7 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
                 <BarChart3 className="w-4 h-4 text-[#184E9C] flex-shrink-0" />
                 <h3 className="text-sm font-extrabold text-slate-900">Budget vs. Actual Verified Expenditure</h3>
               </div>
-              <p className="text-xs text-slate-500 mt-0.5">Allocated budget vs. verified expenditure (incl. Extra Packages)</p>
+              <p className="text-xs text-slate-500 mt-0.5">Allocated budget vs. verified expenditure (main projects only)</p>
             </div>
             {projectBreakdown.length > 1 && (
               <div className="flex items-center gap-1.5">
@@ -207,7 +207,7 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
               <h3 className="text-sm font-extrabold text-slate-900">Project-wise Profit Comparison</h3>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Expected Profit = Quoted Value − Allocated Budget (incl. Extra Packages). Not realised profit.
+              Expected Profit = Quoted Value − Allocated Budget (main projects only). Not realised profit.
             </p>
           </div>
 
@@ -229,7 +229,7 @@ export const CrmFinancialCharts: React.FC<CrmFinancialChartsProps> = ({
                         <div className="flex justify-between gap-4"><span className="text-slate-500">Quoted Value:</span><span className="font-bold">{formatIndianCurrency(d.quoted)}</span></div>
                         <div className="flex justify-between gap-4"><span className="text-slate-500">Allocated Budget:</span><span className="font-bold">{formatIndianCurrency(d.allocated)}</span></div>
                         <div className="flex justify-between gap-4"><span className="text-slate-500">Expected Profit:</span><span className={`font-bold ${d.expectedProfit < 0 ? 'text-rose-600' : 'text-emerald-700'}`}>{formatIndianCurrency(d.expectedProfit)}</span></div>
-                        {d.packageCount > 0 && <p className="text-[10px] text-slate-500">Includes {d.packageCount} Extra Package(s)</p>}
+                        {d.packageCount > 0 && <p className="text-[10px] text-slate-500">{d.packageCount} Extra Work Package(s) tracked separately</p>}
                       </div>
                     );
                   }}

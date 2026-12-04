@@ -156,6 +156,8 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
   const isAdmin = userRole === 'ADMIN';
   const reportType: string = data.reportType;
   const project = data.project || {};
+  const ws = data.workspace || { kind: 'MAIN', label: 'Main Project (original contract only)' };
+  const isPackage = ws.kind === 'PACKAGE';
   const fin = data.financials || null;
   const summ = data.summary || {};
   const info = REPORT_TITLES[reportType] || {
@@ -174,9 +176,9 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
       `Prepared for: ${isAdmin ? 'Administration' : 'Site Operations'}`,
       isAdmin ? 'Contains commercial information' : 'Operational data only',
     ],
-    runningLabel: `${info.running}  •  ${project.projectName || ''}`,
-    footerLabel: `${info.running}  •  ${project.projectCode || ''} – ${project.projectName || ''}`,
-    metaTitle: `Jothy Builder – ${info.running} – ${project.projectName || ''}`,
+    runningLabel: `${info.running}  •  ${project.projectName || ''}${isPackage ? `  •  ${ws.packageName}` : ''}`,
+    footerLabel: `${info.running}  •  ${project.projectCode || ''} – ${project.projectName || ''}${isPackage ? ` – Extra Work: ${ws.packageName}` : ''}`,
+    metaTitle: `Jothy Builder – ${info.running} – ${project.projectName || ''}${isPackage ? ` – ${ws.packageName}` : ''}`,
     metaSubject: info.subtitle,
   });
 
@@ -184,13 +186,22 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
   const client = project.client || null;
   pdf.infoPanels([
     {
-      heading: 'PROJECT PARTICULARS',
-      rows: [
-        ['Project', `${project.projectName || '—'} (${project.projectCode || '—'})`],
-        ['Site', [project.siteAddress, project.city].filter(Boolean).join(', ') || '—'],
-        ['Type / Status', `${humanize(project.projectType)}  •  ${project.status || '—'}`],
-        ['Schedule', `${formatDate(project.plannedStartDate)} – ${formatDate(project.plannedEndDate)}`],
-      ],
+      heading: isPackage ? 'EXTRA WORK PACKAGE PARTICULARS' : 'PROJECT PARTICULARS',
+      rows: isPackage
+        ? [
+            ['Extra Work Package', `${ws.packageName || '—'}${ws.packageCode ? ` (${ws.packageCode})` : ''}`],
+            ['Parent Project', `${project.projectName || '—'} (${project.projectCode || '—'})`],
+            ['Site', [project.siteAddress, project.city].filter(Boolean).join(', ') || '—'],
+            ['Package Status', ws.status || '—'],
+            ['Schedule', `${formatDate(ws.startDate)} – ${formatDate(ws.endDate)}`],
+          ]
+        : [
+            ['Project', `${project.projectName || '—'} (${project.projectCode || '—'})`],
+            ['Workspace', 'Main project (excludes Extra Work Packages)'],
+            ['Site', [project.siteAddress, project.city].filter(Boolean).join(', ') || '—'],
+            ['Type / Status', `${humanize(project.projectType)}  •  ${project.status || '—'}`],
+            ['Schedule', `${formatDate(project.plannedStartDate)} – ${formatDate(project.plannedEndDate)}`],
+          ],
     },
     {
       heading: 'CLIENT PARTICULARS',
@@ -213,15 +224,15 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
     const cards: KpiCard[] = isAdmin
       ? [
           {
-            label: 'Contract Value',
+            label: isPackage ? 'Package Quotation' : 'Contract Value',
             value: fin.finalAcceptedQuotation ? formatINR(fin.finalAcceptedQuotation) : 'Not quoted',
-            note: (fin.packagesQuotedValue || 0) > 0 ? 'Main contract + extra packages' : 'Quoted contract baseline',
+            note: isPackage ? 'This extra work package only' : 'Main project only',
             color: C.navy,
           },
           {
-            label: 'Approved Cost Budget',
+            label: isPackage ? 'Package Budget' : 'Approved Cost Budget',
             value: formatINR(fin.allocatedBudget || 0),
-            note: (fin.packagesAllocatedBudget || 0) > 0 ? 'Main contract + extra packages' : 'Internal spending ceiling',
+            note: isPackage ? 'Package spending ceiling' : 'Main project spending ceiling',
             color: C.navy,
           },
           {
@@ -438,24 +449,28 @@ export async function renderReportPdf(data: any, userRole: Role): Promise<Buffer
     const finRows: string[][] = [];
     if (isAdmin) {
       finRows.push([
-        'Quoted contract value',
+        isPackage ? 'Package quotation value' : 'Quoted contract value',
         formatINR(fin?.finalAcceptedQuotation || 0),
-        (fin?.packagesQuotedValue || 0) > 0 ? 'Main contract + extra packages' : 'Accepted quotation baseline',
+        isPackage ? 'This extra work package only' : 'Main project only (excludes extra work)',
       ]);
-      finRows.push(['Approved cost budget – main contract', formatINR(summ.allocatedBudget || 0), 'Authorised spending limit (excludes extra packages)']);
+      finRows.push([
+        isPackage ? 'Approved package budget' : 'Approved cost budget – main project',
+        formatINR(summ.allocatedBudget || 0),
+        isPackage ? 'Authorised spending limit of this package' : 'Authorised spending limit (excludes extra work)',
+      ]);
     }
     finRows.push(
       ['Labour expenses', formatINR(summ.totalLabourCost || 0), `${labour.length} entries  •  ${formatQty(summ.totalWorkers || 0)} workers`],
       ['Material expenses', formatINR(summ.totalMaterialCost || 0), `${formatQty(summ.totalMaterialsCount || 0)} deliveries`],
       ['General / site expenses', formatINR(summ.totalGeneralExpenses || 0), `${general.length} approved vouchers`],
-      ['Total incurred expenses', formatINR(summ.totalProjectExpenses || 0), isAdmin ? `${formatPercent(summ.budgetBurnPercent || 0)} of main-contract budget` : 'Labour + material + general']
+      ['Total incurred expenses', formatINR(summ.totalProjectExpenses || 0), isAdmin ? `${formatPercent(summ.budgetBurnPercent || 0)} of ${isPackage ? 'package' : 'main-project'} budget` : 'Labour + material + general']
     );
     if (isAdmin) {
       finRows.push(
-        ['Unspent main-contract budget', formatINR(summ.remainingBudget || 0), overBy > 0 ? `Over budget by ${formatINR(overBy)}` : 'Within budget'],
+        [isPackage ? 'Unspent package budget' : 'Unspent main-project budget', formatINR(summ.remainingBudget || 0), overBy > 0 ? `Over budget by ${formatINR(overBy)}` : 'Within budget'],
         ['Client payments received', formatINR(summ.totalClientPaymentsReceived || 0), `${payments.length} receipts in period`],
-        ['Outstanding client receivable', formatINR(fin?.outstandingReceivable || 0), 'Project to date'],
-        ['Net project profit / (loss)', formatINR(fin?.realizedProfit || 0), 'Collections minus verified spend, project to date']
+        ['Outstanding client receivable', formatINR(fin?.outstandingReceivable || 0), isPackage ? 'Package to date' : 'Main project to date'],
+        [isPackage ? 'Net package profit / (loss)' : 'Net project profit / (loss)', formatINR(fin?.realizedProfit || 0), `Collections minus verified spend, ${isPackage ? 'package' : 'main project'} to date`]
       );
     }
 

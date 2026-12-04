@@ -4,7 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { apiFetch, getApiUrl, authHeaders } from '../../utils/apiClient';
 import { RejectReasonModal } from '../../components/common/RejectReasonModal';
 import { MarkPaidModal, MarkPaidPayload, paymentMethodLabel } from '../../components/common/MarkPaidModal';
-import { ExtraPackagesPanel } from '../../components/projects/ExtraPackagesPanel';
+import { ExtraPackagesPanel, usePackageLifecycle } from '../../components/projects/ExtraPackagesPanel';
+import { PackageFormModal } from '../../components/projects/PackageFormModal';
+import { WorkspaceSelector } from '../../components/projects/WorkspaceSelector';
 import { WorkPackageQuotationModal } from '../../components/projects/WorkPackageQuotationModal';
 import { CategoryBreakdownChart } from '../../components/dashboard/CategoryBreakdownChart';
 import {
@@ -23,6 +25,7 @@ import {
   usePaymentsQuery,
   useQuotationsQuery,
   useProjectUpdatesQuery,
+  useWorkPackageDetailQuery,
   invalidateCache,
 } from '../../hooks/useQueries';
 import { formatIndianCurrency } from '../../utils/currencyFormatter';
@@ -59,6 +62,12 @@ import {
   Printer,
   Download,
   Filter,
+  Pencil,
+  Archive,
+  RotateCcw,
+  History,
+  LayoutDashboard,
+  BarChart3,
 } from 'lucide-react';
 import {
   BarChart,
@@ -78,6 +87,8 @@ import {
 
 export type WorkspaceTab =
   | 'assignments'
+  | 'overview'
+  | 'reports'
   | 'financial'
   | 'packages'
   | 'expenses'
@@ -87,12 +98,35 @@ export type WorkspaceTab =
   | 'quotations'
   | 'updates';
 
-const ADMIN_TABS: WorkspaceTab[] = ['financial', 'packages', 'expenses', 'materials', 'labour', 'payments', 'quotations', 'updates'];
-const ENGINEER_TABS: WorkspaceTab[] = ['assignments', 'expenses', 'materials', 'labour', 'updates'];
+/**
+ * A project has one MAIN workspace and one workspace per Extra Work Package. Every workspace is an
+ * independent ledger: records, quotation, budget, collections and profitability are never mixed.
+ */
+const ADMIN_MAIN_TABS: WorkspaceTab[] = ['financial', 'packages', 'expenses', 'materials', 'labour', 'payments', 'quotations', 'updates', 'reports'];
+const ADMIN_PACKAGE_TABS: WorkspaceTab[] = ['overview', 'financial', 'quotations', 'expenses', 'materials', 'labour', 'payments', 'updates', 'reports'];
+const ENGINEER_MAIN_TABS: WorkspaceTab[] = ['assignments', 'expenses', 'materials', 'labour', 'updates'];
+const ENGINEER_PACKAGE_TABS: WorkspaceTab[] = ['overview', 'expenses', 'materials', 'labour', 'updates'];
 
-/** Records belong to a scope: 'all' (consolidated), 'original' (no package) or a package id. */
-const inScope = (record: any, scope: string) =>
-  scope === 'all' ? true : scope === 'original' ? !record.workPackageId : record.workPackageId === scope;
+export const tabsFor = (isAdmin: boolean, isPackage: boolean): WorkspaceTab[] =>
+  isAdmin ? (isPackage ? ADMIN_PACKAGE_TABS : ADMIN_MAIN_TABS) : isPackage ? ENGINEER_PACKAGE_TABS : ENGINEER_MAIN_TABS;
+const defaultTabFor = (isAdmin: boolean, isPackage: boolean): WorkspaceTab =>
+  isPackage ? 'overview' : isAdmin ? 'financial' : 'assignments';
+
+/** Workspace from the URL: ?ws=<packageId> (or the legacy ?scope=<packageId>); anything else = main project. */
+export const workspaceFromParams = (params: URLSearchParams): string | null => {
+  const ws = params.get('ws');
+  if (ws && ws !== 'main') return ws;
+  const legacy = params.get('scope');
+  return legacy && legacy !== 'all' && legacy !== 'original' ? legacy : null;
+};
+
+const REPORT_TYPES = [
+  { value: 'PROJECT_SUMMARY', label: 'Financial Summary' },
+  { value: 'COMPLETE_EXPENSE', label: 'Complete Expense Report' },
+  { value: 'LABOUR', label: 'Labour Report' },
+  { value: 'MATERIALS', label: 'Materials Report' },
+  { value: 'CLIENT_PAYMENTS', label: 'Client Payments Report' },
+];
 
 export const ProjectWorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
@@ -100,13 +134,15 @@ export const ProjectWorkspacePage: React.FC = () => {
   const { isAdmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  // Tab + package scope live in the URL (?tab=&scope=) so deep links, refresh and the
-  // Site Engineer dashboard shortcuts all open the right section of the right project.
-  const allowedTabs = isAdmin ? ADMIN_TABS : ENGINEER_TABS;
+  // Workspace + tab live in the URL (?ws=&tab=) so deep links, refresh, notifications and the
+  // Site Engineer shortcuts all open the right section of the right workspace.
+  const workspaceId = workspaceFromParams(searchParams); // null = main project
+  const isPackageWs = Boolean(workspaceId);
+  const wsKey = workspaceId || 'MAIN'; // API workspace filter value
+  const allowedTabs = tabsFor(isAdmin, isPackageWs);
   const requestedTab = searchParams.get('tab') as WorkspaceTab | null;
   const activeTab: WorkspaceTab =
-    requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : isAdmin ? 'financial' : 'assignments';
-  const scope = searchParams.get('scope') || 'all';
+    requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : defaultTabFor(isAdmin, isPackageWs);
 
   const updateParams = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams);
@@ -114,7 +150,11 @@ export const ProjectWorkspacePage: React.FC = () => {
     setSearchParams(next, { replace: true });
   };
   const setActiveTab = (tab: WorkspaceTab) => updateParams({ tab });
-  const setScope = (s: string) => updateParams({ scope: s === 'all' ? null : s });
+  /** Switch the whole page to another workspace; keep the current tab when it exists there. */
+  const setWorkspace = (id: string | null) => {
+    const keepTab = tabsFor(isAdmin, Boolean(id)).includes(activeTab) && activeTab !== 'packages' && activeTab !== 'assignments';
+    updateParams({ ws: id, scope: null, tab: keepTab ? activeTab : null });
+  };
 
   // TanStack Query: Load-Once & Smart Cache
   const { data: project, isLoading: isProjectLoading, error: projectError } = useProjectDetailQuery(projectId || '');
@@ -122,42 +162,36 @@ export const ProjectWorkspacePage: React.FC = () => {
   const error = projectError ? (projectError as any).message || 'Failed to load project details.' : null;
 
   // Tab Data Queries (Instant Display from Cache, Silent Background Updates)
+  // Every list is filtered by the SERVER to the selected workspace (?workPackageId=MAIN|<id>).
   const { data: rawExpenses = [] } = useExpensesQuery(
-    projectId ? { projectId } : undefined,
+    projectId ? { projectId, workPackageId: wsKey } : undefined,
     { enabled: Boolean(projectId) }
   );
-  const allExpenses = Array.isArray(rawExpenses) ? rawExpenses : rawExpenses?.expenses || [];
+  const expenses: any[] = Array.isArray(rawExpenses) ? rawExpenses : rawExpenses?.expenses || [];
 
   const { data: rawMaterials = [] } = useMaterialsQuery(
-    projectId ? { projectId } : undefined,
+    projectId ? { projectId, workPackageId: wsKey } : undefined,
     { enabled: Boolean(projectId) }
   );
-  const allMaterials = Array.isArray(rawMaterials) ? rawMaterials : [];
+  const materials: any[] = Array.isArray(rawMaterials) ? rawMaterials : [];
 
-  const { data: allLabourRecords = [] } = useLabourQuery(
-    projectId,
-    Boolean(projectId)
+  const { data: labourRecords = [] } = useLabourQuery(projectId, Boolean(projectId), wsKey);
+
+  const { data: payments = [] } = usePaymentsQuery(projectId, Boolean(projectId && isAdmin), wsKey);
+
+  // Quotation documents of the whole project; split per workspace below (display only — the
+  // workspace quotation VALUE comes from the server-side finance engine).
+  const { data: allQuotations = [] } = useQuotationsQuery(projectId, Boolean(projectId && isAdmin));
+  const quotations: any[] = useMemo(
+    () =>
+      (allQuotations as any[]).filter((q: any) => (workspaceId ? q.workPackageId === workspaceId : !q.workPackageId)),
+    [allQuotations, workspaceId]
   );
 
-  // Records shown in the Expenses / Materials / Labour tabs follow the selected package scope
-  const expenses = useMemo(() => allExpenses.filter((r: any) => inScope(r, scope)), [allExpenses, scope]);
-  const materials = useMemo(() => allMaterials.filter((r: any) => inScope(r, scope)), [allMaterials, scope]);
-  const labourRecords = useMemo(() => allLabourRecords.filter((r: any) => inScope(r, scope)), [allLabourRecords, scope]);
+  const { data: updates = [] } = useProjectUpdatesQuery(projectId, Boolean(projectId), wsKey);
 
-  const { data: payments = [] } = usePaymentsQuery(
-    projectId,
-    Boolean(projectId && isAdmin)
-  );
-
-  const { data: quotations = [] } = useQuotationsQuery(
-    projectId,
-    Boolean(projectId && isAdmin)
-  );
-
-  const { data: updates = [] } = useProjectUpdatesQuery(
-    projectId,
-    Boolean(projectId)
-  );
+  // Package workspace details (Admin): quotation documents + quotation / budget change history
+  const { data: packageDetail, isLoading: isPackageDetailLoading } = useWorkPackageDetailQuery(projectId, workspaceId, isAdmin);
 
   const [selectedMaterialCategory, setSelectedMaterialCategory] = useState<string | null>(null);
 
@@ -256,9 +290,20 @@ export const ProjectWorkspacePage: React.FC = () => {
   const [updChallenges, setUpdChallenges] = useState('');
   const [updNotes, setUpdNotes] = useState('');
 
+  // Extra Work Package create / edit (Strictly Admin)
+  const [packageForm, setPackageForm] = useState<{ open: boolean; editing: any | null }>({ open: false, editing: null });
+
+  // Report generation (Admin)
+  const [reportType, setReportType] = useState('PROJECT_SUMMARY');
+  const [reportBusy, setReportBusy] = useState<string | null>(null);
+
   // Work package quotation generator (Strictly Admin) — form state lives in WorkPackageQuotationModal
   const [isAddQuotationOpen, setIsAddQuotationOpen] = useState(false);
   const [quotationDefaultPkgId, setQuotationDefaultPkgId] = useState<string>('');
+
+  // "Mark as Paid" target (expenses, materials, labour wages). Must stay above the early
+  // returns below: every hook has to run on every render, including the loading render.
+  const [payTarget, setPayTarget] = useState<{ type: 'expense' | 'material' | 'labour'; rec: any } | null>(null);
 
   // Toast
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -268,10 +313,13 @@ export const ProjectWorkspacePage: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  // New records default to the package currently being viewed (or the original project)
+  // New records are always recorded in the workspace currently open (main project or this package)
   useEffect(() => {
-    setRecordPackageId(scope !== 'all' && scope !== 'original' ? scope : '');
-  }, [scope]);
+    setRecordPackageId(workspaceId || '');
+  }, [workspaceId]);
+
+  // Package archive / restore / delete (with confirmation). Must run on every render (hook).
+  const lifecycle = usePackageLifecycle(projectId || '', (m) => showToast(m), () => setWorkspace(null));
 
   // Only active (non-archived) packages can receive new records
   const activePackages: any[] = useMemo(
@@ -301,52 +349,50 @@ export const ProjectWorkspacePage: React.FC = () => {
     );
   }
 
-  // Financial figures come straight from the backend's single finance engine (Admin only —
-  // the Site Engineer payload contains no financial fields at all).
-  // Consolidated = original contract + all Extra Packages, each record counted once.
-  const quotationAmount = Number(project.totalQuotedValue ?? project.finalAcceptedQuotationAmount ?? 0);
-  const allocatedBudget = Number(project.allocatedBudget ?? 0);
-  const approvedExpenditure = Number(project.actualExpenditure ?? 0);
+  const allPackages: any[] = project.workPackages || [];
+  const selectedPackage: any = workspaceId ? allPackages.find((p: any) => p.id === workspaceId) || null : null;
+
+  // Unknown / foreign / deleted package id in the URL: never fall back to another ledger silently.
+  if (workspaceId && !selectedPackage) {
+    return (
+      <div className="max-w-2xl mx-auto my-12 p-6 bg-white border border-amber-200 rounded-2xl shadow-sm text-center space-y-4">
+        <Layers className="w-12 h-12 text-amber-500 mx-auto" />
+        <h2 className="text-lg font-bold text-slate-900">Extra Work Package Not Found</h2>
+        <p className="text-sm text-slate-600">
+          This Extra Work Package does not exist in "{project.projectName}" (it may have been deleted{!isAdmin ? ' or archived' : ''}).
+        </p>
+        <Button variant="primary" onClick={() => setWorkspace(null)}>
+          Open Main Project
+        </Button>
+      </div>
+    );
+  }
+
+  const isReadOnlyWs = Boolean(selectedPackage?.isArchived);
+  const workspaceLabel = selectedPackage
+    ? `Extra Work Package: ${selectedPackage.packageName}${selectedPackage.packageCode ? ` (${selectedPackage.packageCode})` : ''}`
+    : 'Main Project (original contract only)';
+
+  // Financial figures of the SELECTED workspace only, straight from the backend finance engine
+  // (Admin only — the Site Engineer payload contains no financial fields at all).
+  // Main project and every Extra Work Package are independent: nothing is ever added together.
+  const wsFin: any = isAdmin ? (selectedPackage || project.workspaces?.main || {}) : {};
+  const quotationAmount = Number(wsFin.quotedValue ?? 0);
+  const allocatedBudget = Number(wsFin.allocatedBudget ?? 0);
+  const approvedExpenditure = Number(wsFin.actualExpenditure ?? 0);
   const remainingBudget = Math.max(0, allocatedBudget - approvedExpenditure);
   const currentEstimatedProfit = quotationAmount - approvedExpenditure;
-  const expectedProfit = Number(project.expectedProfit ?? quotationAmount - allocatedBudget);
+  const expectedProfit = Number(wsFin.expectedProfit ?? quotationAmount - allocatedBudget);
   const budgetUtilization = allocatedBudget > 0 ? Number(((approvedExpenditure / allocatedBudget) * 100).toFixed(1)) : 0;
-  // Client Funding = actual recorded client payments (never the quotation amount)
-  const clientPayments = Number(project.clientPaymentsReceived ?? 0);
+  // Client Funding = actual recorded client payments of this workspace (never the quotation amount)
+  const clientPayments = Number(wsFin.clientPaymentsReceived ?? 0);
   const outstandingClientReceivable = Math.max(0, quotationAmount - clientPayments);
   const fundingGap = Math.max(0, approvedExpenditure - clientPayments);
   const isOverBudget = isAdmin && approvedExpenditure > allocatedBudget;
   const isBudgetWarning = budgetUtilization >= 85 && !isOverBudget;
   const hasFundingGap = approvedExpenditure > clientPayments;
-
-  const allPackages: any[] = project.workPackages || [];
-  const scopedPackage = scope !== 'all' && scope !== 'original' ? allPackages.find((p: any) => p.id === scope) : null;
-  const scopeLabel =
-    scope === 'original'
-      ? 'Original Project only'
-      : scopedPackage
-      ? `Extra Package: ${scopedPackage.packageName}`
-      : allPackages.length > 0
-      ? `Consolidated: original project + ${allPackages.length} Extra Package${allPackages.length === 1 ? '' : 's'}`
-      : 'Whole project';
-
-  // Figures for the currently selected scope (consolidated / original / single package)
-  // Note: Site Engineer responses omit financial/spend fields, so guard nested accesses safely.
-  const scopedFin = scopedPackage
-    ? {
-        quoted: Number(scopedPackage.quotedValue || 0),
-        allocated: Number(scopedPackage.allocatedBudget || 0),
-        actual: Number(scopedPackage.spend?.total || 0),
-        breakdown: scopedPackage.spend,
-      }
-    : scope === 'original'
-    ? {
-        quoted: Number(project.originalQuotedValue || 0),
-        allocated: Number(project.originalAllocatedBudget || 0),
-        actual: Number(project.originalSpend?.total || 0),
-        breakdown: project.originalSpend,
-      }
-    : { quoted: quotationAmount, allocated: allocatedBudget, actual: approvedExpenditure, breakdown: project.categoryBreakdown };
+  const wsBreakdown = wsFin.spend;
+  const wsMonthly: any[] = wsFin.monthlyExpenditure || [];
 
   const packageNameOf = (wpId?: string | null) =>
     wpId ? allPackages.find((p: any) => p.id === wpId)?.packageName || 'Extra Package' : null;
@@ -579,6 +625,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          workPackageId: workspaceId,
           amountReceived: parseFloat(payAmount),
           paymentDate: payDate,
           milestoneName: payMilestone.trim(),
@@ -613,6 +660,7 @@ export const ProjectWorkspacePage: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({
           projectId,
+          workPackageId: workspaceId,
           workCompleted: updCompleted.trim(),
           workInProgress: updInProgress.trim(),
           challenges: updChallenges.trim() || undefined,
@@ -665,6 +713,53 @@ export const ProjectWorkspacePage: React.FC = () => {
     window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
   };
 
+  /** Downloads a PDF / Excel report of the CURRENT workspace only (main project or this package). */
+  const downloadWorkspaceReport = async (format: 'pdf' | 'excel') => {
+    setReportBusy(format);
+    try {
+      const params = new URLSearchParams({ projectId: projectId || '', reportType, period: 'all', workPackageId: wsKey });
+      const res = await fetch(getApiUrl(`/api/reports/${format}?${params.toString()}`), { headers: authHeaders(), credentials: 'include' });
+      if (!res.ok) {
+        let message = 'Failed to generate the report.';
+        try {
+          const body = await res.json();
+          if (body?.message) message = body.message;
+        } catch {
+          /* non-JSON error body */
+        }
+        throw new Error(message);
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const wsSlug = selectedPackage ? (selectedPackage.packageCode || 'ExtraWork') : 'Main';
+      a.href = url;
+      a.download = `${project.projectCode}-${wsSlug}-${reportType}.${format === 'pdf' ? 'pdf' : 'xlsx'}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => window.URL.revokeObjectURL(url), 0);
+      showToast(`${format === 'pdf' ? 'PDF' : 'Excel'} report for ${selectedPackage ? `"${selectedPackage.packageName}"` : 'the main project'} downloaded.`);
+    } catch (err: any) {
+      alert(err.message || 'Failed to generate the report.');
+    } finally {
+      setReportBusy(null);
+    }
+  };
+
+  /** Sets the package quotation value from one of its quotation documents (audited, package only). */
+  const handleAdoptPackageQuotation = async (q: any) => {
+    if (!selectedPackage) return;
+    if (!window.confirm(`Set the quotation value of "${selectedPackage.packageName}" to ${formatIndianCurrency(q.grandTotal)} (from ${q.quotationNumber})? The main project is not affected.`)) return;
+    const res = await apiFetch<any>(`/api/projects/${projectId}/work-packages/${selectedPackage.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ quotationAmount: q.grandTotal, reason: `Adopted quotation document ${q.quotationNumber}` }),
+    });
+    if (!res.success) return alert(res.message || 'Failed to update the package quotation.');
+    showToast(`Package quotation set to ${formatIndianCurrency(q.grandTotal)}.`);
+    await invalidateCache.afterProjectChange(projectId);
+  };
+
   const handleDownloadQuotationPdf = async (quotationId: string, quoteNum?: string) => {
     try {
       await downloadQuotationPdfFile(quotationId, quoteNum);
@@ -690,7 +785,7 @@ export const ProjectWorkspacePage: React.FC = () => {
   };
 
   // Payment confirmation ("Mark as Paid") is a separate Admin action from approval, for expenses, materials and labour wages
-  const [payTarget, setPayTarget] = useState<{ type: 'expense' | 'material' | 'labour'; rec: any } | null>(null);
+  // (payTarget state is declared with the other hooks above the loading/error early returns.)
   const submitPayment = async (payload: MarkPaidPayload) => {
     if (!payTarget) return;
     const { type, rec } = payTarget;
@@ -936,8 +1031,23 @@ export const ProjectWorkspacePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Header Actions */}
-        {isAdmin && (
+        {/* Header Actions — package workspace: edit the package's own quotation / budget */}
+        {isAdmin && selectedPackage && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!selectedPackage.isArchived && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setPackageForm({ open: true, editing: selectedPackage })}
+                className="border-teal-200 hover:bg-teal-50 text-teal-900 font-bold"
+              >
+                <Pencil className="w-4 h-4 mr-1.5 text-teal-700" /> Edit Package Quotation & Budget
+              </Button>
+            )}
+          </div>
+        )}
+        {/* Header Actions — main project */}
+        {isAdmin && !selectedPackage && (
           <div className="flex items-center gap-2.5">
             <Button
               variant="outline"
@@ -965,16 +1075,58 @@ export const ProjectWorkspacePage: React.FC = () => {
         )}
       </div>
 
+      {/* Workspace selector: [Main Project] [Extra Work 1] [Extra Work 2] … [+ Add Extra Work] */}
+      <WorkspaceSelector
+        selectedId={workspaceId}
+        packages={allPackages}
+        onSelect={setWorkspace}
+        onAddExtraWork={isAdmin ? () => setPackageForm({ open: true, editing: null }) : undefined}
+      />
+
+      {/* What is being viewed — always explicit, so main and extra work are never confused */}
+      <div
+        className={`px-4 py-3 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+          selectedPackage ? 'bg-teal-50 border-teal-200 text-teal-950' : 'bg-indigo-50/60 border-indigo-100 text-indigo-950'
+        }`}
+        role="status"
+      >
+        <div className="min-w-0">
+          <p className="text-[10px] font-extrabold uppercase tracking-wider opacity-70">You are viewing</p>
+          <p className="text-sm font-black break-words">
+            {selectedPackage ? (
+              <>
+                Extra Work: {selectedPackage.packageName}
+                {selectedPackage.packageCode && <span className="ml-2 font-mono text-xs font-bold opacity-80">{selectedPackage.packageCode}</span>}
+              </>
+            ) : (
+              'Main Project'
+            )}
+          </p>
+          <p className="text-[11px] opacity-80">
+            {selectedPackage
+              ? `Part of ${project.projectName} · Client: ${project.client?.name || '—'}. Independent records & figures — not added to the main project.`
+              : allPackages.length > 0
+              ? `Original contract only. ${allPackages.length} Extra Work Package${allPackages.length === 1 ? '' : 's'} kept in separate workspaces.`
+              : 'Original contract records and figures.'}
+          </p>
+        </div>
+        {isReadOnlyWs && (
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700 flex-shrink-0">
+            <Archive className="w-3.5 h-3.5" /> Archived — read only
+          </span>
+        )}
+      </div>
+
       {/* Critical Budget / Funding Gap Alerts */}
       {isOverBudget && (
         <div className="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl flex items-start gap-3.5 text-rose-950">
           <AlertCircle className="w-6 h-6 text-rose-600 flex-shrink-0 mt-0.5" />
           <div className="space-y-1 text-xs">
             <h4 className="font-extrabold text-sm text-rose-900">
-              CRITICAL DANGER ALERT: Allocated Project Budget Exceeded!
+              CRITICAL DANGER ALERT: {selectedPackage ? 'Extra Work Package' : 'Allocated Project'} Budget Exceeded!
             </h4>
             <p>
-              Total verified expenditure on this project ({formatIndianCurrency(approvedExpenditure)}) has exceeded
+              Total verified expenditure on this {selectedPackage ? 'extra work package' : 'project'} ({formatIndianCurrency(approvedExpenditure)}) has exceeded
               its approved internal spending limit ({formatIndianCurrency(allocatedBudget)}) by{' '}
               <strong>{formatIndianCurrency(approvedExpenditure - allocatedBudget)}</strong>. Immediate administrative review is required.
             </p>
@@ -1009,6 +1161,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={() => setIsAddPaymentOpen(true)}
+              disabled={isReadOnlyWs}
               className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs"
             >
               <CreditCard className="w-3.5 h-3.5 mr-1" /> Record Client Payment
@@ -1021,16 +1174,19 @@ export const ProjectWorkspacePage: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-1.5 flex flex-wrap gap-1.5">
         {[
           { key: 'assignments', label: 'Assignments', icon: ShieldCheck },
+          { key: 'overview', label: 'Package Overview', icon: LayoutDashboard },
           { key: 'financial', label: 'Financial Overview', icon: TrendingUp },
-          { key: 'packages', label: `Extra Packages${allPackages.length ? ` (${allPackages.filter((p: any) => !p.isArchived).length})` : ''}`, icon: Layers },
+          { key: 'packages', label: `All Extra Work${allPackages.length ? ` (${allPackages.filter((p: any) => !p.isArchived).length})` : ''}`, icon: Layers },
+          { key: 'quotations', label: selectedPackage ? 'Package Quotation' : 'Quotations', icon: FileSpreadsheet },
           { key: 'expenses', label: 'Expenses', icon: Receipt },
           { key: 'materials', label: 'Materials Delivered', icon: Package },
           { key: 'labour', label: 'Labour & Attendance', icon: Users },
           { key: 'payments', label: 'Client Payments', icon: CreditCard },
-          { key: 'quotations', label: 'Quotations', icon: FileSpreadsheet },
           { key: 'updates', label: 'Daily Progress Updates', icon: FileText },
+          { key: 'reports', label: 'Reports & Exports', icon: BarChart3 },
         ]
           .filter((tab) => allowedTabs.includes(tab.key as WorkspaceTab))
+          .sort((a, b) => allowedTabs.indexOf(a.key as WorkspaceTab) - allowedTabs.indexOf(b.key as WorkspaceTab))
           .map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.key;
@@ -1050,39 +1206,6 @@ export const ProjectWorkspacePage: React.FC = () => {
           );
         })}
       </div>
-
-      {/* Scope switcher: Whole project ▸ Original project ▸ individual Extra Packages */}
-      {allPackages.length > 0 && ['financial', 'expenses', 'materials', 'labour'].includes(activeTab) && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-3 flex flex-col sm:flex-row sm:items-center gap-2">
-          <span className="text-[11px] font-extrabold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 flex-shrink-0">
-            <Layers className="w-3.5 h-3.5" /> Viewing:
-          </span>
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Project scope">
-            {[
-              { id: 'all', label: 'Whole Project' },
-              { id: 'original', label: 'Original Project' },
-              ...allPackages
-                .filter((p: any) => !p.isArchived || p.id === scope)
-                .map((p: any) => ({ id: p.id, label: p.packageName })),
-            ].map((s) => (
-              <button
-                key={s.id}
-                role="tab"
-                aria-selected={scope === s.id}
-                onClick={() => setScope(s.id)}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors max-w-[220px] truncate ${
-                  scope === s.id
-                    ? 'bg-indigo-900 text-white border-indigo-900'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                }`}
-                title={s.label}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* ASSIGNMENTS (Site Engineer landing tab — operational details only, no financials) */}
       {!isAdmin && activeTab === 'assignments' && (
@@ -1142,7 +1265,7 @@ export const ProjectWorkspacePage: React.FC = () => {
           projectId={projectId}
           project={project}
           onToast={showToast}
-          onViewRecords={(pkgId, tab) => updateParams({ tab, scope: pkgId })}
+          onOpenWorkspace={(pkgId) => setWorkspace(pkgId)}
           onCreateQuotation={(pkgId) => {
             setQuotationDefaultPkgId(pkgId);
             setIsAddQuotationOpen(true);
@@ -1161,22 +1284,16 @@ export const ProjectWorkspacePage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             {[
               {
-                label: 'Total Quoted Value',
+                label: selectedPackage ? 'Package Quotation' : 'Total Quoted Value',
                 value: formatIndianCurrency(quotationAmount),
-                sub:
-                  allPackages.length > 0
-                    ? `Original ${formatIndianCurrency(project.originalQuotedValue || 0)} + Packages ${formatIndianCurrency(project.packagesQuotedValue || 0)}`
-                    : 'Accepted client contract value',
+                sub: selectedPackage ? 'This extra work package only' : 'Main contract only (extra work excluded)',
                 tone: 'text-indigo-950',
                 border: 'border-indigo-100',
               },
               {
                 label: 'Allocated Budget',
                 value: formatIndianCurrency(allocatedBudget),
-                sub:
-                  allPackages.length > 0
-                    ? `Original ${formatIndianCurrency(project.originalAllocatedBudget || 0)} + Packages ${formatIndianCurrency(project.packagesAllocatedBudget || 0)}`
-                    : 'Approved internal spending ceiling',
+                sub: selectedPackage ? 'Package spending ceiling' : 'Main project spending ceiling',
                 tone: 'text-slate-900',
                 border: 'border-slate-200',
               },
@@ -1260,20 +1377,16 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <CardTitle className="text-sm font-bold text-slate-900">
                   Quoted Value · Allocated Budget · Client Collections · Actual Expenditure
                 </CardTitle>
-                <p className="text-[11px] text-slate-500 mt-0.5">{scopeLabel}</p>
+                <p className="text-[11px] text-slate-500 mt-0.5">{workspaceLabel}</p>
               </CardHeader>
               <CardContent className="px-0 pb-0 pt-4">
                 {(() => {
-                  // Order fixed by requirement: Quoted → Allocated → Collections → Actual.
-                  // Collections are recorded at project level, so they are shown for the whole project only.
-                  const showCollections = scope === 'all';
+                  // Order fixed by requirement: Quoted → Allocated → Collections → Actual (this workspace only).
                   const series = [
-                    { key: 'quoted', label: 'Quoted Value', value: scopedFin.quoted, color: SERIES_COLORS.quoted },
-                    { key: 'allocated', label: 'Allocated Budget', value: scopedFin.allocated, color: SERIES_COLORS.allocated },
-                    ...(showCollections
-                      ? [{ key: 'collections', label: 'Client Collections', value: clientPayments, color: SERIES_COLORS.collections }]
-                      : []),
-                    { key: 'actual', label: 'Actual Expenditure', value: scopedFin.actual, color: SERIES_COLORS.actual },
+                    { key: 'quoted', label: 'Quoted Value', value: quotationAmount, color: SERIES_COLORS.quoted },
+                    { key: 'allocated', label: 'Allocated Budget', value: allocatedBudget, color: SERIES_COLORS.allocated },
+                    { key: 'collections', label: 'Client Collections', value: clientPayments, color: SERIES_COLORS.collections },
+                    { key: 'actual', label: 'Actual Expenditure', value: approvedExpenditure, color: SERIES_COLORS.actual },
                   ];
                   return (
                     <>
@@ -1318,17 +1431,17 @@ export const ProjectWorkspacePage: React.FC = () => {
                 <CardTitle className="text-sm font-bold text-slate-900">Category-wise Expenditure</CardTitle>
               </CardHeader>
               <CardContent className="px-0 pb-0 pt-4">
-                <CategoryBreakdownChart breakdown={scopedFin.breakdown} scopeLabel={scopeLabel} />
+                <CategoryBreakdownChart breakdown={wsBreakdown} scopeLabel={workspaceLabel} />
               </CardContent>
             </Card>
           </div>
 
           <Card className="p-5">
             <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100">
-              <CardTitle className="text-sm font-bold text-slate-900">Project Financial Health Breakdown</CardTitle>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                Whole project{allPackages.length > 0 ? ' (original + Extra Packages)' : ''}
-              </p>
+              <CardTitle className="text-sm font-bold text-slate-900">
+                {selectedPackage ? 'Package' : 'Project'} Financial Health Breakdown
+              </CardTitle>
+              <p className="text-[11px] text-slate-500 mt-0.5">{workspaceLabel}</p>
             </CardHeader>
             <CardContent className="px-0 pb-0 pt-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -1361,10 +1474,10 @@ export const ProjectWorkspacePage: React.FC = () => {
             <CardHeader className="px-0 pt-0 pb-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <CardTitle className="text-sm font-bold text-slate-900">
-                  Monthly Project Expenses
+                  Monthly {selectedPackage ? 'Package' : 'Project'} Expenses
                 </CardTitle>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Chronological expenditure trajectory for this project (verified expenses, materials, and disbursed labour)
+                  Verified expenses, materials and disbursed labour of {selectedPackage ? 'this extra work package' : 'the main project'} only
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -1377,11 +1490,7 @@ export const ProjectWorkspacePage: React.FC = () => {
               <div className="h-72">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart
-                    data={
-                      project.monthlyExpenditure && project.monthlyExpenditure.length > 0
-                        ? project.monthlyExpenditure
-                        : [{ month: 'Current', totalExpenditure: approvedExpenditure }]
-                    }
+                    data={wsMonthly.length > 0 ? wsMonthly : [{ month: 'Current', totalExpenditure: approvedExpenditure }]}
                     margin={{ top: 15, right: 30, left: 15, bottom: 5 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
@@ -1430,13 +1539,15 @@ export const ProjectWorkspacePage: React.FC = () => {
             <div>
               <h3 className="text-base font-bold text-slate-900">Project Expense Records</h3>
               <p className="text-xs text-slate-500">
-                {allPackages.length > 0 ? `${scopeLabel} · ` : ''}Expenses submitted by site engineers and reviewed by admin
+                {workspaceLabel} · Expenses submitted by site engineers and reviewed by admin
               </p>
             </div>
             <Button
               variant="primary"
               size="sm"
               onClick={() => setIsAddExpenseOpen(true)}
+              disabled={isReadOnlyWs}
+              title={isReadOnlyWs ? 'This Extra Work Package is archived (read only)' : undefined}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Submit New Expense
@@ -1614,6 +1725,8 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={() => setIsAddMaterialOpen(true)}
+              disabled={isReadOnlyWs}
+              title={isReadOnlyWs ? 'This Extra Work Package is archived (read only)' : undefined}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Log Material Delivery
@@ -1838,6 +1951,8 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={() => setIsAddLabourOpen(true)}
+              disabled={isReadOnlyWs}
+              title={isReadOnlyWs ? 'This Extra Work Package is archived (read only)' : undefined}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Record Labour Log
@@ -2000,13 +2115,15 @@ export const ProjectWorkspacePage: React.FC = () => {
             <div>
               <h3 className="text-base font-bold text-slate-900">Client Payments & Inflows</h3>
               <p className="text-xs text-slate-500">
-                Track client billing receipts, milestones, and monitor contractor funding gaps
+                {workspaceLabel} · Collections recorded here count for this workspace only
               </p>
             </div>
             <Button
               variant="primary"
               size="sm"
               onClick={() => setIsAddPaymentOpen(true)}
+              disabled={isReadOnlyWs}
+              title={isReadOnlyWs ? 'This Extra Work Package is archived (read only)' : undefined}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Record Client Payment
@@ -2016,7 +2133,7 @@ export const ProjectWorkspacePage: React.FC = () => {
           {/* Payment Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-              <span className="text-[11px] font-bold text-slate-500 uppercase">Final Contract Amount</span>
+              <span className="text-[11px] font-bold text-slate-500 uppercase">{selectedPackage ? 'Package Quotation' : 'Final Contract Amount'}</span>
               <span className="text-xl font-black text-indigo-950 font-mono block mt-1">
                 {formatIndianCurrency(quotationAmount)}
               </span>
@@ -2055,7 +2172,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   {payments.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-10 text-center text-slate-400">
-                        No client payment receipts recorded for this project yet.
+                        No client payment receipts recorded for {selectedPackage ? 'this extra work package' : 'the main project'} yet.
                       </td>
                     </tr>
                   ) : (
@@ -2108,21 +2225,26 @@ export const ProjectWorkspacePage: React.FC = () => {
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Contract & Work Package Quotations</h3>
+              <h3 className="text-base font-bold text-slate-900">
+                {selectedPackage ? `Quotation — ${selectedPackage.packageName}` : 'Main Contract Quotations'}
+              </h3>
               <p className="text-xs text-slate-500">
-                Itemised client quotations and work package / additional construction estimates outside original contract.
+                {selectedPackage
+                  ? `Package quotation value: ${formatIndianCurrency(quotationAmount)}. Quotation documents below belong to this package only.`
+                  : 'Main contract quotations. Extra work quotations live in their own package workspace.'}
               </p>
             </div>
             <Button
               variant="primary"
               size="sm"
+              disabled={isReadOnlyWs}
               onClick={() => {
-                setQuotationDefaultPkgId('');
+                setQuotationDefaultPkgId(workspaceId || '');
                 setIsAddQuotationOpen(true);
               }}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
-              <Plus className="w-4 h-4 mr-1.5" /> Generate Work Package Quotation
+              <Plus className="w-4 h-4 mr-1.5" /> {selectedPackage ? 'Generate Package Quotation' : 'Generate Extra Work Quotation'}
             </Button>
           </div>
 
@@ -2145,7 +2267,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                   {quotations.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="py-10 text-center text-slate-400">
-                        No quotations created for this project yet.
+                        No quotation documents in this workspace yet.
                       </td>
                     </tr>
                   ) : (
@@ -2158,7 +2280,11 @@ export const ProjectWorkspacePage: React.FC = () => {
                           {new Date(q.createdAt).toLocaleDateString('en-IN')}
                         </td>
                         <td className="py-3 px-4">
-                          {!q.workPackageId && !String(q.quotationNumber).includes('-ADD-') ? (
+                          {q.workPackageId ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                              {selectedPackage?.packageName || 'Extra Work Package'}
+                            </span>
+                          ) : !String(q.quotationNumber).includes('-ADD-') ? (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">Main Contract</span>
                           ) : (
                             <select
@@ -2167,7 +2293,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                               className="text-[11px] font-semibold border border-slate-200 rounded-lg px-2 py-1 max-w-[180px] bg-white"
                               aria-label={`Extra Package for quotation ${q.quotationNumber}`}
                             >
-                              <option value="">Additional work (unlinked)</option>
+                              <option value="">Unassigned extra work (not counted anywhere)</option>
                               {allPackages
                                 .filter((p: any) => !p.isArchived || p.id === q.workPackageId)
                                 .map((p: any) => (
@@ -2199,6 +2325,16 @@ export const ProjectWorkspacePage: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-3 px-4 text-right">
+                          {selectedPackage && !isReadOnlyWs && q.status === 'ACCEPTED' && Math.abs(Number(q.grandTotal) - quotationAmount) > 0.5 && (
+                            <button
+                              type="button"
+                              onClick={() => handleAdoptPackageQuotation(q)}
+                              className="mr-1.5 inline-flex items-center gap-1 px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-900 rounded text-[11px] font-bold border border-teal-200"
+                              title="Use this document's grand total as the package quotation value"
+                            >
+                              Use as package value
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => handleDownloadQuotationPdf(q.id, q.quotationNumber)}
@@ -2214,10 +2350,39 @@ export const ProjectWorkspacePage: React.FC = () => {
               </table>
             </div>
           </div>
+
+          {/* Quotation & budget change history of this package (audit trail) */}
+          {selectedPackage && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5">
+              <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                <History className="w-4 h-4 text-slate-500" /> Quotation & Budget History
+              </h4>
+              {isPackageDetailLoading ? (
+                <p className="text-xs text-slate-500">Loading history…</p>
+              ) : (packageDetail?.history || []).length === 0 ? (
+                <p className="text-xs text-slate-500">No changes recorded yet.</p>
+              ) : (
+                <ol className="space-y-2 text-xs">
+                  {(packageDetail?.history || []).map((h: any) => (
+                    <li key={h.id} className="p-2.5 bg-slate-50 rounded-xl">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="font-bold text-slate-800">{String(h.action).replace(/_/g, ' ')}</span>
+                        <span className="text-slate-500">
+                          {new Date(h.createdAt).toLocaleString('en-IN')} · {h.changedBy}
+                        </span>
+                      </div>
+                      {h.details && <p className="text-slate-600 mt-0.5 break-words">{h.details}</p>}
+                      {h.reason && <p className="text-slate-500 mt-0.5 italic break-words">Reason: {h.reason}</p>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
         </div>
       )}
 
-      {/* 
+      {/*
         ========================================================================
         TAB 7: DAILY PROGRESS UPDATES
         ========================================================================
@@ -2235,6 +2400,8 @@ export const ProjectWorkspacePage: React.FC = () => {
               variant="primary"
               size="sm"
               onClick={() => setIsAddUpdateOpen(true)}
+              disabled={isReadOnlyWs}
+              title={isReadOnlyWs ? 'This Extra Work Package is archived (read only)' : undefined}
               className="bg-indigo-900 hover:bg-indigo-800"
             >
               <Plus className="w-4 h-4 mr-1.5" /> Log Daily Progress Update
@@ -2305,7 +2472,173 @@ export const ProjectWorkspacePage: React.FC = () => {
         </div>
       )}
 
-      {/* 
+      {/*
+        ========================================================================
+        EXTRA WORK PACKAGE OVERVIEW (package workspaces; financial cards Admin only)
+        ========================================================================
+      */}
+      {activeTab === 'overview' && selectedPackage && (
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <Card className="p-5 xl:col-span-2 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3 mb-4">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedPackage.packageCode && (
+                    <span className="font-mono text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">{selectedPackage.packageCode}</span>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">{selectedPackage.status}</span>
+                  {selectedPackage.isArchived && <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700">Archived</span>}
+                </div>
+                <h3 className="text-lg font-black text-slate-900 mt-1 break-words">{selectedPackage.packageName}</h3>
+                <p className="text-xs text-slate-600 mt-1 break-words">{selectedPackage.description || 'No description provided.'}</p>
+              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap gap-1.5 flex-shrink-0">
+                  {!selectedPackage.isArchived ? (
+                    <>
+                      <Button variant="outline" size="sm" onClick={() => setPackageForm({ open: true, editing: selectedPackage })}>
+                        <Pencil className="w-3.5 h-3.5 mr-1" /> Edit
+                      </Button>
+                      <Button variant="outline" size="sm" onClick={() => lifecycle.requestArchive(selectedPackage)} className="text-amber-800 border-amber-200 hover:bg-amber-50">
+                        <Archive className="w-3.5 h-3.5 mr-1" /> Archive
+                      </Button>
+                    </>
+                  ) : (
+                    <Button variant="outline" size="sm" onClick={() => lifecycle.restore(selectedPackage)} className="text-emerald-800 border-emerald-200 hover:bg-emerald-50">
+                      <RotateCcw className="w-3.5 h-3.5 mr-1" /> Restore
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => lifecycle.requestDelete(selectedPackage)} className="text-rose-700 border-rose-200 hover:bg-rose-50">
+                    <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete
+                  </Button>
+                </div>
+              )}
+            </div>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div><dt className="text-slate-500 font-semibold">Parent Project</dt><dd className="font-bold text-slate-900 break-words">{project.projectName} ({project.projectCode})</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Client</dt><dd className="text-slate-800 break-words">{project.client?.name || '—'}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Start Date</dt><dd className="text-slate-800">{selectedPackage.startDate ? new Date(selectedPackage.startDate).toLocaleDateString('en-IN') : 'Not set'}</dd></div>
+              <div><dt className="text-slate-500 font-semibold">Expected Completion</dt><dd className="text-slate-800">{selectedPackage.endDate ? new Date(selectedPackage.endDate).toLocaleDateString('en-IN') : 'Not set'}</dd></div>
+              <div className="sm:col-span-2">
+                <dt className="text-slate-500 font-semibold">Site Engineers (shared with the parent project)</dt>
+                <dd className="text-slate-800 break-words">
+                  {(project.assignedEngineers || []).length > 0
+                    ? (project.assignedEngineers || []).map((u: any) => u.fullName).join(', ')
+                    : 'No engineers formally assigned yet.'}
+                </dd>
+              </div>
+            </dl>
+          </Card>
+
+          {isAdmin ? (
+            <Card className="p-5 min-w-0">
+              <h4 className="text-sm font-bold text-slate-900 mb-3">Package Summary</h4>
+              <dl className="space-y-2 text-xs">
+                {[
+                  ['Quotation', formatIndianCurrency(quotationAmount), 'text-slate-900'],
+                  ['Allocated Budget', formatIndianCurrency(allocatedBudget), 'text-slate-900'],
+                  ['Expenditure', formatIndianCurrency(approvedExpenditure), 'text-slate-900'],
+                  ['Remaining Budget', formatIndianCurrency(allocatedBudget - approvedExpenditure), isOverBudget ? 'text-rose-600' : 'text-emerald-700'],
+                  ['Budget Utilisation', `${budgetUtilization}%`, isOverBudget ? 'text-rose-600' : 'text-slate-900'],
+                  ['Collected from Client', formatIndianCurrency(clientPayments), 'text-emerald-700'],
+                  ['Outstanding', formatIndianCurrency(outstandingClientReceivable), 'text-amber-700'],
+                  ['Expected Profit', formatIndianCurrency(expectedProfit), expectedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'],
+                  ['Current Profit / Loss', formatIndianCurrency(currentEstimatedProfit), currentEstimatedProfit >= 0 ? 'text-emerald-700' : 'text-rose-600'],
+                ].map(([k, v, tone]) => (
+                  <div key={k} className="flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <dt className="text-slate-600 font-semibold">{k}</dt>
+                    <dd className={`font-mono font-bold ${tone}`}>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="text-[11px] text-slate-500 mt-3">These figures belong to this package only and are never added to the main project.</p>
+            </Card>
+          ) : (
+            <Card className="p-5 min-w-0">
+              <h4 className="text-sm font-bold text-slate-900 mb-3">Package Activity</h4>
+              <ul className="space-y-2 text-xs">
+                <li className="flex justify-between"><span className="text-slate-600">Expense records</span><strong>{expenses.length}</strong></li>
+                <li className="flex justify-between"><span className="text-slate-600">Material deliveries</span><strong>{materials.length}</strong></li>
+                <li className="flex justify-between"><span className="text-slate-600">Labour logs</span><strong>{labourRecords.length}</strong></li>
+                <li className="flex justify-between"><span className="text-slate-600">Progress updates</span><strong>{updates.length}</strong></li>
+              </ul>
+              <div className="grid grid-cols-1 gap-2 mt-4">
+                {(['expenses', 'materials', 'labour', 'updates'] as WorkspaceTab[]).map((t) => (
+                  <Button key={t} variant="outline" size="sm" onClick={() => setActiveTab(t)} className="justify-start">
+                    {t === 'expenses' ? 'Record / view Expenses' : t === 'materials' ? 'Record / view Materials' : t === 'labour' ? 'Record / view Labour' : 'Daily Progress Updates'}
+                  </Button>
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {/* Quotation & budget change history of this package (audit trail) */}
+          {isAdmin && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-5 xl:col-span-3">
+              <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+                <History className="w-4 h-4 text-slate-500" /> Quotation & Budget History
+              </h4>
+              {isPackageDetailLoading ? (
+                <p className="text-xs text-slate-500">Loading history…</p>
+              ) : (packageDetail?.history || []).length === 0 ? (
+                <p className="text-xs text-slate-500">No changes recorded yet.</p>
+              ) : (
+                <ol className="space-y-2 text-xs">
+                  {(packageDetail?.history || []).map((h: any) => (
+                    <li key={h.id} className="p-2.5 bg-slate-50 rounded-xl">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <span className="font-bold text-slate-800">{String(h.action).replace(/_/g, ' ')}</span>
+                        <span className="text-slate-500">
+                          {new Date(h.createdAt).toLocaleString('en-IN')} · {h.changedBy}
+                        </span>
+                      </div>
+                      {h.details && <p className="text-slate-600 mt-0.5 break-words">{h.details}</p>}
+                      {h.reason && <p className="text-slate-500 mt-0.5 italic break-words">Reason: {h.reason}</p>}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/*
+        ========================================================================
+        REPORTS & EXPORTS (Admin) — always for the selected workspace only
+        ========================================================================
+      */}
+      {isAdmin && activeTab === 'reports' && (
+        <Card className="p-5 space-y-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">Reports & Exports</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {selectedPackage
+                ? `Reports include only the records and figures of "${selectedPackage.packageName}" and name its parent project "${project.projectName}".`
+                : 'Reports include only the main project. Extra Work Packages are exported from their own workspace.'}
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2 items-end">
+            <div>
+              <label htmlFor="ws-report-type" className="block text-slate-700 font-bold mb-1 text-xs">Report</label>
+              <Select id="ws-report-type" value={reportType} onChange={(e) => setReportType(e.target.value)}>
+                {REPORT_TYPES.map((r) => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </Select>
+            </div>
+            <Button variant="primary" size="sm" isLoading={reportBusy === 'pdf'} disabled={Boolean(reportBusy)} onClick={() => downloadWorkspaceReport('pdf')} className="bg-indigo-900 hover:bg-indigo-800">
+              <Printer className="w-4 h-4 mr-1.5" /> Download PDF
+            </Button>
+            <Button variant="outline" size="sm" isLoading={reportBusy === 'excel'} disabled={Boolean(reportBusy)} onClick={() => downloadWorkspaceReport('excel')}>
+              <Download className="w-4 h-4 mr-1.5" /> Download Excel
+            </Button>
+          </div>
+          <p className="text-[11px] text-slate-500">Workspace: <strong>{workspaceLabel}</strong> · Period: all records to date.</p>
+        </Card>
+      )}
+
+      {/*
         ========================================================================
         MODALS
         ========================================================================
@@ -2332,7 +2665,7 @@ export const ProjectWorkspacePage: React.FC = () => {
                 </div>
                 {allPackages.length > 0 && (
                   <p className="text-[11px] text-indigo-700 pt-1">
-                    Extra Package budgets are managed separately in the Extra Packages tab and are not changed here.
+                    Extra Work Package budgets are separate and are never changed here (edit them inside each package workspace).
                   </p>
                 )}
               </div>
@@ -2516,18 +2849,10 @@ export const ProjectWorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* Record scope: original project or an Extra Package */}
-          {activePackages.length > 0 && (
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
-              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
-                <option value="">Original Project</option>
-                {activePackages.map((p: any) => (
-                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
-                ))}
-              </Select>
-            </div>
-          )}
+          {/* Records always go to the workspace that is open (switch workspace to record elsewhere) */}
+          <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+            Recording in: <strong>{selectedPackage ? `Extra Work — ${selectedPackage.packageName}` : 'Main Project'}</strong>
+          </p>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -2619,17 +2944,9 @@ export const ProjectWorkspacePage: React.FC = () => {
         title="Log Material Delivery to Site"
       >
         <form onSubmit={handleCreateMaterial} className="space-y-4 text-xs">
-          {activePackages.length > 0 && (
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
-              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
-                <option value="">Original Project</option>
-                {activePackages.map((p: any) => (
-                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
-                ))}
-              </Select>
-            </div>
-          )}
+          <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+            Recording in: <strong>{selectedPackage ? `Extra Work — ${selectedPackage.packageName}` : 'Main Project'}</strong>
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-700 font-bold mb-1">Material Category *</label>
@@ -2768,17 +3085,9 @@ export const ProjectWorkspacePage: React.FC = () => {
         title="Record Labour Attendance & Wage"
       >
         <form onSubmit={handleCreateLabour} className="space-y-4 text-xs">
-          {activePackages.length > 0 && (
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Record Against</label>
-              <Select value={recordPackageId} onChange={(e) => setRecordPackageId(e.target.value)}>
-                <option value="">Original Project</option>
-                {activePackages.map((p: any) => (
-                  <option key={p.id} value={p.id}>Extra Package: {p.packageName}</option>
-                ))}
-              </Select>
-            </div>
-          )}
+          <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+            Recording in: <strong>{selectedPackage ? `Extra Work — ${selectedPackage.packageName}` : 'Main Project'}</strong>
+          </p>
           <div>
             <label className="block text-slate-700 font-bold mb-1">Calculation Method *</label>
             <div className="grid grid-cols-2 gap-2">
@@ -2924,6 +3233,9 @@ export const ProjectWorkspacePage: React.FC = () => {
           title="Record Client Inflow / Payment Receipt"
         >
           <form onSubmit={handleCreatePayment} className="space-y-4 text-xs">
+          <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+            Collection for: <strong>{selectedPackage ? `Extra Work — ${selectedPackage.packageName}` : 'Main Project'}</strong>
+          </p>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-700 font-bold mb-1">Amount Received (₹) *</label>
@@ -3010,6 +3322,9 @@ export const ProjectWorkspacePage: React.FC = () => {
         title="Submit Daily Project Progress Update"
       >
         <form onSubmit={handleCreateUpdate} className="space-y-4 text-xs">
+          <p className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700">
+            Progress update for: <strong>{selectedPackage ? `Extra Work — ${selectedPackage.packageName}` : 'Main Project'}</strong>
+          </p>
           <div>
             <label className="block text-slate-700 font-bold mb-1">Work Completed Today *</label>
             <Textarea
@@ -3082,6 +3397,24 @@ export const ProjectWorkspacePage: React.FC = () => {
           }}
         />
       )}
+
+      {/* Extra Work Package create / edit (Admin) */}
+      {isAdmin && projectId && (
+        <PackageFormModal
+          isOpen={packageForm.open}
+          projectId={projectId}
+          projectName={project.projectName}
+          editing={packageForm.editing}
+          onClose={() => setPackageForm({ open: false, editing: null })}
+          onSaved={async (saved, created) => {
+            setPackageForm({ open: false, editing: null });
+            showToast(created ? `Extra Work Package "${saved?.packageName}" created.` : 'Extra Work Package updated. The main project is unchanged.');
+            await invalidateCache.afterProjectChange(projectId);
+            if (created && saved?.id) setWorkspace(saved.id);
+          }}
+        />
+      )}
+      {lifecycle.dialog}
 
       {/* Delete Record Confirmation Dialog */}
       {/* Mandatory rejection reason (Admin) */}

@@ -102,6 +102,24 @@ export class NotificationController {
             createdAt: new Date(),
           });
         }
+
+        // Extra Work Package budget overruns (each package against its OWN budget; never combined)
+        for (const pkg of fin.packages) {
+          if (!pkg.isOverBudget || pkg.isArchived) continue;
+          notifications.push({
+            id: `alert-budget-${proj.id}-${pkg.id}`,
+            type: 'BUDGET_EXCEEDED',
+            severity: 'CRITICAL',
+            title: `Extra Work Budget Exceeded: ${proj.projectCode} · ${pkg.packageName}`,
+            message: `Extra Work Package "${pkg.packageName}" of "${proj.projectName}" has exceeded its own allocated budget by ₹${pkg.budgetOverrunAmount.toLocaleString('en-IN')}. Package expenditure: ₹${pkg.actualExpenditure.toLocaleString('en-IN')}, package budget: ₹${pkg.allocatedBudget.toLocaleString('en-IN')}.`,
+            projectId: proj.id,
+            projectCode: proj.projectCode,
+            projectName: proj.projectName,
+            actionUrl: `/projects/${proj.id}?ws=${pkg.id}&tab=financial`,
+            actionLabel: 'Review Package Budget',
+            createdAt: new Date(),
+          });
+        }
       }
 
       // 2. Pending Expenses Awaiting Approval

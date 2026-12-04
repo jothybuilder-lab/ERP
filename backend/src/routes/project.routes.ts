@@ -55,10 +55,11 @@ router.post(
 );
 
 // ---------------------------------------------------------------------------
-// Extra Packages (WorkPackage) — all financial operations are strictly Admin
+// Extra Work Packages (WorkPackage) — independent financial workspaces; all financial operations are strictly Admin
 // ---------------------------------------------------------------------------
 router.get('/:projectId/work-packages', authenticate, requireAdmin, ProjectController.listWorkPackages);
 router.post('/:projectId/work-packages', authenticate, requireAdmin, ProjectController.createWorkPackage);
+router.get('/:projectId/work-packages/:workPackageId', authenticate, requireAdmin, ProjectController.getWorkPackage);
 router.patch('/:projectId/work-packages/:workPackageId', authenticate, requireAdmin, ProjectController.updateWorkPackage);
 router.post('/:projectId/work-packages/:workPackageId/archive', authenticate, requireAdmin, ProjectController.archiveWorkPackage);
 router.post('/:projectId/work-packages/:workPackageId/restore', authenticate, requireAdmin, ProjectController.restoreWorkPackage);

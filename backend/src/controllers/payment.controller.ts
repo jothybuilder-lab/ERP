@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 import { AuditService } from '../services/audit.service';
 import { selectMainContractQuotation } from '../services/projectFinance';
+import { resolveWorkPackageForProject, workPackageFilter } from '../utils/workflowValidation';
 import { istDayRange, istYear } from '../utils/businessDate';
 import { isUniqueViolation, maxSuffix, nextSequence } from '../services/sequence.service';
 import { z } from 'zod';
@@ -19,6 +20,8 @@ export async function nextReceiptNumber(now: Date = new Date()): Promise<string>
 
 const createPaymentSchema = z.object({
   projectId: z.string().min(1, 'Project ID is required.'),
+  // Workspace the collection belongs to: null/omitted = main project, otherwise an Extra Work Package of the SAME project
+  workPackageId: z.string().optional().nullable(),
   quotationId: z.string().optional().nullable(),
   amountReceived: z.number().positive('Payment amount must be greater than zero.'),
   paymentDate: z.string().optional(),
@@ -45,6 +48,8 @@ export class PaymentController {
       if (projectId && typeof projectId === 'string' && projectId !== 'ALL') {
         whereClause.projectId = projectId;
       }
+      // Optional workspace scope: ?workPackageId=<id> | MAIN (main project only)
+      Object.assign(whereClause, workPackageFilter(req.query.workPackageId));
 
       const payments = await prisma.clientPayment.findMany({
         where: whereClause,
@@ -57,6 +62,7 @@ export class PaymentController {
               client: true,
             },
           },
+          workPackage: { select: { id: true, packageCode: true, packageName: true } },
           quotation: {
             select: {
               id: true,
@@ -128,15 +134,28 @@ export class PaymentController {
         return;
       }
 
-      // Optional quotation link: it must exist and belong to the SAME project.
+      // Workspace: the package (if any) must belong to this project and be active.
+      const wpCheck = await resolveWorkPackageForProject(data.projectId, data.workPackageId);
+      if (!wpCheck.ok) {
+        res.status(wpCheck.status).json({ success: false, error: 'BadRequest', message: wpCheck.message });
+        return;
+      }
+      const workPackageId = wpCheck.workPackageId;
+
+      // Optional quotation link: it must exist, belong to the SAME project and to the SAME workspace.
       if (data.quotationId) {
-        const quotation = await prisma.quotation.findUnique({ where: { id: data.quotationId }, select: { id: true, projectId: true } });
+        const quotation = await prisma.quotation.findUnique({ where: { id: data.quotationId }, select: { id: true, projectId: true, workPackageId: true, quotationNumber: true } });
         if (!quotation) {
           res.status(404).json({ success: false, error: 'NotFound', message: 'The selected quotation does not exist.' });
           return;
         }
         if (quotation.projectId !== data.projectId) {
           res.status(400).json({ success: false, error: 'BadRequest', message: 'The selected quotation does not belong to this project.' });
+          return;
+        }
+        const quotationIsMain = !quotation.workPackageId && !quotation.quotationNumber.includes('-ADD-');
+        if (workPackageId ? quotation.workPackageId !== workPackageId : !quotationIsMain) {
+          res.status(400).json({ success: false, error: 'BadRequest', message: 'The selected quotation belongs to a different workspace (main project / Extra Work Package).' });
           return;
         }
       }
@@ -155,6 +174,7 @@ export class PaymentController {
       const duplicate = await prisma.clientPayment.findFirst({
         where: {
           projectId: data.projectId,
+          workPackageId,
           amountReceived: data.amountReceived,
           paymentDate: { gte: dayStart, lt: dayEnd },
           ...(reference
@@ -177,7 +197,15 @@ export class PaymentController {
         return;
       }
 
-      const quotationId = data.quotationId || selectMainContractQuotation(project.quotations)?.id || null;
+      // Default quotation link follows the workspace: main contract for the main project,
+      // the package's newest ACCEPTED quotation for an Extra Work Package (never cross-linked).
+      const quotationId =
+        data.quotationId ||
+        (workPackageId
+          ? project.quotations
+              .filter((q) => q.workPackageId === workPackageId)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.id || null
+          : selectMainContractQuotation(project.quotations)?.id || null);
       let payment;
       let receiptNumber = suppliedReceipt || '';
       // Auto numbers come from a monotonic counter (never reused, even after a payment is reversed). The loop only
@@ -188,6 +216,7 @@ export class PaymentController {
           payment = await prisma.clientPayment.create({
             data: {
               projectId: data.projectId,
+              workPackageId,
               quotationId,
               paymentDate,
               amountReceived: data.amountReceived,
@@ -200,6 +229,7 @@ export class PaymentController {
             },
             include: {
               project: { select: { id: true, projectCode: true, projectName: true, client: true } },
+              workPackage: { select: { id: true, packageCode: true, packageName: true } },
               recordedBy: { select: { id: true, fullName: true } },
             },
           });
@@ -223,7 +253,9 @@ export class PaymentController {
         userId: user.id,
         userEmail: user.email,
         userRole: user.role,
-        details: `Recorded client remittance receipt ${receiptNumber} of ₹${data.amountReceived} for milestone "${data.milestoneName}" on project "${project.projectName}".`,
+        details: `Recorded client remittance receipt ${receiptNumber} of ₹${data.amountReceived} for milestone "${data.milestoneName}" on project "${project.projectName}"${
+          payment.workPackage ? ` — Extra Work Package "${payment.workPackage.packageName}"` : ' — main project'
+        }.`,
       });
 
       res.status(201).json({
@@ -285,6 +317,7 @@ export class PaymentController {
               referenceNumber: payment.referenceNumber,
               milestoneName: payment.milestoneName,
               projectId: payment.projectId,
+              workPackageId: payment.workPackageId,
             }),
             details: `Reversed payment voucher ${payment.receiptNumber} of ₹${payment.amountReceived} for project "${payment.project.projectName}". Reason: ${reason}`,
           },

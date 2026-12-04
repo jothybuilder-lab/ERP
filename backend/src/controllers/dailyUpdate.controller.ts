@@ -273,6 +273,7 @@ export class DailyUpdateController {
             projectId: upd.projectId,
             projectCode: upd.project.projectCode,
             projectName: upd.project.projectName,
+            workPackageId: upd.workPackageId,
             submittedById: upd.submittedById,
             submittedByName: upd.submittedBy.fullName,
             submissionDate: upd.updateDate,

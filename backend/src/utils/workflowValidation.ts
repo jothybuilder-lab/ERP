@@ -41,7 +41,7 @@ export async function resolveWorkPackageForProject(
   projectId: string,
   workPackageId: string | null | undefined
 ): Promise<{ ok: true; workPackageId: string | null } | { ok: false; status: number; message: string }> {
-  if (!workPackageId) return { ok: true, workPackageId: null };
+  if (!workPackageId || workPackageId === 'MAIN') return { ok: true, workPackageId: null };
 
   const wp = await prisma.workPackage.findUnique({
     where: { id: workPackageId },
@@ -62,11 +62,11 @@ export async function resolveWorkPackageForProject(
 }
 
 /**
- * Builds a Prisma `where` fragment for an optional `workPackageId` list filter.
- * 'ORIGINAL' (or 'NONE') selects original-project records only.
+ * Builds a Prisma `where` fragment for an optional `workPackageId` list filter (workspace scope).
+ * 'MAIN' (or the legacy 'ORIGINAL' / 'NONE') selects main-project records only.
  */
 export function workPackageFilter(value: unknown): Record<string, any> {
   if (typeof value !== 'string' || !value || value === 'ALL') return {};
-  if (value === 'ORIGINAL' || value === 'NONE') return { workPackageId: null };
+  if (value === 'MAIN' || value === 'ORIGINAL' || value === 'NONE') return { workPackageId: null };
   return { workPackageId: value };
 }

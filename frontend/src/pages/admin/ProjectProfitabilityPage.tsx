@@ -201,7 +201,7 @@ export const ProjectProfitabilityPage: React.FC = () => {
           <div className="min-w-0">
             <h1 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">Project Profitability</h1>
             <p className="text-xs text-slate-500">
-              Compare quoted value, budgets, spend and expected profit across projects (Extra Packages included).
+              Compare quoted value, budgets, spend and expected profit across projects (main projects only — each Extra Work Package is listed separately and never added in).
             </p>
           </div>
         </div>
@@ -411,17 +411,17 @@ export const ProjectProfitabilityPage: React.FC = () => {
                             r.packages.map((p: any) => (
                               <tr key={p.id} className="bg-indigo-50/30 text-[11px]">
                                 <td className="p-2 pl-10 text-slate-700 break-words">
-                                  <span className="font-semibold">{p.packageName}</span>
+                                  <Link to={`/projects/${r.id}?ws=${p.id}&tab=financial`} className="font-semibold hover:text-teal-800 hover:underline">{p.packageName}</Link>
                                   {p.isArchived && <span className="ml-1 text-slate-400">(archived)</span>}
                                 </td>
                                 <td className="p-2 text-right font-mono">{money(p.quotedValue)}</td>
                                 <td className="p-2 text-right font-mono">{money(p.allocatedBudget)}</td>
                                 <td className="p-2 text-right font-mono">{money(p.spend?.total || 0)}</td>
                                 <td className={`p-2 text-right font-mono ${p.expectedProfit < 0 ? 'text-rose-600' : ''}`}>{money(p.expectedProfit)}</td>
-                                <td className={`p-2 text-right font-mono ${p.remainingBudget < 0 ? 'text-rose-600' : ''}`}>{money(p.remainingBudget)}</td>
+                                <td className={`p-2 text-right font-mono ${p.remainingBudgetSigned < 0 ? 'text-rose-600' : ''}`}>{money(p.remainingBudgetSigned)}</td>
                                 <td className="p-2 text-right">{p.budgetUtilizationPercent}%</td>
-                                <td className="p-2 text-right text-slate-400">—</td>
-                                <td className="p-2 text-slate-500">Extra Package</td>
+                                <td className={`p-2 text-right font-mono ${p.realizedProfit < 0 ? 'text-rose-600' : 'text-slate-700'}`}>{money(p.realizedProfit || 0)}</td>
+                                <td className="p-2 text-slate-500">Extra Work (separate ledger)</td>
                               </tr>
                             ))}
                         </React.Fragment>

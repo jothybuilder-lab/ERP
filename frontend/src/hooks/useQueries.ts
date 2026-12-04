@@ -63,6 +63,23 @@ export function useProjectDetailQuery(projectId?: string, enabled: boolean | { e
 }
 
 /**
+ * One Extra Work Package workspace (Admin): figures, monthly trend, quotation documents and
+ * quotation / budget history. Scoped server-side to the package of this project.
+ */
+export function useWorkPackageDetailQuery(projectId?: string, workPackageId?: string | null, enabled = true) {
+  return useQuery<any>({
+    queryKey: queryKeys.projects.workPackage(projectId || '', workPackageId || ''),
+    queryFn: async () => {
+      const res = await apiFetch<any>(`/api/projects/${projectId}/work-packages/${workPackageId}`);
+      if (!res.success) throw new Error(res.message || 'Failed to load the Extra Work Package');
+      return res.data;
+    },
+    enabled: Boolean(projectId && workPackageId) && enabled,
+    staleTime: 60 * 1000,
+  });
+}
+
+/**
  * Hook to retrieve Expenses List with optional filters (status, projectId, frequency)
  */
 export function useExpensesQuery(filters?: Record<string, any>, enabled: boolean | { enabled?: boolean } = true) {
@@ -118,12 +135,21 @@ export function useMaterialsQuery(filters?: Record<string, any>, enabled: boolea
 /**
  * Hook to retrieve Labour Attendance Records
  */
-export function useLabourQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true) {
+/** Builds `?projectId=…&workPackageId=…` (workspace: 'MAIN' or a package id; omitted = all workspaces). */
+function projectScopeQuery(projectId?: string, workPackageId?: string): string {
+  const params = new URLSearchParams();
+  if (projectId && projectId !== 'ALL') params.set('projectId', projectId);
+  if (workPackageId) params.set('workPackageId', workPackageId);
+  const q = params.toString();
+  return q ? `?${q}` : '';
+}
+
+export function useLabourQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true, workPackageId?: string) {
   const isEnabled = typeof enabled === 'object' ? Boolean(enabled.enabled) : Boolean(enabled);
   return useQuery<any[]>({
-    queryKey: queryKeys.labour.byProject(projectId),
+    queryKey: queryKeys.labour.byProject(projectId, workPackageId),
     queryFn: async () => {
-      const queryStr = projectId && projectId !== 'ALL' ? `?projectId=${projectId}` : '';
+      const queryStr = projectScopeQuery(projectId, workPackageId);
       const res = await apiFetch<any>(`/api/labour${queryStr}`);
       if (!res.success) throw new Error(res.message || 'Failed to load labour records');
       const list = Array.isArray(res.data) ? res.data : res.data?.records || [];
@@ -137,12 +163,12 @@ export function useLabourQuery(projectId?: string, enabled: boolean | { enabled?
 /**
  * Hook to retrieve Client Milestone Payments
  */
-export function usePaymentsQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true) {
+export function usePaymentsQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true, workPackageId?: string) {
   const isEnabled = typeof enabled === 'object' ? Boolean(enabled.enabled) : Boolean(enabled);
   return useQuery<any[]>({
-    queryKey: queryKeys.payments.byProject(projectId),
+    queryKey: queryKeys.payments.byProject(projectId, workPackageId),
     queryFn: async () => {
-      const queryStr = projectId && projectId !== 'ALL' ? `?projectId=${projectId}` : '';
+      const queryStr = projectScopeQuery(projectId, workPackageId);
       const res = await apiFetch<any>(`/api/payments${queryStr}`);
       if (!res.success) throw new Error(res.message || 'Failed to load payments');
       const list = Array.isArray(res.data) ? res.data : res.data?.payments || [];
@@ -174,13 +200,13 @@ export function useEngineersQuery(enabled: boolean | { enabled?: boolean } = tru
 /**
  * Hook to retrieve Daily Progress Updates for a project
  */
-export function useProjectUpdatesQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true) {
+export function useProjectUpdatesQuery(projectId?: string, enabled: boolean | { enabled?: boolean } = true, workPackageId?: string) {
   const isEnabled = typeof enabled === 'object' ? Boolean(enabled.enabled) : Boolean(enabled);
   return useQuery<any[]>({
-    queryKey: queryKeys.updates.byProject(projectId),
+    queryKey: queryKeys.updates.byProject(projectId, workPackageId),
     queryFn: async () => {
       if (!projectId) return [];
-      const res = await apiFetch<any>(`/api/project-updates/${projectId}`);
+      const res = await apiFetch<any>(`/api/project-updates/${projectId}${workPackageId ? `?workPackageId=${encodeURIComponent(workPackageId)}` : ''}`);
       if (!res.success) throw new Error(res.message || 'Failed to load progress updates');
       const list = Array.isArray(res.data) ? res.data : res.data?.updates || [];
       return list;
@@ -300,7 +326,6 @@ export const invalidateCache = {
   afterUpdateChange: async (projectId?: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: queryKeys.updates.all }),
-      projectId ? queryClient.invalidateQueries({ queryKey: queryKeys.updates.byProject(projectId) }) : Promise.resolve(),
       queryClient.invalidateQueries({ queryKey: queryKeys.submissions.all }),
     ]);
   },

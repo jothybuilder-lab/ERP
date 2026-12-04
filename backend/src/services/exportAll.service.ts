@@ -237,6 +237,7 @@ function buildSheets(): SheetSpec[] {
         { header: 'Payment Mode', width: 15, value: (r) => r.paymentMode },
         { header: 'Reference No.', width: 20, value: (r) => r.referenceNumber },
         { header: 'Milestone', width: 26, value: (r) => r.milestoneName },
+        { header: 'Extra Package', width: 24, value: (r) => r.workPackage?.packageName },
         { header: 'Quotation No.', width: 18, value: (r) => r.quotation?.quotationNumber },
         { header: 'Recorded By', width: 22, value: (r) => r.recordedBy?.fullName },
         { header: 'Notes', width: 30, value: (r) => r.notes },
@@ -248,6 +249,7 @@ function buildSheets(): SheetSpec[] {
           orderBy: { id: 'asc' },
           include: {
             project: projectSelect,
+            workPackage: { select: { packageName: true } },
             quotation: { select: { quotationNumber: true } },
             recordedBy: { select: { fullName: true } },
           },
@@ -415,6 +417,7 @@ function buildSheets(): SheetSpec[] {
         ...projectRef,
         { header: 'Update Date', width: 14, type: 'date', value: (r) => D(r.updateDate) },
         { header: 'Submitted By', width: 22, value: (r) => r.submittedBy?.fullName },
+        { header: 'Extra Package', width: 24, value: (r) => r.workPackage?.packageName },
         { header: 'Work Completed', width: 44, value: (r) => r.workCompleted },
         { header: 'Work In Progress', width: 44, value: (r) => r.workInProgress },
         { header: 'Challenges', width: 36, value: (r) => r.challenges },
@@ -425,7 +428,7 @@ function buildSheets(): SheetSpec[] {
         (prisma.projectUpdate as any).findMany({
           ...pageArgs(c, take),
           orderBy: { id: 'asc' },
-          include: { project: projectSelect, submittedBy: { select: { fullName: true } } },
+          include: { project: projectSelect, workPackage: { select: { packageName: true } }, submittedBy: { select: { fullName: true } } },
         }),
     },
   ];

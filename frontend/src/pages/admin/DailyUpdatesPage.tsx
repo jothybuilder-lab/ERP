@@ -36,9 +36,8 @@ const WORKSPACE_TAB_BY_TYPE: Record<string, string> = {
 function getWorkspaceUrl(item: any): string {
   const tab = WORKSPACE_TAB_BY_TYPE[item.submissionType] || 'financial';
   const params = new URLSearchParams({ tab });
-  if (item.workPackageId && ['EXPENSE', 'MATERIAL', 'LABOUR'].includes(item.submissionType)) {
-    params.set('scope', item.workPackageId);
-  }
+  // Open the record's own workspace (Extra Work Package) — never the main project by mistake
+  if (item.workPackageId) params.set('ws', item.workPackageId);
   return `/projects/${item.projectId}?${params.toString()}`;
 }
 

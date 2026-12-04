@@ -24,6 +24,12 @@ describe('Phase 9: Admin Dashboard and Analytics Test Suite', () => {
     await prisma.expenseHistory.deleteMany();
     await prisma.expense.deleteMany();
     await prisma.labourRecord.deleteMany();
+    // Rows that reference a WorkPackage go first (package FKs are ON DELETE NO ACTION)
+    await prisma.clientPayment.deleteMany();
+    await prisma.projectUpdate.deleteMany();
+    await prisma.materialRecord.deleteMany();
+    await prisma.quotationItem.deleteMany();
+    await prisma.quotation.deleteMany();
     await prisma.workPackage.deleteMany();
     await prisma.budgetRevision.deleteMany();
     await prisma.budget.deleteMany();
@@ -436,6 +442,12 @@ describe('Phase 9: Admin Dashboard and Analytics Test Suite', () => {
     await prisma.expenseHistory.deleteMany();
     await prisma.expense.deleteMany();
     await prisma.labourRecord.deleteMany();
+    // Rows that reference a WorkPackage go first (package FKs are ON DELETE NO ACTION)
+    await prisma.clientPayment.deleteMany();
+    await prisma.projectUpdate.deleteMany();
+    await prisma.materialRecord.deleteMany();
+    await prisma.quotationItem.deleteMany();
+    await prisma.quotation.deleteMany();
     await prisma.workPackage.deleteMany();
     await prisma.budgetRevision.deleteMany();
     await prisma.budget.deleteMany();

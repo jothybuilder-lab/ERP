@@ -315,7 +315,7 @@ export const FinancialOverviewPage: React.FC = () => {
               className="text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-xl px-3.5 py-2 focus:outline-none focus:ring-2 focus:ring-[#184E9C]/25 cursor-pointer max-w-[240px]"
               aria-label="Extra Package filter for category chart"
             >
-              <option value="ALL">Whole project (incl. Extra Packages)</option>
+              <option value="ALL">Main project only</option>
               {singleProjectPackages.map((p: any) => (
                 <option key={p.id} value={p.id}>
                   Extra Package: {p.packageName}
@@ -479,7 +479,7 @@ export const FinancialOverviewPage: React.FC = () => {
               {/* Card 1: Total Accepted Contracts */}
               <CrmKpiCard
                 title="Total Quoted Value"
-                subtitle="Contract + Extra Packages"
+                subtitle="Main projects only (extra work excluded)"
                 value={formatIndianCurrency(displayMetrics.totalContractValue)}
                 icon={<FileSpreadsheet className="w-5 h-5" />}
                 iconBgColor="bg-blue-50 text-[#184E9C]"
@@ -608,7 +608,7 @@ export const FinancialOverviewPage: React.FC = () => {
               }
               chartsData={charts}
               categoryBreakdownOverride={scopedPackage ? scopedPackage.spend : null}
-              categoryScopeLabel={scopedPackage ? `Extra Package only: ${scopedPackage.packageName}` : undefined}
+              categoryScopeLabel={scopedPackage ? `Extra Work Package only: ${scopedPackage.packageName}` : undefined}
             />
           </div>
 
