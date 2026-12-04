@@ -141,6 +141,21 @@ export async function apiFetch<T = any>(
       };
     }
 
+    // A successful API call must return JSON. If the API base URL is wrong (for example VITE_API_URL is
+    // unset, so /api hits the static Vercel host, which serves index.html for every path), the body is HTML.
+    // Report that explicitly instead of returning an empty object that the UI reads as a silent failure.
+    const contentType = res.headers?.get?.('content-type') || '';
+    if (res.ok && res.status !== 204 && !contentType.includes('application/json')) {
+      return {
+        success: false,
+        error: 'InvalidApiResponse',
+        message:
+          `The API returned a non-JSON response from ${API_BASE || 'this site (no VITE_API_URL set)'}. ` +
+          'Check that VITE_API_URL points to the Render API.',
+        status: res.status,
+      };
+    }
+
     const json = await res.json().catch(() => ({} as any));
 
     if (!res.ok) {

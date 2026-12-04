@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { FinanceService } from '../services/finance.service';
+import { isSchemaDriftError, SCHEMA_DRIFT_MESSAGE } from '../lib/schemaDrift';
 
 export class DashboardController {
   /**
@@ -18,6 +19,15 @@ export class DashboardController {
       });
     } catch (error) {
       console.error('Error fetching dashboard overview:', error);
+      if (isSchemaDriftError(error)) {
+        // Code is newer than the database: report exactly what is missing instead of a generic failure.
+        res.status(503).json({
+          success: false,
+          error: 'DatabaseSchemaOutdated',
+          message: SCHEMA_DRIFT_MESSAGE,
+        });
+        return;
+      }
       res.status(500).json({
         success: false,
         error: 'InternalServerError',

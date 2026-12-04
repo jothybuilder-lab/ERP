@@ -1,4 +1,5 @@
-const CACHE_NAME = 'jothy-builder-pwa-v3';
+// Bump on any change to caching rules: activate() deletes every other cache, so clients drop stale entries.
+const CACHE_NAME = 'jothy-builder-pwa-v4';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -43,7 +44,7 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Fetch: Never intercept Vite dev modules; network-first for HTML/JS/CSS & APIs;
+// Fetch: Never intercept Vite dev modules or API calls; network-first for HTML/JS/CSS;
 // cache-first only for static images/fonts.
 self.addEventListener('fetch', (event) => {
   const request = event.request;
@@ -62,25 +63,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // API Requests: Network-first with offline fallback response
+  // API requests are NEVER intercepted. The API lives on a different origin in production (Render) and
+  // its responses are authenticated and live: they must not be cached, replayed from cache, or replaced by
+  // a synthetic response (which also strips the CORS headers and surfaces as an opaque failure in the page).
+  // Returning without respondWith lets the browser perform the request exactly as if no worker existed.
   if (url.pathname.startsWith('/api/')) {
-    event.respondWith(
-      fetch(request).catch(async () => {
-        const cached = await caches.match(request);
-        if (cached) return cached;
-        return new Response(
-          JSON.stringify({
-            success: false,
-            message: 'You are currently offline. Field entries will sync when connection is restored.',
-            offline: true,
-          }),
-          {
-            status: 503,
-            headers: { 'Content-Type': 'application/json' },
-          }
-        );
-      })
-    );
     return;
   }
 
